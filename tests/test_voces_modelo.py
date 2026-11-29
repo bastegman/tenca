@@ -298,9 +298,13 @@ class ModeloFijadoTests(unittest.TestCase):
         m = voices.MODELS[1]
         self.assertEqual(m["name"], "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx")
         self.assertEqual(m["size"], 28281164)
-        # el del checksum.txt del release speaker-recongition-models de sherpa-onnx (15/11/2026)
+        # el del checksum.txt del release speaker-recongition-models de sherpa-onnx (15/11/2026, hasta el 19/11)
         self.assertEqual(m["sha256"], "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2")
-        self.assertTrue(m["url"].endswith("/speaker-recongition-models/" + m["name"]))
+        # ronda del 29/11/2026, punto 0: el release se re-subio el 19/11 con otro sha256; los bytes de siempre, en la
+        # copia de Hugging Face fijada por commit (una URL que no cambia)
+        self.assertRegex(m["url"], r"^https://huggingface\.co/csukuangfj/speaker-embedding-models/resolve/"
+                                   r"0743f301363dec56491a490f6d6cbc9d67f9a3bf/")
+        self.assertTrue(m["url"].endswith("/" + m["name"]))
         self.assertIn("campplus", voices.MODEL_ID)
 
     def test_una_instalacion_de_antes_baja_el_modelo_nuevo(self):
@@ -312,6 +316,123 @@ class ModeloFijadoTests(unittest.TestCase):
             with open(os.path.join(d, name), "wb") as f:
                 f.write(b"x")
         self.assertFalse(voices.models_ready(tmp))  # el servidor llama a ensure_models al diarizar (server.py:4275)
+
+
+class _Resp:
+    """Lo que devuelve requests.get(..., stream=True) para la descarga de un modelo."""
+
+    def __init__(self, data, status=200):
+        self.data, self.status_code = data, status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def iter_content(self, n):
+        for i in range(0, len(self.data), n):
+            yield self.data[i:i + n]
+
+
+class ModeloInstaladoTests(unittest.TestCase):
+    """Ronda del 29/11/2026, punto 0: el fichero del modelo de huellas ya instalado se comprueba (tamaño en cada
+    consulta, sha256 una vez con una marca), no solo que exista. El de segmentacion sale de un tarball (su size y su
+    sha256 son los del .tar.bz2): ese solo tiene que existir, como antes."""
+
+    BUENO = b"modelo de huellas bueno " * 40
+
+    def setUp(self):
+        import hashlib
+        self.tmp = tempfile.mkdtemp(prefix="tenca-voces-instalado-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.d = voices.models_dir(self.tmp)
+        os.makedirs(self.d)
+        seg = dict(voices.MODELS[0])
+        emb = dict(voices.MODELS[1], size=len(self.BUENO), sha256=hashlib.sha256(self.BUENO).hexdigest())
+        p = unittest.mock.patch.object(voices, "MODELS", (seg, emb))
+        p.start()
+        self.addCleanup(p.stop)
+        self.seg = os.path.join(self.d, seg["name"])
+        self.emb = os.path.join(self.d, emb["name"])
+        with open(self.seg, "wb") as f:
+            f.write(b"seg")  # el de un tarball: cualquier tamaño vale (no es el del .tar.bz2)
+        self.gets = []
+
+    def _get(self, url, **kw):
+        self.gets.append(url)
+        return _Resp(self.BUENO)
+
+    def _escribe(self, data):
+        with open(self.emb, "wb") as f:
+            f.write(data)
+
+    def test_instalacion_de_antes_con_el_bueno_no_se_baja_y_se_comprueba_una_vez(self):
+        # el estado que deja una instalacion de c14d041: el fichero bueno, sin marca
+        self._escribe(self.BUENO)
+        self.assertTrue(voices.models_ready(self.tmp))
+        reales = voices._sha256
+        n = []
+        with unittest.mock.patch("requests.get", self._get), \
+                unittest.mock.patch.object(voices, "_sha256", side_effect=lambda p: n.append(p) or reales(p)):
+            voices.ensure_models(self.tmp)
+            voices.ensure_models(self.tmp)  # la segunda vez vale la marca: no se lee el fichero
+        self.assertEqual(self.gets, [])
+        self.assertEqual(n, [self.emb])
+        self.assertTrue(os.path.isfile(self.emb + voices.VERIFICADO_EXT))
+
+    def test_otro_tamano_no_esta_listo_y_se_baja_otra_vez(self):
+        # p. ej. el fichero re-subido el 19/11/2026 (un byte mas) o una descarga cortada que se quedo
+        self._escribe(self.BUENO + b"x")
+        self.assertFalse(voices.models_ready(self.tmp))
+        with unittest.mock.patch("requests.get", self._get):
+            voices.ensure_models(self.tmp)
+        self.assertEqual(len(self.gets), 1)
+        with open(self.emb, "rb") as f:
+            self.assertEqual(f.read(), self.BUENO)
+        self.assertTrue(voices.models_ready(self.tmp))
+
+    def test_mismo_tamano_otro_sha_se_quita_y_se_baja(self):
+        malo = bytearray(self.BUENO)
+        malo[3] ^= 1
+        self._escribe(bytes(malo))
+        self.assertTrue(voices.models_ready(self.tmp))  # un stat no lo ve: lo ve el subproceso antes de usarlo
+        with unittest.mock.patch("requests.get", self._get):
+            voices.ensure_models(self.tmp)
+        self.assertEqual(len(self.gets), 1)
+        with open(self.emb, "rb") as f:
+            self.assertEqual(f.read(), self.BUENO)
+
+    def test_si_el_fichero_cambia_la_marca_ya_no_vale(self):
+        self._escribe(self.BUENO)
+        with unittest.mock.patch("requests.get", self._get):
+            voices.ensure_models(self.tmp)
+        self.assertTrue(voices._verificado(self.emb, voices.MODELS[1]))
+        malo = bytearray(self.BUENO)
+        malo[0] ^= 1
+        self._escribe(bytes(malo))
+        st = os.stat(self.emb)
+        os.utime(self.emb, ns=(st.st_atime_ns, st.st_mtime_ns + 10 ** 9))
+        self.assertFalse(voices._verificado(self.emb, voices.MODELS[1]))
+        with unittest.mock.patch("requests.get", self._get):
+            voices.ensure_models(self.tmp)
+        self.assertEqual(len(self.gets), 1)
+
+    def test_descarga_con_otro_sha_falla_y_no_deja_nada(self):
+        def otro(url, **kw):
+            return _Resp(b"y" * len(self.BUENO))
+        with unittest.mock.patch("requests.get", otro):
+            with self.assertRaises(voices.VoicesError):
+                voices.ensure_models(self.tmp)
+        self.assertEqual(sorted(os.listdir(self.d)), ["segmentation.onnx"])
+        self.assertFalse(voices.models_ready(self.tmp))
+
+    def test_el_subproceso_comprueba_siempre_antes_de_usar(self):
+        # voices.py --diarize llama a ensure_models aunque models_ready diga que si (el sha256 de una instalacion
+        # de antes solo se mira ahi, en prioridad baja, y no en el servidor)
+        src = open(os.path.join(APP, "voices.py"), encoding="utf-8").read()
+        main = src[src.index("def main("):]
+        self.assertIn("        ensure_models(a.data, progress)\n", main)
 
 
 if __name__ == "__main__":

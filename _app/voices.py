@@ -98,17 +98,27 @@ SIDECAR_EXT = ".hablantes.json"
 IDLE_PRIORITY = getattr(__import__("subprocess"), "IDLE_PRIORITY_CLASS", 0)
 
 RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+# El modelo de huellas, en la copia de Hugging Face del mismo autor, fijada por commit (una URL que no cambia): el
+# 19/11/2026 sherpa-onnx volvio a subir el fichero del release con otro sha256 (28.281.165 bytes; el arreglo de
+# count_include_pad de su PR #4237: mismos pesos, pero calcula algo distinto) y toda instalacion nueva fallaba con «El
+# modelo descargado no coincide». Estos son los bytes de siempre (commit 0743f301 del 14/10/2024), con el mismo sha256.
+HF_HUELLAS = ("https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/"
+              "0743f301363dec56491a490f6d6cbc9d67f9a3bf/")
 # sha256 calculados el 30/10/2026 sobre los ficheros descargados de esos URLs; el de TitaNet coincide con el
 # checksum.txt del release speaker-recongition-models (el release de segmentacion no publica checksum.txt).
 MODELS = (
     {"name": "segmentation.onnx", "size": 6958444, "member": "sherpa-onnx-pyannote-segmentation-3-0/model.onnx",
      "url": RELEASES + "speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
      "sha256": "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488"},
-    # sha256 del 15/11/2026, el mismo que el checksum.txt del release (y el tamaño)
+    # sha256 del 15/11/2026, el del checksum.txt del release hasta el 19/11/2026 (y el tamaño); el mismo que da Hugging
+    # Face para esa URL (x-linked-etag, comprobado el 29/11/2026)
     {"name": "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx", "size": 28281164,
-     "url": RELEASES + "speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+     "url": HF_HUELLAS + "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
      "sha256": "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2"},
 )
+# Junto a un modelo que se baja tal cual (sin tarball), su sha256 ya comprobado, con el tamaño y la fecha del fichero:
+# se comprueba una vez y no en cada reunion. Si el fichero cambia (otra fecha), se vuelve a comprobar.
+VERIFICADO_EXT = ".verificado.json"
 
 
 class VoicesError(Exception):
@@ -160,8 +170,40 @@ def model_paths(data_dir):
     return {"seg": os.path.join(d, MODELS[0]["name"]), "emb": os.path.join(d, MODELS[1]["name"])}
 
 
+def _directo(m):
+    """El modelo se baja tal cual (no sale de un tarball): su size y su sha256 son los del fichero instalado."""
+    return not m.get("member")
+
+
+def _marca(target):
+    return target + VERIFICADO_EXT
+
+
+def _verificado(target, m):
+    """True si la marca de `target` dice que ya se comprobo su sha256 contra el de `m` con este tamaño y esta fecha."""
+    try:
+        st = os.stat(target)
+        with open(_marca(target), encoding="utf-8") as f:
+            d = json.load(f)
+        return (isinstance(d, dict) and d.get("sha256") == m["sha256"] and d.get("size") == st.st_size == m["size"]
+                and d.get("mtime_ns") == st.st_mtime_ns)
+    except (OSError, ValueError):
+        return False
+
+
+def _instalado(target, m):
+    """El fichero esta y, si se baja tal cual, con su tamaño exacto (lo que se mira en cada consulta: un stat). El
+    sha256 se comprueba una vez, en el subproceso de voces (ensure_models), antes de usarlo."""
+    try:
+        size = os.path.getsize(target)
+    except OSError:
+        return False
+    return size == m["size"] if _directo(m) else size > 0
+
+
 def models_ready(data_dir):
-    return all(os.path.isfile(p) and os.path.getsize(p) > 0 for p in model_paths(data_dir).values())
+    d = models_dir(data_dir)
+    return all(_instalado(os.path.join(d, m["name"]), m) for m in MODELS)
 
 
 def _sha256(path):
@@ -170,6 +212,44 @@ def _sha256(path):
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _marcar(target, m):
+    try:
+        st = os.stat(target)
+        write_bytes(_marca(target), json.dumps({"sha256": m["sha256"], "size": st.st_size,
+                                                "mtime_ns": st.st_mtime_ns}).encode("utf-8"))
+    except OSError:
+        pass  # sin la marca se vuelve a comprobar la proxima vez: mas lento, nada mas
+
+
+def _comprobar_instalado(target, m):
+    """¿Sirve el fichero que ya esta? El de un tarball, si existe (su sha256 es el del .tar.bz2). El que se baja tal
+    cual, si tiene el tamaño y el sha256 anclados (una vez; luego vale la marca). Uno que no los tiene se quita (es una
+    descarga, se vuelve a bajar) y se dice en el log."""
+    if not _instalado(target, m):
+        if _directo(m) and os.path.isfile(target):
+            log(f"   modelo de voces {m['name']}: {os.path.getsize(target)} bytes en vez de {m['size']}; se baja "
+                "otra vez")
+            _quitar(target)
+        return False
+    if not _directo(m) or _verificado(target, m):
+        return True
+    digest = _sha256(target)
+    if digest == m["sha256"]:
+        _marcar(target, m)
+        return True
+    log(f"   modelo de voces {m['name']}: sha256 {digest[:12]}… en vez de {m['sha256'][:12]}…; se baja otra vez")
+    _quitar(target)
+    return False
+
+
+def _quitar(target):
+    for p in (target, _marca(target)):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
 
 
 def ensure_models(data_dir, progress=None, cancelled=None):
@@ -182,7 +262,7 @@ def ensure_models(data_dir, progress=None, cancelled=None):
     done = 0
     for m in MODELS:
         target = os.path.join(d, m["name"])
-        if os.path.isfile(target) and os.path.getsize(target) > 0:
+        if _comprobar_instalado(target, m):
             done += m["size"]
             continue
         import requests
@@ -216,6 +296,7 @@ def ensure_models(data_dir, progress=None, cancelled=None):
             os.remove(part)
         else:
             os.replace(part, target)
+            _marcar(target, m)
         done += m["size"]
         progress(frac=done / total)
     progress(stage="Modelos de voces listos", frac=1.0)
@@ -1983,8 +2064,9 @@ def main(argv=None):
     tmp_demas = tmp[:-4] + "-demas.pcm"  # y los de lo que suena
     samples = None
     try:
-        if not models_ready(a.data):  # p. ej. tras actualizar con otro modelo de huellas: «Recordar» antes que nada
-            ensure_models(a.data, progress)
+        # p. ej. tras actualizar con otro modelo de huellas: «Recordar» antes que nada. Siempre: el sha256 del modelo
+        # de huellas instalado se comprueba una vez (luego vale su marca y esto no lee nada)
+        ensure_models(a.data, progress)
         progress(stage="Leyendo audio…", frac=0.01)
         os.makedirs(os.path.dirname(tmp), exist_ok=True)
         if a.fingerprint:
