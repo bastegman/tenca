@@ -159,6 +159,8 @@ DIAG_LINES = (
     "   huellas por rehacer: se espera a que termine lo que está en marcha ({k})",
     "   huellas por rehacer: el PC va justo ({k}); se espera",
     "   huellas por rehacer: el PC lleva 1 h sin memoria libre; se deja para el próximo arranque",
+    "   huellas por rehacer: el PC lleva 1 h sin memoria libre; se retoman cuando la haya",
+    "   huellas por rehacer: el PC vuelve a tener memoria libre; se retoman",
     "   huellas por rehacer: faltan los modelos de voces; se descargan primero",
     "   huellas por rehacer: sin los modelos de voces ({e}); se intentará la próxima vez",
     "   huellas por rehacer: la librería de voces no carga en este PC ({e})",
@@ -229,6 +231,25 @@ DIAG_LINES = (
     "   la llamada sigue (o no se puede saber): no se para la grabación",
     "   «No terminar»: la grabación sigue aunque la llamada haya terminado",
     "■ {t}: parada al terminar la llamada de Teams (sin «No terminar» en {n} s)",
+    # con cualquier app (ronda del 29/11/2026, petición 1): con qué app iba la llamada, para diagnosticar un fin que no
+    # salta
+    "   llamada en curso con {a}: al colgar, se para la grabación en {n} s si no se pide seguir",
+    "   La llamada de {a} ha terminado: se para la grabación en {n} s si no se pide seguir",
+    "   La llamada ha terminado: se para la grabación en {n} s si no se pide seguir",
+    "■ {t}: parada al terminar la llamada (sin «No terminar» en {n} s)",
+    # lo que se paró por falta de memoria (punto 6), el resumen que espera a los nombres (12), Outlook de serie (14),
+    # el modelo de huellas comprobado (0) y el audio de las reuniones de antes (13)
+    "   {t}: «Quién habla» se reintentará cuando el PC tenga memoria libre",
+    "   {t}: el PC vuelve a tener memoria libre; se reintenta «Quién habla»",
+    "   {t}: el resumen espera a que nombres {n} voz (como mucho {n} h; «Resumir ya» no espera)",
+    "   {t}: el resumen espera a que nombres {n} voces (como mucho {n} h; «Resumir ya» no espera)",
+    "   {t}: el resumen ya no espera a los nombres",
+    "   {t}: el resumen lleva ya los nombres de ahora ({n} cambio⟦s⟧)",
+    "   calendario: Outlook encendido de serie⟦ (antes, apagado); aviso pendiente⟧",
+    "   modelo de voces {t}: {n} bytes en vez de {n}; se baja otra vez",
+    "   modelo de voces {t}: sha256 {t}… en vez de {t}…; se baja otra vez",
+    "🔊 audio de las reuniones de antes: «{t}» en {n} de {n}",
+    "✖ huella de {t}: {e}",
     "   calendario: agenda · {s} ({n} ms)",
     "   calendario: {s} ({n} ms)",
     "apagar pedido desde la interfaz ({n} trabajos en cola o en marcha)",
@@ -381,8 +402,10 @@ def diag_codes(text):
 
 
 def _diag_meeting_app(v):
-    from recording import MEETING_APPS
-    return v in {label for _, label in MEETING_APPS}
+    """Una app de llamada conocida, o varias («Teams o Chrome», «Zoom, Chrome»): las de MEETING_APPS y NOMBRES_APP."""
+    from recording import MEETING_APPS, NOMBRES_APP
+    conocidas = {label for _, label in MEETING_APPS} | {label for _, label in NOMBRES_APP}
+    return all(x in conocidas for x in re.split(r", | o ", v))
 
 
 # lo que un hueco tiene que ser para ensenarse tal cual (los que no estan, {t}, nunca)
