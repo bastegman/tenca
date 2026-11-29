@@ -11,8 +11,10 @@
   (COORDINACION.md de la ronda).
 - 10: «Quién habla» de la que más habla a la que menos, con minutos y %, y las que hablan poco plegadas y sin nombre.
 - 5: «Oír» una voz no mueve la página (antes bajaba hasta esa frase y se perdía el bloque).
+- 8: Reuniones por días, de lo más antiguo a lo que viene (las citas de Outlook), y se abre en «Hoy».
 
-Se salta sin Playwright (la CI lo instala en `ui-smoke.yml`)."""
+Se salta sin Playwright (la CI lo instala en `ui-smoke.yml`). Con NOTAS_CAPTURAS=<carpeta>, deja capturas de cada
+punto en esa carpeta."""
 import json
 import os
 import shutil
@@ -22,6 +24,7 @@ import tempfile
 import time
 import unittest
 import urllib.request
+from datetime import datetime, timedelta
 
 from support import REPO, srt_text, wav_bytes, nuevo_contexto
 from test_ui_smoke import PERMITIDAS, puerto_libre
@@ -115,6 +118,7 @@ class Ronda1129Tests(unittest.TestCase):
                 with open(base + ".md", "w", encoding="utf-8") as f:
                     f.write("---\nestado: Revisada\n---\n")
         cls.voces()
+        cls.antiguas()
         cls.con = "Carpeta con espacios/2026-11-27 10-00-00 Con resumen.wav"
         cls.sin = "Carpeta con espacios/2026-11-28 10-00-00 Sin resumen.wav"
         cls.con_abs = os.path.join(d, "2026-11-27 10-00-00 Con resumen")
@@ -141,6 +145,26 @@ class Ronda1129Tests(unittest.TestCase):
                           for h, a, b in cls.VOCES}})
         cls.voz = "Voces/2026-11-26 09-00-00 Comité.wav"
 
+    @classmethod
+    def antiguas(cls):
+        """Una reunión cada día del último mes y una de hoy a primera hora: la tabla es más larga que la ventana."""
+        d = os.path.join(cls.root, "Antiguas")
+        os.makedirs(d)
+        hoy = datetime.now().replace(hour=0, minute=0, second=1, microsecond=0)
+        for k in range(0, 31):
+            f = hoy - timedelta(days=k) + (timedelta(hours=10) if k else timedelta())
+            with open(os.path.join(d, f.strftime("%Y-%m-%d %H-%M-%S") + f" Seguimiento {k}.wav"), "wb") as fh:
+                fh.write(wav_bytes(0.5, rate=8000, channels=1))
+
+    def hoy_en_vista(self, pg):
+        pos = pg.evaluate("""() => { const m = document.querySelector('#main').getBoundingClientRect(),
+            h = document.querySelector('.db-table tr[data-hoy]').getBoundingClientRect();
+            return { top: h.top - m.top, bottom: m.bottom - h.bottom,
+                     scroll: document.querySelector('#main').scrollTop }; }""")
+        self.assertGreaterEqual(pos["top"], 0, pos)
+        self.assertGreaterEqual(pos["bottom"], 0, pos)
+        return pos
+
     def abrir_quien(self):
         pg, errores, red = self.abrir(self.voz)
         pg.wait_for_selector("#aVoz [data-act='qh-abrir']", timeout=15000)
@@ -154,8 +178,15 @@ class Ronda1129Tests(unittest.TestCase):
                                               "Content-Type": "application/json"})
         return json.load(urllib.request.urlopen(req, timeout=10))
 
+    def captura(self, pg, nombre):
+        carpeta = os.environ.get("NOTAS_CAPTURAS")
+        if carpeta:
+            os.makedirs(carpeta, exist_ok=True)
+            pg.screenshot(path=os.path.join(carpeta, nombre + ".png"))
+
     def pagina(self, rutas=None):
-        ctx = nuevo_contexto(self.browser, bypass_csp=True, permissions=["clipboard-read", "clipboard-write"])
+        ctx = nuevo_contexto(self.browser, bypass_csp=True, permissions=["clipboard-read", "clipboard-write"],
+                             viewport={"width": 1400, "height": 880})
         self.addCleanup(ctx.close)
         pg = ctx.new_page()
         for patron, fn in (rutas or {}).items():  # antes de cargar: /api/config se pide al arrancar
@@ -189,6 +220,7 @@ class Ronda1129Tests(unittest.TestCase):
         menu = pg.inner_text("#aHead .pmenu")
         self.assertIn("Copiar ruta", menu)
         self.assertIn("Copiar ruta del resumen", menu)
+        self.captura(pg, "15_menu_copiar_ruta")
         pg.click("#aHead .pmenu [data-act='copy-ruta']")
         self.toast_con(pg, "Ruta copiada")
         copiado = pg.evaluate("navigator.clipboard.readText()")
@@ -232,14 +264,17 @@ class Ronda1129Tests(unittest.TestCase):
         txt = pg.inner_text("#sPromptFit")
         self.assertIn("términos", txt)
         self.assertNotIn("token", txt)
+        self.captura(pg, "11_vocab_ajustes_vacio")
         # muchos términos: cuántos sobran, y cuáles
         pg.fill("#sPrompt", ", ".join(f"Término número {i}" for i in range(80)))
         pg.wait_for_function("() => /sobran \\d+/.test(document.querySelector('#sPromptFit')?.textContent || '')",
                              timeout=8000)
         txt = pg.inner_text("#sPromptFit")
         self.assertIn("80 términos", txt)
-        self.assertIn("Término número 79", txt)
+        self.assertIn("Término número 25", txt)  # los primeros que no entran, y cuántos más
+        self.assertIn("y 49 más", txt)
         self.assertNotIn("token", txt)
+        self.captura(pg, "11_vocab_ajustes_sobran")
         # unos pocos: cuántos caben aún
         pg.fill("#sPrompt", "Alfa, Beta, Gamma")
         pg.wait_for_function(
@@ -258,6 +293,7 @@ class Ronda1129Tests(unittest.TestCase):
         pg.wait_for_function("() => (document.querySelector('#veFit')?.textContent || '').includes('2 términos')",
                              timeout=8000)
         self.assertIn("más", pg.inner_text("#veFit"))
+        self.captura(pg, "11_vocab_editor")
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     # ------------------------------------------------------------------ 10
@@ -282,7 +318,9 @@ class Ronda1129Tests(unittest.TestCase):
         # el foco, en la primera de las que importan
         self.assertEqual(pg.evaluate("document.activeElement.closest('.qh-fila')?.dataset.h"), "h1")
         # se pueden abrir y siguen abiertas tras repintar
+        self.captura(pg, "10_quien_habla")
         pg.click("#qhBloque .qh-pocas summary")
+        self.captura(pg, "10_quien_habla_pocas_abiertas")
         pg.evaluate("renderVoicesBar(curAudio())")
         self.assertTrue(pg.evaluate("document.querySelector('#qhBloque .qh-pocas').open"))
         self.assertEqual(self.limpio(errores, red), ([], []))
@@ -309,6 +347,50 @@ class Ronda1129Tests(unittest.TestCase):
         # al acabar la muestra (5 s), se para y todo vuelve a ser como siempre
         pg.wait_for_function("() => document.querySelector('#audio').paused", timeout=10000)
         self.assertFalse(pg.evaluate("S.qhMuestra"))
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+    # ------------------------------------------------------------------ 8
+    def test_reuniones_abre_en_hoy_con_lo_de_antes_arriba_y_lo_que_viene_abajo(self):
+        manana = (datetime.now() + timedelta(days=1)).replace(hour=9, minute=30, second=0, microsecond=0)
+
+        def hoy(route):
+            r = route.fetch()
+            j = r.json()
+            j["agenda"] = dict(j.get("agenda") or {}, estado="ok", leida=datetime.now().isoformat(), citas=[
+                {"subject": "Comité de mañana", "start": manana.isoformat(),
+                 "end": (manana + timedelta(hours=1)).isoformat()}])
+            route.fulfill(response=r, json=j)
+
+        pg, errores, red = self.pagina({"**/api/hoy*": hoy})
+        pg.evaluate("localStorage.removeItem('tbl')")
+        pg.evaluate("location.hash = '#/r/'")
+        pg.wait_for_selector(".db-table tr[data-hoy]", timeout=10000)
+        self.assertEqual(pg.input_value("[data-tbl='group']"), "day")
+        self.assertEqual(pg.input_value("[data-tbl='sort']"), "asc")
+        # «Hoy» a la vista (arriba si hay bastante debajo; si no, donde acaba la tabla), con lo de antes encima
+        pos = self.hoy_en_vista(pg)
+        self.assertGreater(pos["scroll"], 200, pos)
+        filas = pg.eval_on_selector_all(".db-table tbody tr", "trs => trs.map(t => t.textContent.trim().slice(0, 40))")
+        i_hoy = next(i for i, x in enumerate(filas) if x.startswith("Hoy"))
+        self.assertTrue(any(x.startswith("Ayer") for x in filas[:i_hoy]), filas[:i_hoy])
+        # lo que viene, debajo: la cita de Outlook de mañana, que no se abre y se puede preparar
+        pg.wait_for_selector(".db-table tr.tcita", timeout=10000)
+        self.captura(pg, "08_reuniones_abre_en_hoy")
+        cita = pg.inner_text(".db-table tr.tcita")
+        self.assertIn("Comité de mañana", cita)
+        self.assertIn("De tu Outlook", cita)
+        self.assertIn("Preparar", cita)
+        filas = pg.eval_on_selector_all(".db-table tbody tr", "trs => trs.map(t => t.textContent.trim().slice(0, 40))")
+        self.assertGreater(next(i for i, x in enumerate(filas) if "Comité de mañana" in x),
+                           next(i for i, x in enumerate(filas) if x.startswith("Hoy")))
+        self.assertTrue(any(x.startswith("Mañana") for x in filas), filas)
+        # la cifra de arriba cuenta solo lo grabado
+        self.assertNotIn(str(len(filas)), pg.inner_text(".db-head h1 .sub"))
+        # con «Más recientes primero», lo que viene queda arriba y se sigue abriendo en «Hoy»
+        pg.select_option("[data-tbl='sort']", "desc")
+        pg.wait_for_selector(".db-table tr[data-hoy]", timeout=5000)
+        pos = self.hoy_en_vista(pg)
+        self.assertLess(pos["top"], 80, pos)  # arriba: debajo hay un mes de reuniones
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     # ------------------------------------------------------------------ 13
@@ -352,13 +434,14 @@ class Ronda1129Tests(unittest.TestCase):
         opciones = pg.eval_on_selector("#agAudio", "s => [...s.options].map(o => o.textContent)")
         self.assertEqual(opciones, ["Borrar al terminar", "Borrar a los 3 días", "Borrar a los 15 días",
                                     "Borrar a los 60 días", "No borrar"])
-        self.assertIn("reuniones nuevas", pg.inner_text("#agAudioAyuda"))
+        self.assertIn("reuniones nuevas", pg.inner_text("label[for='agAudio']"))
         # las de antes: cuántas y cuánto ocupan, sin tocarlas
         pg.wait_for_selector("#agAudioAntes [data-aud-aplicar]", timeout=5000)
         antes = pg.inner_text("#agAudioAntes")
         self.assertIn("12 reuniones anteriores", antes)
         self.assertIn("3,2 GB", antes)
         self.assertEqual(estado["aplicar"], [])
+        self.captura(pg, "13_ajustes_audios")
         # cambiar el de serie se guarda solo (y no aplica nada a las de antes)
         with pg.expect_response(lambda r: "/api/settings" in r.url):
             sel.select_option("15-dias")
@@ -373,6 +456,7 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertIn("12 reuniones anteriores", dialogo)
         self.assertIn("3,2 GB", dialogo)
         self.assertIn("borra para siempre lo más antiguo", dialogo)
+        self.captura(pg, "13_confirmar_anteriores")
         pg.click("text=Sí, a las 12")
         self.toast_con(pg, "Ha cambiado el número")
         self.assertEqual(estado["aplicar"][0], {"pol": "15-dias", "n": 12})

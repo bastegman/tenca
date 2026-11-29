@@ -636,6 +636,11 @@ body:has(#modal:not(.hidden)) #toastMas { display: none; }
 .db-table td.nm .ticon { margin-right: 8px; vertical-align: -2px; }
 .db-table td.nw { white-space: nowrap; }
 .db-table td.num { font-variant-numeric: tabular-nums; }
+.db-table tr.grp.hoy td { color: var(--accent); font-weight: 700; }
+.db-table tr.grp.dia td { text-transform: none; }  /* «Martes 24 nov», no «Nov» */
+.db-table tbody tr.tcita { cursor: default; color: var(--muted); }
+.db-table tbody tr.tcita td.nm { font-weight: 500; }
+.db-table tbody tr.tcita .btn { margin-left: 6px; }
 .db-table tr.grp td { background: var(--bg); font-weight: 600; color: var(--ink-2); padding-top: 14px; text-transform: capitalize; font-size: 12.5px; }
 .cal-nav { margin-left: auto; display: flex; gap: 6px; }
 .cal { margin-top: 16px; overflow: hidden; }
@@ -1030,6 +1035,9 @@ a.gr-origen.ag-ir:hover { background: var(--accent-soft); color: var(--accent); 
 .ag-regla > div { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
 .ag-regla > div > select, .ag-regla > div > .input { width: auto !important; max-width: 100%; min-width: 220px; height: 32px; }
 .ag-regla #pfContext { flex: 1; }
+.ag-regla.ag-arriba { align-items: start; padding: 8px 0; }
+.ag-regla.ag-arriba > label { padding-top: 6px; }
+.ag-regla.ag-arriba > div > .help { flex-basis: 100%; margin: 0; }
 .ag-dos select { flex: 1; min-width: 0 !important; }
 .ag-dos .gr-aviso { flex-basis: 100%; margin-top: 0; }
 .ag-hint { font-size: 12.5px; color: var(--muted); }

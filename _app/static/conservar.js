@@ -16,11 +16,11 @@ const AUDIO_POL = [['borrar', 'Borrar al terminar'], ['3-dias', 'Borrar a los 3 
 const AUDIO_DIAS = { '3-dias': 3, '15-dias': 15, '60-dias': 60 };
 const AUDIO_QUEDAN = 'La transcripción, el resumen y las notas se quedan.';
 const AUDIO_POL_AYUDA = {
-  guardar: 'El audio se queda junto a la transcripción, como siempre.',
-  borrar: `Cuando la reunión tenga la transcripción, el resumen y los nombres de quién habla, el audio va a la papelera de Windows. Si no pones los nombres, como mucho 2 horas después de terminar. ${AUDIO_QUEDAN}`,
+  guardar: 'El audio se queda junto a la transcripción.',
+  borrar: 'El audio va a la papelera de Windows cuando la reunión tenga transcripción, resumen y los nombres de quién habla (como mucho, 2 h después de terminar). Los textos se quedan.',
 };
 Object.entries(AUDIO_DIAS).forEach(([k, n]) => {
-  AUDIO_POL_AYUDA[k] = `A los ${n} días de grabarla, el audio va a la papelera de Windows (si ya tiene la transcripción y el resumen). ${AUDIO_QUEDAN}`;
+  AUDIO_POL_AYUDA[k] = `A los ${n} días de grabarla, el audio va a la papelera de Windows, si ya tiene transcripción y resumen. Los textos se quedan.`;
 });
 const audioPolTexto = pol => (AUDIO_POL.find(([k]) => k === pol) || [, 'No borrar'])[1];
 // por qué no se ha mandado aún (conservar.debe_borrar en el servidor: a.audio_espera; y lo que sabe la interfaz)
@@ -118,12 +118,12 @@ main.addEventListener('click', e => {
 });
 
 /* ---------------------------------------------------------------- Ajustes › Al grabar › Audios (punto 13) */
-const AUDIO_AJ_NOTA = 'Vale para las reuniones nuevas; cada una se cambia en la tarjeta de grabar o en su página.';
+const AUDIO_AJ_NOTA = 'Cada reunión se puede cambiar en la tarjeta de grabar o en su página.';
 function conservarReglaHtml() {
   const c = S.config || {};
   if (!('audio_defecto' in c)) return '';  // un servidor de antes, sin el ajuste: nada que enseñar
   const v = AUDIO_POL.some(([k]) => k === c.audio_defecto) ? c.audio_defecto : 'guardar';
-  return `<div class="ag-regla"><label for="agAudio">Audios</label><div>
+  return `<div class="ag-regla ag-arriba"><label for="agAudio">Audios<small class="ag-sub">de las reuniones nuevas</small></label><div>
       <select id="agAudio" aria-describedby="agAudioAyuda">${AUDIO_POL.map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
       <div class="help" id="agAudioAyuda">${esc(AUDIO_POL_AYUDA[v])} ${AUDIO_AJ_NOTA}</div>
       <div id="agAudioAntes" aria-live="polite"></div></div></div>`;

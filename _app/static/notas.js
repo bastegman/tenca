@@ -13,7 +13,7 @@ import {
   shortTitle, statusOf, statusPill, toast, toggleRec,
 } from './app.js';
 import { reunionParticipantesGuardados, reunionParticipantesHtml } from './reunion.js';
-import { hoyCalDia, PEND } from './hoy.js';
+import { hoyCalDia, hoyCitasProximas, PEND } from './hoy.js';
 import { perfilPropsHtml, perfilSavedText } from './perfil.js';
 import { abrirSubir, esAudio, sbNoSePuedeSoltar } from './grabar.js';
 import { cerrarSubirMenu, subirMenu } from './recibir.js';
@@ -206,7 +206,7 @@ function vocabFit(v) {
   if (!c.n) return `<span class="vfit"${tip}>Caben unos ${c.mas} términos cortos, los más importantes primero (lo que no cabe se queda fuera por el final).</span>`;
   if ((v.dropped || []).length) {
     const d = v.dropped.length;
-    return `<span class="vfit"${tip}>${vocabTerminos(c.n)} · <span class="warn-txt">⚠ ${d === 1 ? 'sobra 1' : `sobran ${d}`}: Whisper solo lee los ${c.dentro} primeros</span> <span class="muted">(no entra${d === 1 ? '' : 'n'}: ${esc(v.dropped.join(', '))}; pon antes los importantes)</span></span>`;
+    return `<span class="vfit"${tip}>${vocabTerminos(c.n)} · <span class="warn-txt">⚠ ${d === 1 ? 'sobra 1' : `sobran ${d}`}: Whisper solo lee los ${c.dentro} primeros</span> <span class="muted">(no entra${d === 1 ? '' : 'n'}: ${esc(v.dropped.slice(0, 6).join(', '))}${d > 6 ? ` y ${d - 6} más` : ''}; pon antes los importantes)</span></span>`;
   }
   return `<span class="vfit"${tip}>${vocabTerminos(c.n)} · ` + (c.mas
     ? `<span class="ok-txt">✓ caben unos ${c.mas} más</span>`
@@ -893,7 +893,19 @@ async function addSegToNotes() {
 }
 
 /* ---------------------------------------------------------------- vista "Reuniones" (base de datos) */
-S.tbl = Object.assign({ q: '', folder: '*', proy: '*', tag: '*', estado: '*', tx: '*', group: 'month', sort: 'desc' }, JSON.parse(localStorage.getItem('tbl') || '{}'));
+const TBL_GUARDADO = (() => { try { return JSON.parse(localStorage.getItem('tbl') || '{}') || {}; } catch { return {}; } })();
+S.tbl = Object.assign({ q: '', folder: '*', proy: '*', tag: '*', estado: '*', tx: '*', group: 'day', sort: 'asc' }, TBL_GUARDADO);
+/* punto 8 de la ronda del 29-nov («que abra en las de hoy y se pueda hacer scroll hacia arriba y hacia abajo para ver
+   otras fechas»): Reuniones va por días, de lo más antiguo (arriba) a lo que viene (abajo, las citas de Outlook), y
+   abre en «Hoy». Lo de serie de antes (por mes, lo más reciente arriba) pasa una vez a lo de ahora; lo que hubieras
+   cambiado tú (agrupar por proyecto, otro orden) se queda */
+if ((TBL_GUARDADO.v || 0) < 2) {
+  if (Object.keys(TBL_GUARDADO).length) {
+    const g = TBL_GUARDADO.group ?? 'month', o = TBL_GUARDADO.sort ?? 'desc';
+    [S.tbl.group, S.tbl.sort] = g === 'month' && o === 'desc' ? ['day', 'asc'] : [g, o];
+  }
+  S.tbl.v = 2;
+}
 function dbTabs(kind) {
   return `<div class="db-tabs"><a href="#/r/" class="${kind === 'r' ? 'on' : ''}">${I.table}Tabla</a><a href="#/c/" class="${kind === 'c' ? 'on' : ''}">${I.calendar}Calendario</a></div>`;
 }
@@ -946,8 +958,21 @@ function homeFolder(a) {
   const f = S.folders.get(a.folder);
   return f && f.por_reunion ? (f.parent ? f.parent.path : '') : a.folder;
 }
+const TBL_DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const tblIniDia = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+function tblDiaTxt(d) {
+  const now = new Date(), dd = Math.round((tblIniDia(d) - tblIniDia(now)) / 864e5);
+  if (dd === 0) return 'Hoy';
+  if (dd === -1) return 'Ayer';
+  if (dd === 1) return 'Mañana';
+  const s = `${TBL_DIAS[d.getDay()]} ${d.getDate()} ${MES[d.getMonth()]}${d.getFullYear() !== now.getFullYear() ? ` ${d.getFullYear()}` : ''}`;
+  return s[0].toUpperCase() + s.slice(1);
+}
+const tblFecha = x => x.cita ? new Date(x.cita.start) : aDate(x) || new Date(x.mtime * 1000);
 function groupKey(a) {
   const g = S.tbl.group;
+  if (g === 'day') return tblDiaTxt(tblFecha(a));
+  if (a.cita) return 'De tu Outlook';
   if (g === 'month') { const d = aDate(a) || new Date(a.mtime * 1000); return `${MESES[d.getMonth()]} ${d.getFullYear()}`; }
   if (g === 'folder') return homeFolder(a) ? pathLabel(homeFolder(a)) : 'Sin clasificar';
   if (g === 'proy') return tblProy(a) || 'Sin proyecto';
@@ -966,10 +991,29 @@ function rowHtml(a, cols = { carpeta: true, tags: true, estado: true }) {
     ${cols.estado ? `<td>${p.estado ? `<span class="pill ${ESTADO_CLS[p.estado] || ''}">${esc(p.estado)}</span>` : ''}</td>` : ''}
     <td>${statusPill(a)}</td></tr>`;
 }
+function citaRowHtml(x, cols) {
+  const c = x.cita, d = new Date(c.start), e = new Date(c.end), min = Math.max(0, Math.round((e - d) / 60000));
+  return `<tr class="tcita" title="De tu Outlook: aún no se ha grabado">
+    <td class="nm"><span class="ticon">${I.calendar}</span>${esc(c.subject || '(sin asunto)')}</td>
+    <td class="nw">${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}</td>
+    <td class="nw num">${min ? `${min} min` : ''}</td>
+    ${cols.proy ? '<td></td>' : ''}${cols.carpeta ? '<td></td>' : ''}${cols.tags ? '<td></td>' : ''}${cols.estado ? '<td></td>' : ''}
+    <td><span class="pill">De tu Outlook</span> <button class="btn ghost sm" data-act="hoy-preparar" data-asunto="${esc(c.subject)}" data-inicio="${esc(c.start)}" data-fin="${esc(c.end)}" title="Elige ya su proyecto, su idioma y su contexto: se usarán al grabarla">${c.preparada ? 'Cambiar' : 'Preparar'}</button></td></tr>`;
+}
+/* las citas que vienen entran en la tabla si no hay filtros que no sepan de ellas (carpeta, proyecto, etiqueta,
+   transcripción); con texto en el filtro, las que lo llevan en el asunto */
+function tblCitas() {
+  const t = S.tbl;
+  if (t.folder !== '*' || t.proy !== '*' || t.tag !== '*' || t.estado !== '*' || t.tx !== '*') return [];
+  const q = fold(t.q.trim());
+  return hoyCitasProximas().filter(c => !q || fold(c.subject || '').includes(q)).map(c => ({ cita: c }));
+}
 /* los desplegables con su nombre (punto 43 del review: los lectores de pantalla decían «cuadro combinado» a secas) */
 const TBL_NOMBRES = { folder: 'Carpeta', proy: 'Proyecto', tag: 'Etiqueta', estado: 'Estado', tx: 'Transcripción', group: 'Agrupar', sort: 'Orden' };
-function viewTable() {
+function viewTable(opts) {
   const t = S.tbl, cols = tblCols();
+  // al entrar en Reuniones (lo de antes no era esta tabla) o al cambiar el orden o la agrupación: se abre en «Hoy»
+  const anclar = (opts && opts.anclar) || !main.querySelector('.db-table');
   // un filtro que ya no se enseña no puede seguir filtrando (lo guardado de antes, o la columna que se ha quedado sin datos)
   if (!cols.carpeta) t.folder = '*';
   if (!cols.proy) t.proy = '*';
@@ -977,10 +1021,19 @@ function viewTable() {
   if (!cols.estado) t.estado = '*';
   // un proyecto guardado que ya no existe: el desplegable diría «Todos» con la tabla vacía
   if (t.proy !== '*' && t.proy !== '' && !tblProyectos().some(x => fold(x) === fold(t.proy))) t.proy = '*';
-  const grupos = [['month', 'Agrupar por mes'], ...(cols.proy ? [['proy', 'Agrupar por proyecto']] : [['folder', 'Agrupar por carpeta']]),
+  const grupos = [['day', 'Agrupar por día'], ['month', 'Agrupar por mes'], ...(cols.proy ? [['proy', 'Agrupar por proyecto']] : [['folder', 'Agrupar por carpeta']]),
     ...(cols.estado ? [['estado', 'Agrupar por estado']] : []), ['none', 'Sin agrupar']];
   if (!grupos.some(([v]) => v === t.group)) t.group = cols.proy && t.group === 'folder' ? 'proy' : 'month';
   let list = tableRows();
+  const grabadas = list.length;
+  // las citas de Outlook que vienen, en su sitio por fecha (no con «Más largas primero»)
+  if (t.sort !== 'dur') {
+    const citas = tblCitas();
+    if (citas.length) {
+      const k = x => tblFecha(x).getTime();
+      list = [...list, ...citas].sort((x, y) => (t.sort === 'asc' ? 1 : -1) * (k(x) - k(y)));
+    }
+  }
   // agrupado por proyecto, carpeta o estado: cada grupo junto, en el orden de su reunión más reciente (ordenadas solo
   // por fecha, un grupo se abría cada vez que cambiaba: «Alfa, Beta, Alfa»; revisión 1, P1-2)
   if (['proy', 'folder', 'estado'].includes(t.group)) {
@@ -991,13 +1044,25 @@ function viewTable() {
   const ncol = 4 + (cols.proy ? 1 : 0) + (cols.carpeta ? 1 : 0) + (cols.tags ? 1 : 0) + (cols.estado ? 1 : 0);
   const sel = (k, opts) => `<select data-tbl="${k}" aria-label="${esc(TBL_NOMBRES[k])}">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === t[k] ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   let body = '', g = null;
+  // «Hoy» siempre tiene su fila en la vista por días, aunque hoy no haya nada: es donde se abre
+  const hoyIni = tblIniDia(new Date()).getTime(), finHoy = hoyIni + 864e5, porDia = t.group === 'day' && t.sort !== 'dur';
+  let hoyPuesto = false;
+  const filaHoyVacia = () => `<tr class="grp dia hoy" data-hoy><td colspan="${ncol}">Hoy <span class="muted">· nada grabado todavía</span></td></tr>`;
   for (const a of list) {
+    const ts = tblFecha(a).getTime();
+    if (porDia && !hoyPuesto && (t.sort === 'asc' ? ts >= finHoy : ts < hoyIni)) { body += filaHoyVacia(); hoyPuesto = true; }
     const k = groupKey(a);
-    if (S.tbl.group !== 'none' && k !== g) { g = k; body += `<tr class="grp"><td colspan="${ncol}">${esc(k)} <span class="muted">${list.filter(x => groupKey(x) === k).length}</span></td></tr>`; }
-    body += rowHtml(a, cols);
+    if (S.tbl.group !== 'none' && k !== g) {
+      g = k;
+      const esHoy = ts >= hoyIni && ts < finHoy;
+      if (porDia && esHoy) hoyPuesto = true;
+      body += `<tr class="grp${porDia ? ' dia' : ''}${esHoy && porDia ? ' hoy' : ''}"${esHoy && porDia ? ' data-hoy' : ''}><td colspan="${ncol}">${esc(k)} <span class="muted">· ${list.filter(x => groupKey(x) === k).length}</span></td></tr>`;
+    }
+    body += a.cita ? citaRowHtml(a, cols) : rowHtml(a, cols);
   }
+  if (porDia && !hoyPuesto && list.length) body += filaHoyVacia();
   main.innerHTML = `<div class="page wide">
-    <div class="db-head"><h1>${I.list}Reuniones <span class="sub">${list.length}</span></h1>${dbTabs('r')}</div>
+    <div class="db-head"><h1>${I.list}Reuniones <span class="sub">${grabadas}</span></h1>${dbTabs('r')}</div>
     <div class="db-tools">
       <input class="input" data-tbl="q" aria-label="Filtrar reuniones" placeholder="Filtrar por título, proyecto, participante…" value="${esc(t.q)}" autocomplete="off" spellcheck="false">
       ${cols.proy ? sel('proy', [['*', 'Todos los proyectos'], ...tblProyectos().map(x => [x, x]), ['', 'Sin proyecto']]) : ''}
@@ -1010,6 +1075,19 @@ function viewTable() {
     </div>
     <div class="card db-table"><table><thead><tr><th>Nombre</th><th>Fecha</th><th>Duración</th>${cols.proy ? '<th>Proyecto</th>' : ''}${cols.carpeta ? '<th>Carpeta</th>' : ''}${cols.tags ? '<th>Etiquetas</th>' : ''}${cols.estado ? '<th>Estado</th>' : ''}<th>Transcripción</th></tr></thead>
       <tbody>${body || `<tr><td colspan="${ncol}" class="empty">Nada coincide con los filtros</td></tr>`}</tbody></table></div></div>`;
+  if (anclar) tblAnclarHoy();
+}
+/* «Hoy» arriba de la vista (con lo de antes encima, para subir, y lo que viene debajo); sin fila de hoy, la primera
+   reunión de hoy o la más cercana */
+function tblAnclarHoy() {
+  let el = $('.db-table tr[data-hoy]');
+  if (!el) {
+    const hoy = tblIniDia(new Date()).getTime();
+    el = $$('.db-table tbody tr[data-path]').find(tr => { const a = S.audios.get(tr.dataset.path); return a && tblFecha(a).getTime() >= hoy; });
+  }
+  if (!el) return;
+  const cab = $('.db-table thead')?.getBoundingClientRect().height || 0;
+  main.scrollTop += el.getBoundingClientRect().top - main.getBoundingClientRect().top - cab - 4;
 }
 main.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.tbl === 'q') tblChange(e.target); });
 main.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.tbl && e.target.dataset.tbl !== 'q') tblChange(e.target); });
@@ -1017,7 +1095,7 @@ function tblChange(el) {
   S.tbl[el.dataset.tbl] = el.value;
   localStorage.setItem('tbl', JSON.stringify(S.tbl));
   const caret = el.selectionStart;
-  viewTable();
+  viewTable({ anclar: el.dataset.tbl === 'sort' || el.dataset.tbl === 'group' });
   if (el.dataset.tbl === 'q') { const q = $('[data-tbl="q"]'); q.focus(); q.setSelectionRange(caret, caret); }
 }
 

@@ -21,7 +21,7 @@ import './reunion.js';
 import {
   $, $$, aDate, allAudios, api, APP_NAME, avisoResumenLocalHtml, closeModal, esc, estDuration, fmtClock, fmtDur, go,
   I, isLive, jobFor, LANGS, lastTxJobFor, liveAudios, liveBanner, main, MES, nfc, openModal, openRec, openSettings,
-  pad, pollJobs, pollRec, refreshTree, renderView, S, statusOf, submitTx, toast,
+  pad, pollJobs, pollRec, refreshTree, refreshView, renderView, S, statusOf, submitTx, toast,
 } from './app.js';
 import { iconOf, saveProps, titleOf, vocabOptions, welcomeCard, wsPatch } from './notas.js';
 import { avisoProbarHtml, cfgAccionHtml } from './configurar.js';
@@ -192,6 +192,7 @@ function hoyCargar(refrescar, otraVez, abrir) {
     if (otra) hoyCargar(otra === 'r');
     hoyPintarVivo();
     if (S.route?.kind === 'c') renderView();  // el calendario, con las citas
+    else if (S.route?.kind === 'r') refreshView();  // Reuniones, con las que vienen (sin moverse de donde estés)
   });
   return HOY.cargando;
 }
@@ -566,6 +567,14 @@ function hoyCalDia(key) {
     + (citas.length > 3 ? `<div class="cmore outlook">+${citas.length - 3} en Outlook</div>` : '');
 }
 
+/* Reuniones (notas.js, viewTable): las citas de Outlook que aún no han terminado, de hoy en adelante (punto 8 de la ronda
+   del 29-nov). Sin Outlook, ninguna. Si aún no se ha leído /api/hoy, se pide y la tabla se repinta al llegar */
+function hoyCitasProximas() {
+  if (!HOY.cargando && (!HOY.datos || hoyViejo())) hoyCargar();
+  const now = new Date();
+  return (HOY.datos?.agenda?.citas || []).filter(c => new Date(c.end) > now);
+}
+
 /* ---------------------------------------------------------------- la página */
 function viewHoy() {
   const all = allAudios(), now = new Date();
@@ -714,4 +723,4 @@ main.addEventListener('click', e => {
 main.addEventListener('change', e => { if (e.target.dataset?.hoy) hoyCambio(e.target); });
 addEventListener('hashchange', () => { if (S.route?.kind !== 'home') HOY.abierta = false; });
 
-export { HOY, hoyAccion, hoyCalDia, hoyCargar, hoyElegirProyecto, PEND, renderSiguiente, viewHoy };
+export { HOY, hoyAccion, hoyCalDia, hoyCargar, hoyCitasProximas, hoyElegirProyecto, PEND, renderSiguiente, viewHoy };
