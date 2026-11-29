@@ -20,7 +20,7 @@ import voices
 from ajustes import agente_de, procesado_de
 from apagado import schedule_shutdown
 from api import WINDOW
-from biblioteca import IDIOMA_RE, PARTICIPANTES_ORIGENES, TEXTOS_SUGERIDOS, carpetas_reunion
+from biblioteca import IDIOMA_RE, PARTICIPANTES_ORIGENES, STEM_FMT, TEXTOS_SUGERIDOS, carpetas_reunion, sufijo_libre
 from carpetas import (display_rel, fecha_subida, fit_meeting_dir, free_dir, por_reunion, project_home,
                       rec_folder_origin, ruta_txt)
 # el plan la busca con globals().get (la regla de la rama de carpetas), como rec_folder_origin: tiene que estar aqui
@@ -480,11 +480,13 @@ class Grabar:
                 por_regla = False
             lt = time.localtime()
             label = clean_name(b["name"]) if b.get("name") else ""
-            name = time.strftime("%Y-%m-%d %H-%M-%S", lt) + (f" - {label}" if label else "")
+            name = time.strftime(STEM_FMT, lt) + (f" - {label}" if label else "")  # sin segundos (punto 7)
             cont = _cont  # la grabacion se corto: se sigue en la misma carpeta (_rec_terminada)
             # una carpeta por reunion, «AAAA-MM-DD Nombre», dentro de la principal; se crea al grabar
             mname = fit_meeting_dir(folder, label, lt, name) if por_reunion(self.settings.get()) and not cont else None
             mdir = free_dir(folder, mname) if mname else None
+            # dos en el mismo minuto (sin segundos en el nombre): «… (2)»
+            name = sufijo_libre(cont["dir"] if cont else mdir or folder, name)
             path = os.path.join(cont["dir"] if cont else mdir or folder, name + ".wav")
             if os.path.exists(path):
                 raise ApiError("Ya existe un archivo con ese nombre.")

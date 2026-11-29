@@ -18,8 +18,8 @@ import conservar
 import engines
 import resumen_voces
 from ajustes import moved_rel, settings_moved
-from biblioteca import (COMPLETE, DATE_RE, IDIOMA_RE, SIDE_EXTS, Movimientos, carpetas_reunion, dump_notes, parse_notes,
-                        temas)
+from biblioteca import (COMPLETE, DATE_RE, IDIOMA_RE, SIDE_EXTS, STEM_FMT, Movimientos, carpetas_reunion, dump_notes,
+                        parse_notes, struct_de, temas)
 from carpetas import (FORMATOS_SUBIR, SUBIENDO, backup_dir, display_rel, fecha_subida, fit_meeting_dir, free_dir,
                       limpiar_subidas, move_files, own_meeting_dir, por_reunion, theme_moved, to_recycle_bin)
 from common import APP_NAME, WINDOWS, ApiError, clean_name, fold, log, log_exc, read_text, save_text
@@ -182,7 +182,7 @@ class Carpetas:
                 label = clean_name(nombre)
             except ApiError:
                 label = calendario.nombre_archivo(nombre)
-        stem = time.strftime("%Y-%m-%d %H-%M-%S", lt) + (f" - {label}" if label else "")
+        stem = time.strftime(STEM_FMT, lt) + (f" - {label}" if label else "")  # sin segundos (punto 7)
         # se recibe en un archivo oculto de la carpeta principal (el árbol no enseña los que empiezan por punto) y con
         # su extensión, para que PyAV lo reconozca al comprobarlo
         remaining = int(handler.headers.get("Content-Length") or 0)
@@ -370,7 +370,7 @@ class Carpetas:
                 m = DATE_RE.match(new_stem)
                 if new_stem != stem and m:  # renombrada: su carpeta, con el nombre nuevo
                     try:
-                        when = time.strptime(m.group(0)[:10] + " " + m.group(0)[11:], "%Y-%m-%d %H-%M-%S")
+                        when = struct_de(m)
                         name = fit_meeting_dir(dest_dir, new_stem[m.end():].strip(" -_·"), when, new_stem) or name
                     except ValueError:  # una fecha que no existe (2026-13-45): la carpeta se queda como estaba
                         pass

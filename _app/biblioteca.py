@@ -30,7 +30,49 @@ SIDE_EXTS = (".txt", ".srt", ".md", ".resumen.md", voices.SIDECAR_EXT, ".hablant
              MARCA_SIN_AUDIO)
 
 
-DATE_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})[ _-](\d{2})-(\d{2})-(\d{2})")
+# la fecha y la hora del nombre de una grabación: «AAAA-MM-DD HH-MM» (desde el 29/11/2026, sin segundos: punto 7
+# de la ronda, «Los nombres no deben llevar segundos») o «AAAA-MM-DD HH-MM-SS» (las de antes, y otras grabadoras)
+DATE_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})[ _-](\d{2})-(\d{2})(?:-(\d{2}))?")
+STEM_FMT = "%Y-%m-%d %H-%M"  # el de las grabaciones nuevas (rec_start, subir)
+
+
+def fecha_de(m):
+    """«AAAA-MM-DDTHH:MM:SS» de un DATE_RE (sin segundos en el nombre: «:00»)."""
+    return "{}-{}-{}T{}:{}:{}".format(*m.groups()[:5], m.group(6) or "00")
+
+
+def struct_de(m):
+    """time.struct_time de un DATE_RE (ValueError si la fecha no existe)."""
+    return time.strptime(fecha_de(m), "%Y-%m-%dT%H:%M:%S")
+
+
+def sufijo_libre(carpeta, stem):
+    """`stem`, o «stem (2)», «stem (3)»… si en `carpeta` ya hay un audio o un texto de reunión con ese nombre (sin
+    segundos, dos grabaciones en el mismo minuto se llamarían igual y compartirían el .txt y el .md). Como al subir."""
+    n, nombre = 1, stem
+    while any(os.path.exists(os.path.join(carpeta, nombre + e)) for e in AUDIO_EXT | set(SIDE_EXTS)):
+        n += 1
+        nombre = f"{stem} ({n})"
+    return nombre
+
+
+def _de_la_reunion(node, sola=False):
+    """«Una reunión, una línea» (punto 7 de la ronda del 29/11/2026): los documentos de una carpeta que son de una de
+    sus reuniones llevan `de` (la ruta de la reunión) y la reunión, `archivos` (sus rutas). Lo son los que empiezan
+    por el nombre de la reunión («X (copia).txt», «X.en.srt», «X - acta.md») y, en la carpeta de una reunión (la
+    creó la app, con una sola reunión dentro: sola), todos. Siguen en `docs` (se abren igual); la interfaz los
+    enseña en la página de la reunión y no en el árbol."""
+    if not node["audios"] or not node["docs"]:
+        return
+    stems = sorted(((a["stem"].lower(), a) for a in node["audios"]), key=lambda x: -len(x[0]))
+    for d in node["docs"]:
+        dl = os.path.splitext(d["name"])[0].lower()
+        dueno = next((a for s, a in stems if dl.startswith(s) and len(dl) > len(s) and dl[len(s)] in " .-_("), None)
+        if dueno is None and sola:
+            dueno = node["audios"][0]
+        if dueno is not None:
+            d["de"] = dueno["path"]
+            dueno.setdefault("archivos", []).append(d["path"])
 
 
 class Durations:
@@ -172,7 +214,7 @@ def scan(dirs=None):
                     md_mtime, spk_mtime = 0, 0
                 a = {"name": e.name, "path": frel, "stem": stem, "ext": ext, "size": 0 if marca else st.st_size,
                      "mtime": st.st_mtime, "cloud": cloud, "txt": bool(txt), "srt": bool(srt), "tx_mtime": tx_mtime,
-                     "date": "{}-{}-{}T{}:{}:{}".format(*m.groups()) if m else None,
+                     "date": fecha_de(m) if m else None,
                      "label": label, "folder": rel, "notes_mtime": md_mtime, "has_summary": bool(summ),
                      "spk_mtime": spk_mtime,
                      "_abs": e.path, "_srt": srt.path if srt else None, "_md": md.path if md else None,
@@ -189,10 +231,12 @@ def scan(dirs=None):
         node["folders"].sort(key=lambda n: natural_key(n["name"]))
         node["audios"].sort(key=lambda a: (a["date"] or "", natural_key(a["name"])))
         node["docs"].sort(key=lambda d: natural_key(d["name"]))
+        mia = bool(rel and os.path.normcase(rel) in mias and not is_link_root(rel))
+        _de_la_reunion(node, sola=mia and len(node["audios"]) == 1)
         # la carpeta de una reunion (la creo la app) con solo ella dentro: la interfaz la pinta como la reunion
-        if rel and os.path.normcase(rel) in mias and not is_link_root(rel):
+        if mia:
             node["mia"] = True  # la creo la app para una reunion (la interfaz: «Se guarda en», donde esta)
-            if not node["folders"] and not node["docs"] and len(node["audios"]) == 1:
+            if not node["folders"] and not any(not d.get("de") for d in node["docs"]) and len(node["audios"]) == 1:
                 node["por_reunion"] = True
         return node
 

@@ -630,11 +630,16 @@ class ReconocerSuCarpetaTests(TempTree):
                 server.carpetas_reunion().add(f"{x}/2026-11-07 Comité")
         self.write(f"A/2026-11-07 Comité/{self.STEM}.txt", "hola\n")
         self.write(f"A/2026-11-07 Comité/{self.STEM}.resumen.md", "r\n")
-        self.write("B/2026-11-07 Comité/acta.md", "acta\n")  # un documento suyo: se ve la carpeta
+        # un documento suyo: desde la ronda del 29/11/2026 (punto 7, «una reunión, una línea») es de la reunión y la
+        # carpeta se sigue pintando como ella; el documento se ve en su página (lleva «de»). Antes se veía la carpeta
+        self.write("B/2026-11-07 Comité/acta.md", "acta\n")
         os.makedirs(os.path.join(self.root, "C", "2026-11-07 Comité", "Anexos"))
         tree, _ = server.scan()
         marca = {f["path"]: f["folders"][0].get("por_reunion", False) for f in tree["folders"]}
-        self.assertEqual(marca, {"A": True, "B": False, "C": False, "D": False})  # D: no la creo la app
+        self.assertEqual(marca, {"A": True, "B": True, "C": False, "D": False})  # D: no la creo la app
+        b = next(f for f in tree["folders"] if f["path"] == "B")["folders"][0]
+        self.assertEqual([(d["name"], d.get("de")) for d in b["docs"]],
+                         [("acta.md", f"B/2026-11-07 Comité/{self.STEM}.wav")])
 
     def test_en_una_vinculada_se_ve_aunque_quede_un_nivel_mas_honda(self):
         ext = os.path.join(self.tmp, "OneDrive")

@@ -241,7 +241,7 @@ def meeting_dir_preview(folder_rel, label="", st=None, when=None):
         return folder_rel
     parent = safe(folder_rel, "dir")
     lt = time.localtime(when) if isinstance(when, (int, float)) else (when or time.localtime())
-    stem = time.strftime("%Y-%m-%d %H-%M-%S", lt) + (f" - {label}" if label else "")
+    stem = time.strftime("%Y-%m-%d %H-%M", lt) + (f" - {label}" if label else "")  # como rec_start (punto 7)
     name = fit_meeting_dir(parent, label, lt, stem)
     return rel_of(free_dir(parent, name)) if name else folder_rel
 
