@@ -181,6 +181,18 @@ class Ronda1129Tests(unittest.TestCase):
             f.write('---\nmodelo: m\ngenerado: 2026-11-25 10:00\nvoces: {"h1": "Persona 1", "h2": "Persona 2"}\n---\n'
                     "## Resumen\n\nPersona 1 propone el plan y Persona 2 está de acuerdo.\n")
         cls.plan, cls.plan_abs = "Voces/2026-11-25 09-00-00 Plan.wav", base
+        # una del proyecto «Alfa» (su .md), para las personas por proyecto (punto 4)
+        base = os.path.join(d, "2026-11-24 09-00-00 Seguimiento Alfa")
+        with open(base + ".wav", "wb") as f:
+            f.write(wav_bytes(120.0, rate=8000, channels=1))
+        with open(base + ".srt", "w", encoding="utf-8") as f:
+            f.write(srt_text([(s + 0.5, s + 9.5, f"Frase {s // 10} de Alfa.") for s in range(0, 120, 10)]))
+        with open(base + ".md", "w", encoding="utf-8") as f:
+            f.write("---\nproyecto: Alfa\n---\n")
+        voices.write_sidecar(base + voices.SIDECAR_EXT, {
+            "version": 1, "tramos": [{"inicio": 0, "fin": 70, "h": "h1"}, {"inicio": 70, "fin": 120, "h": "h2"}],
+            "hablantes": {"h1": {"segundos": 70.0, "persona": None}, "h2": {"segundos": 50.0, "persona": None}}})
+        cls.alfa = "Voces/2026-11-24 09-00-00 Seguimiento Alfa.wav"
 
     @classmethod
     def antiguas(cls):
@@ -893,6 +905,65 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertIn("2026-11-25 09-00-00 Plan", txt)
         self.assertIn("sin memoria", txt)
         self.assertIn("guardando", pg.inner_text("#vzPeople .vz-table"))
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+    def test_personas_por_proyecto_al_nombrar_y_en_ajustes(self):
+        """Punto 4 con el motor: en una reunión de «Alfa», al nombrar se ofrecen primero las personas de Alfa, luego
+        las de todas las reuniones y, aparte, las de otros proyectos; en Ajustes › Voces se cambia dónde se reconoce
+        a cada una (todas las reuniones o solo un proyecto)."""
+        ids = {}
+        for nombre, proyecto in (("Irene", "Alfa"), ("Bruno", ""), ("Celia", "Beta")):
+            pid = self.api("/api/voces/persona", {"nombre": nombre})["id"]
+            ids[nombre] = pid
+            self.addCleanup(self.api, "/api/voces/olvidar", {"id": pid})
+            if proyecto:
+                self.api("/api/voces/persona", {"id": pid, "proyecto": proyecto})
+        ps = {p["nombre"]: p for p in self.api("/api/voces")["personas"]}
+        self.assertEqual([ps[n]["proyecto"] for n in ("Irene", "Bruno", "Celia")], ["Alfa", None, "Beta"])
+        self.assertEqual(self.api("/api/hablantes?path=" + urllib.request.quote(self.alfa))["proyecto"], "Alfa")
+
+        pg, errores, red = self.abrir(self.alfa)
+        pg.wait_for_selector("#aVoz [data-act='qh-abrir']", timeout=15000)
+        pg.click("#aVoz [data-act='qh-abrir']")
+        pg.wait_for_selector("#qhBloque #qhSugs", state="attached", timeout=10000)
+        sugs = pg.eval_on_selector_all("#qhSugs option", "os => os.map(o => [o.value, o.label])")
+        orden = [v for v, _ in sugs]
+        self.assertLess(orden.index("Irene"), orden.index("Bruno"))  # las de Alfa, antes que las generales
+        self.assertLess(orden.index("Bruno"), orden.index("Celia"))  # y las de otro proyecto, al final
+        self.assertEqual(dict(sugs)["Celia"], "Beta")  # con su proyecto al lado
+        # el globo de una voz: «Es…» por grupos
+        pg.click("#qhBloque .qh-fila[data-h='h1'] .spk")
+        pg.wait_for_selector(".spk-pop #spMerge", timeout=5000)
+        grupos = pg.eval_on_selector_all(".spk-pop #spMerge optgroup",
+                                         "gs => gs.map(g => [g.label, [...g.children].map(o => o.textContent)])")
+        g = dict(grupos)
+        self.assertEqual([x for x, _ in grupos], ["De Alfa", "De todas las reuniones", "De otros proyectos"])
+        self.assertIn("Irene", g["De Alfa"])
+        self.assertIn("Bruno", g["De todas las reuniones"])
+        self.assertIn("Celia · Beta", g["De otros proyectos"])
+        self.captura(pg, "04_es_por_proyecto")
+        pg.keyboard.press("Escape")
+
+        # Ajustes › Voces: «Se reconoce en»
+        pg.click("#btnSettings")
+        pg.click(".aj-nav [data-sec='voces']")
+        sel = f"#vzPeople [data-vzproy='{ids['Bruno']}']"
+        pg.wait_for_selector(sel, timeout=8000)
+        self.assertEqual(pg.locator(f"#vzPeople [data-vzproy='{ids['Irene']}']").input_value(), "Alfa")
+        self.assertEqual(pg.locator(sel).input_value(), "")
+        opciones = pg.eval_on_selector(sel, "s => [...s.options].map(o => o.textContent)")
+        self.assertEqual(opciones[0], "Todas las reuniones")
+        self.assertIn("Solo en Alfa", opciones)
+        self.assertIn("Solo en Beta", opciones)
+        self.captura(pg, "04_ajustes_voces")
+        with pg.expect_response(lambda r: "/api/voces/persona" in r.url):
+            pg.locator(sel).select_option("Alfa")
+        self.toast_con(pg, "solo se reconoce en las reuniones de Alfa")
+        with pg.expect_response(lambda r: "/api/voces/persona" in r.url):
+            pg.locator(f"#vzPeople [data-vzproy='{ids['Celia']}']").select_option("")
+        self.toast_con(pg, "se reconoce en todas las reuniones")
+        ps = {p["nombre"]: p for p in self.api("/api/voces")["personas"]}
+        self.assertEqual((ps["Bruno"]["proyecto"], ps["Celia"]["proyecto"]), ("Alfa", None))
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     def test_resumen_desactualizado_y_que_espera_a_los_nombres(self):

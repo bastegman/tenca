@@ -46,14 +46,17 @@ ANCHO, ALTO = 380, 64
 CABECERA_ALTO = 20  # la línea «🐦 Tenca · …» de arriba (petición 2)
 ANCHO_FIN = 430  # --fin-llamada: «No terminar» es más ancho que «Grabar» y el título lleva la app
 BOTON_FIN = 110  # lo que ocupa «No terminar» (en «Grabar», 92)
+BARRA_FIN = 10  # --fin-llamada: la barra de 3 px que se vacía con la cuenta atrás, y su margen de abajo (7)
 # la paleta oscura de la marca (hoja 01b): panel grafito y el botón principal en Boldo claro con texto oscuro (9:1); el
 # punto rojo dice «grabar», como en la app
 C_OSCURO = {"fondo": "#18201c", "texto": "#e8ede9", "suave": "#a2aca5", "boton": "#7cc7a6", "boton_hover": "#a3dcc2",
-            "boton_texto": "#0d1a14", "rojo": "#f87171", "ok": "#9fdc5c", "err": "#f87171", "borde": "#2a332e"}
+            "boton_texto": "#0d1a14", "rojo": "#f87171", "ok": "#9fdc5c", "err": "#f87171", "borde": "#2a332e",
+            "pista": "#1c3329"}
 # con Windows en claro, como la ventana de la app (ronda del 29/11/2026, petición 2: «algunos que salen ahora parecen
 # de terminal y no reconozco que es tenca»): panel blanco, texto tinta y el botón en Boldo oscuro con texto blanco
 C_CLARO = {"fondo": "#ffffff", "texto": "#18211d", "suave": "#56615a", "boton": "#1e5a46", "boton_hover": "#2b7a5f",
-           "boton_texto": "#ffffff", "rojo": "#c9281c", "ok": "#2f7d32", "err": "#c9281c", "borde": "#e2ddd0"}
+           "boton_texto": "#ffffff", "rojo": "#c9281c", "ok": "#2f7d32", "err": "#c9281c", "borde": "#e2ddd0",
+           "pista": "#e3eee8"}
 C = dict(C_OSCURO)
 CABECERA = {"llamada": "estás en una llamada", "siguiente": "ya ha empezado", "fin": "fin de la llamada",
             "mensaje": "ahora mismo"}
@@ -247,6 +250,16 @@ class Aviso:
         self.l_cab = tk.Label(cab, text=f"{APP_NAME} · {CABECERA[modo]}", fg=C["suave"], bg=C["fondo"], font=f_cab,
                               anchor="w")
         self.l_cab.pack(side="left")
+        # --fin-llamada: debajo, una barra de 3 px que se vacía con la cuenta atrás (la maqueta de la petición 2). Se
+        # empaqueta antes que el contenido para que este no le quite el sitio
+        self.barra, self.total = None, 1
+        if self.fin:
+            pista = tk.Frame(panel, bg=C["pista"], height=max(2, int(round(3 * s))))
+            pista.pack(side="bottom", fill="x", padx=px, pady=(0, int(7 * s)))
+            pista.pack_propagate(False)
+            self.barra = tk.Frame(pista, bg=C["boton"])
+            self.barra.place(x=0, y=0, relheight=1, relwidth=1.0)
+            self.total = max(1, int(round(getattr(args, "quedan", 30) or 30)))
         cont = tk.Frame(panel, bg=C["fondo"], padx=px, pady=int(7 * s))
         cont.pack(fill="both", expand=True)
         if self.fin:  # la cuenta atrás, grande, a la izquierda (lo de serie es parar: el número dice cuándo)
@@ -324,7 +337,7 @@ class Aviso:
         self.cerrar_btn.bind("<Button-1>", lambda e: self.cerrar_x())
         self.cerrar_btn.bind("<Enter>", lambda e: self.cerrar_btn.configure(fg=C["texto"]))
         self.cerrar_btn.bind("<Leave>", lambda e: self.cerrar_btn.configure(fg=C["suave"]))
-        self.w, self.h = int(ancho * s), int((ALTO + CABECERA_ALTO) * s)
+        self.w, self.h = int(ancho * s), int((ALTO + CABECERA_ALTO + (BARRA_FIN if self.fin else 0)) * s)
         l, t, r, b = area_trabajo(root)
         self.x, self.y = l + (r - l - self.w) // 2, b - self.h - int(24 * s)
         self.area = [l, t, r, b]
@@ -365,8 +378,20 @@ class Aviso:
             self.sub(self.texto_cuenta(self.quedan))
             if self.l_num is not None:
                 self.l_num.configure(text=str(max(0, int(self.quedan))))
+            self.barra_a(self.quedan)
             self.quedan = max(0, self.quedan - 1)
+            if self.args.estado:  # para las pruebas: cómo va la barra
+                self.escribir_estado()
         self.root.after(1000, self.tic_fin)
+
+    def barra_a(self, quedan):
+        """La barra de la cuenta atrás, llena en proporción a lo que queda (si el servidor dice más que al abrir, esa
+        es la cuenta entera)."""
+        if self.barra is None:
+            return
+        self.total = max(self.total, int(quedan))
+        self.frac = max(0.0, min(1.0, float(quedan) / self.total))
+        self.barra.place_configure(relwidth=self.frac)
 
     def sondear_fin(self):
         """En un hilo, cada segundo, el estado de la grabación: la cuenta atrás del servidor, o que ya se ha parado
@@ -579,8 +604,12 @@ class Aviso:
                "tema": "claro" if C.get("fondo") == C_CLARO["fondo"] else "oscuro", "pajaro": self.pajaro is not None,
                "activa_antes": self.activa_antes, "activa_despues": ventana_activa(),
                "sub": self.l_sub.cget("text"), **self.info}
-        with open(self.args.estado, "w", encoding="utf-8") as f:
+        if self.barra is not None:  # --fin-llamada: lo lleno de la barra (0-1) y su alto en px
+            est.update(barra=round(getattr(self, "frac", 1.0), 3), barra_alto=self.barra.master.winfo_height())
+        tmp = self.args.estado + ".tmp"  # entero o nada: con --fin-llamada se reescribe cada segundo
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(est, f)
+        os.replace(tmp, self.args.estado)
 
     def run(self):
         a, root = self.args, self.root

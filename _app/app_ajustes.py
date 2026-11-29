@@ -15,7 +15,8 @@ import engines
 import explicar
 import probar
 from ajustes import PROCESADOS, PRUEBA_VOZ_DB, TEMAS, agente_de, procesado_de, proveedor_elegido, tema_avisos
-from common import APP_NAME, WINDOWS, ApiError, default_threads, log
+from api import WINDOW
+from common import APP_NAME, WINDOWS, ApiError, default_threads, log, log_exc
 from diagnostico import masked
 from listas import (AJUSTES_CAMBIADOS, LIVE_PRESETS, SIN_AUDIO, _decode_list, check_perfil, list_vocab, perfil_de,
                     update_perfil)
@@ -159,6 +160,11 @@ class Ajustes:
                 new = [old.get(k.strip(), k.strip()) for k in incoming if isinstance(k, str) and k.strip()]
                 d["cloud"][field] = [k for k in new if "…" not in k and "•" not in k][:10]
         self.settings.update(upd, rev=True)
+        if b.get("tema") in TEMAS and WINDOW is not None:  # la barra de título de la ventana, ya (window.py)
+            try:
+                WINDOW.apply_title_theme()
+            except Exception:
+                log_exc()
         p = (getattr(self, "pruebas", None) or {}).get(b.get("prueba")) if b.get("prueba") else None
         if p is not None and p.terminada and p.firma == self._firma(self.settings.get()):
             res = p.resumen()  # la del asistente: es de lo que se acaba de guardar

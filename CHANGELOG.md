@@ -10,6 +10,59 @@ nada de ningún proyecto concreto.
 empresa. Entre paréntesis va el número de cada hallazgo, el mismo que citan los commits; el informe de la auditoría no
 está en este repositorio. «Desarrollo y CI» es para quien mantiene el repositorio: no cambia nada en la app instalada.
 
+### Al colgar para sola, los audios a la papelera a los 3 días y los nombres bien puestos (29/11/2026)
+
+Lo que salió de usar Tenca en reuniones de verdad: la grabación que no paraba al colgar, los audios que se acumulan,
+los avisos que no parecían de Tenca y los nombres de quién habla.
+
+- **Al colgar, para sola, con cualquier app:** Teams, Zoom, Meet en el navegador o cualquier programa que use el
+  micrófono (salvo los que lo tienen siempre abierto, como Krisp). Antes la llamada tenía que empezar como mucho 2 min
+  después de pulsar Grabar; ahora vale hasta 30 min si antes se ha oído menos de 1 min de voz. Al colgar sale el aviso
+  de Tenca, encima de todo y sin quitarte el foco, con la cuenta atrás de 30 s, una barra que se vacía y «No
+  terminar»; si no lo tocas, para. Ya no sale una notificación de Windows. Se apaga en Ajustes › Al grabar › «Al
+  colgar».
+- **Los audios, a la papelera a los 3 días (de serie):** Ajustes › Al grabar › Audios: «Borrar al terminar», «Borrar a
+  los 3 días», «Borrar a los 15 días», «Borrar a los 60 días» o «No borrar». Vale para las reuniones nuevas, también
+  si ya tenías Tenca: cada una lleva el suyo desde que se graba y se cambia en la tarjeta de grabar o en su página.
+  Las de antes no cambian salvo que pulses «Aplicarles también…», que pide confirmación con cuántas son y cuánto
+  ocupan. Siempre a la papelera de Windows; la transcripción, el resumen y las notas se quedan. «Al terminar» espera a
+  que pongas nombre a quién habla, como mucho 2 h.
+- **Avisos con la cara de Tenca:** el aviso de llamada, el de fin de llamada y los demás (grabación parada, poco
+  disco…) llevan el pájaro y «Tenca · …». Antes algunos salían como una notificación de Windows firmada por
+  PowerShell.
+- **Tema:** Ajustes › Aspecto › «Como Windows» (de serie), «Claro» u «Oscuro», para la ventana, su barra de título y
+  los avisos.
+- **Quién habla:** de la voz que más habla a la que menos, con minutos y porcentaje. Las que hablan poco (menos de 10
+  s o del 3 % del tiempo) quedan plegadas y no piden nombre, tampoco en Hoy. «Oír» una voz ya no mueve la página.
+  Guardar la huella ya no hace esperar: se calcula en segundo plano y, si falla, lo dice Ajustes › Voces.
+- **Personas de un proyecto:** quien se nombra en una reunión de un proyecto se busca solo en las reuniones de ese
+  proyecto y en las que no tienen proyecto (y pasa a todas si sale en otro). Al poner nombre salen primero las de ese
+  proyecto, luego las de todas las reuniones y, aparte, las de otros proyectos. En Ajustes › Voces, «Se reconoce en»:
+  todas las reuniones o un proyecto.
+- **El resumen, con los nombres de ahora:** al poner o cambiar un nombre, el resumen lo cambia al momento, sin volver
+  a pedírselo a la IA. Si no se puede (voces juntadas o identificadas otra vez), lo avisa y «Regenerar» sale
+  destacado. El resumen automático espera a que nombres a quien habla, como mucho 2 h; «Resumir ya» no espera.
+- **«Copiar ruta»,** en el menú «⋯» de la reunión: la ruta completa de la transcripción con los nombres de quién habla
+  (`<reunión>.hablantes.txt`, que se rehace al copiarla y al nombrar a alguien) y la del resumen, para pegarlas en
+  otro programa. Sin quién habla, la de la transcripción, y el aviso lo dice.
+- **Reuniones se abre en Hoy:** por días, con lo de antes arriba y lo que viene en Outlook abajo. La columna «Estado»
+  sale de la tabla (lo guardado no se toca).
+- **Carpetas:** se ordenan arrastrándolas (o con ↑ ↓) y se ocultan del panel sin moverlas. Una reunión es una línea:
+  sus documentos se ven en su página. Las grabaciones nuevas se llaman «AAAA-MM-DD HH-MM - Nombre», sin segundos.
+- **Vocabulario en términos:** «caben unos N términos», cuántos sobran y cuáles no entran, desde que se abre.
+- **Outlook, de serie:** Tenca lee tu calendario de Outlook en este PC (asunto y convocados) para preparar las
+  reuniones; no sale del PC. A quien ya tenía Tenca con Outlook apagado (era lo de serie) se le enciende una sola vez,
+  con un aviso en Inicio que dice cómo apagarlo (Ajustes › Calendario y Teams). El proyecto de una reunión se deduce
+  también por un título parecido y por quién está convocado.
+- **Sin memoria:** «Quién habla» que falla por falta de memoria se vuelve a intentar solo cuando hay 1 GB libre (como
+  mucho dos veces por reunión), y las huellas por rehacer que se pararon se retoman sin reiniciar Tenca.
+- **El modelo de las huellas de voz** se baja de una dirección fija (el mismo fichero de siempre) y se comprueba
+  entero una sola vez; si no casa, se baja otra vez.
+- **Desarrollo y CI:** `tests/test_ui_ronda1129.py` (la interfaz contra el motor, en `ui-smoke`), `test_aviso_barra`,
+  `test_barra_titulo` (con la ventana real en `windows-real`), `test_resumen_voces`, `test_voces_proyecto`,
+  `test_deteccion_proyecto`, `test_sin_memoria` y `test_tema_avisos`. «Al grabar» en Ajustes ya no cabe entera en una
+  pantalla de 1500×920: el test pide el plan a la vista y como mucho 1,3 pantallas.
+
 ### El enlace para invitar a un café, sin correo (20/11/2026)
 
 - «Invitar al autor a un café» (en Ajustes, en el README y en el LEEME) abre ahora su página de PayPal.me en vez de

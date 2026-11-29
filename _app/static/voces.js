@@ -129,18 +129,51 @@ function qhFilas(s) {
 }
 const qhPct = f => f.pct < 1 ? 'menos del 1 %' : `${Math.round(f.pct)} %`;
 const qhUmbral = s => typeof s.umbral_poca === 'number' ? Math.round(s.umbral_poca * 100) : QH_POCA_PCT;
+/* personas por proyecto (punto 4 de la ronda del 29/11/2026): una reunión de un proyecto se reconoce entre las
+   personas de todas las reuniones (generales) y las de ese proyecto. Al nombrar se ofrecen en ese orden: las de su
+   proyecto, las generales y, al final y aparte, las de otros proyectos. proyecto: el de la reunión (/api/hablantes;
+   "" si no tiene). Tu persona va siempre aparte (es general) */
+const porNombre = (a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' });
+function personasPorProyecto(personas, proyecto) {
+  const del = [], gen = [], otros = [];
+  for (const p of personas || []) {
+    if (p.es_usuario) continue;
+    (!p.proyecto ? gen : proyecto && p.proyecto === proyecto ? del : otros).push(p);
+  }
+  return { del: del.sort(porNombre), gen: gen.sort(porNombre), otros: otros.sort(porNombre) };
+}
+/* las mismas, en el orden en que se ofrecen (para los <datalist>: el proyecto de las de otro va en `label`) */
+function personasEnOrden(personas, proyecto) {
+  const g = personasPorProyecto(personas, proyecto);
+  return [...g.del, ...g.gen, ...g.otros];
+}
+/* <option> de un <select> de personas, en grupos cuando hay personas de proyectos: «De Alfa», «De todas las
+   reuniones», «De otros proyectos» (sin proyecto en la reunión: «De todas las reuniones» y «De un proyecto») */
+function personasOptsHtml(personas, proyecto, opts = {}) {
+  const g = personasPorProyecto((personas || []).filter(p => !(opts.sin || []).includes(p.id)), proyecto);
+  const op = (p, conProy) => `<option value="${esc(p.id)}">${esc(p.nombre)}${conProy && p.proyecto ? ` · ${esc(p.proyecto)}` : ''}</option>`;
+  const yo = opts.yo ? `<option value="${esc(opts.yo.id)}">${esc(opts.yo.nombre)} (tú)</option>` : '';
+  if (!g.del.length && !g.otros.length) return yo + g.gen.map(p => op(p)).join('');
+  const grupos = proyecto ? [[`De ${proyecto}`, g.del, false], ['De todas las reuniones', g.gen, false], ['De otros proyectos', g.otros, true]]
+    : [['De todas las reuniones', g.gen, false], ['De un proyecto', g.otros, true]];
+  return yo + grupos.filter(([, ps]) => ps.length)
+    .map(([l, ps, conProy]) => `<optgroup label="${esc(l)}">${ps.map(p => op(p, conProy)).join('')}</optgroup>`).join('');
+}
+const personaDatalistHtml = (personas, proyecto) => personasEnOrden(personas, proyecto)
+  .map(p => `<option value="${esc(p.nombre)}"${p.proyecto && p.proyecto !== proyecto ? ` label="${esc(p.proyecto)}"` : ''}>`).join('');
 /* nombres para sugerir: los participantes de la reunión (los de la cita de Outlook se guardan ahí, como sugeridos)
-   y las personas ya guardadas, sin los que ya tienen voz en esta reunión */
+   y las personas ya guardadas (por proyecto: personasEnOrden), sin los que ya tienen voz en esta reunión */
 function qhSugerencias(a, s, filas) {
   const usados = new Set(filas.map(f => fold(f.nombre)).filter(Boolean));
   const lista = String((a.props || {}).participantes || ''), sep = lista.includes(';') ? ';' : ',';
   const part = lista.split(sep).map(x => x.trim()).filter(Boolean);
-  const out = [], vistos = new Set();
-  for (const n of [...part, ...(s.personas || []).filter(p => !p.es_usuario).map(p => p.nombre)]) {
+  const out = [], vistos = new Set(), proy = {};
+  for (const p of s.personas || []) if (p.proyecto && p.proyecto !== s.proyecto) proy[fold(p.nombre)] = p.proyecto;
+  for (const n of [...part, ...personasEnOrden(s.personas, s.proyecto).map(p => p.nombre)]) {
     const k = fold(n);
     if (!vistos.has(k) && !usados.has(k)) { vistos.add(k); out.push(n); }
   }
-  return { todas: out, citas: part.filter(n => !usados.has(fold(n))), origen: (a.props || {}).participantes_origen };
+  return { todas: out, proy, citas: part.filter(n => !usados.has(fold(n))), origen: (a.props || {}).participantes_origen };
 }
 function qhFilaHtml(f) {
   return `<div class="qh-fila${f.poca ? ' poca' : ''}" role="listitem" data-h="${esc(f.h)}">
@@ -164,7 +197,7 @@ function qhBloqueHtml(a, s) {
     <div class="qh-lista qh-principal" role="list" aria-label="De la que más habla a la que menos">${principal.map(qhFilaHtml).join('')}</div>
     ${pocas.length ? `<details class="qh-pocas"${S.qhPocas === a.path ? ' open' : ''}><summary>${pocas.length === 1 ? '1 voz habla' : `${pocas.length} voces hablan`} poco <span class="muted">(menos de 10 s o del ${qhUmbral(s)} % del tiempo): se quedan sin nombre</span></summary>
       <div class="qh-lista" role="list">${pocas.map(qhFilaHtml).join('')}</div></details>` : ''}
-    <datalist id="qhSugs">${sug.todas.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <datalist id="qhSugs">${sug.todas.map(n => `<option value="${esc(n)}"${sug.proy[fold(n)] ? ` label="${esc(sug.proy[fold(n)])}"` : ''}>`).join('')}</datalist>
     <label class="chk sub qh-consent hidden"><input type="checkbox" id="qhConsent"> Tengo el consentimiento de las personas que marco con «Recordar» para guardar su huella de voz en este PC</label>
     <div class="qh-pie"><button type="button" class="btn sm" data-qh-unir disabled>Son la misma persona</button>
       <span class="muted qh-ayuda">Marca dos o más voces que la app ha separado y júntalas en una.</span></div>
@@ -364,14 +397,14 @@ function openSpeakerPop(h, anchor) {
     ${i.usuario && !i.provisional ? '<div class="notice info">Sale como «Tú» por tu micrófono o tu voz guardada. Si no eres tú, escribe su nombre o pulsa <b>No soy yo</b>.</div>' : ''}
     <label>Nombre</label>
     <div class="row"><input class="input" id="spName" value="${esc(other ? cur.nombre : '')}" placeholder="p. ej. Javier" autocomplete="off" spellcheck="false" list="spNames">
-      <datalist id="spNames">${personas.filter(p => !p.es_usuario).map(p => `<option value="${esc(p.nombre)}">`).join('')}</datalist>
+      <datalist id="spNames">${personaDatalistHtml(personas, s.proyecto)}</datalist>
       <button class="btn sm primary" data-sa="name">${doubtOther ? 'Confirmar' : 'Guardar'}</button></div>
     ${other && !i.provisional ? `<label class="chk sub hidden" id="spFixRow"><input type="checkbox" id="spFix"> Es la misma persona: solo corrijo el nombre de «${esc(cur.nombre)}» (en todas sus reuniones)</label>` : ''}
     <label class="chk"><input type="checkbox" id="spRem" ${doubtOther ? 'checked' : ''}> Recordar en próximas reuniones <span class="muted">(guarda una huella de su voz, solo en este PC)</span></label>
     <label class="chk sub"><input type="checkbox" id="spConsent"> Tengo el consentimiento de esta persona para guardar su huella de voz en este PC</label>
     <div class="row sp-actions">
       <button class="btn sm${i.usuario && !i.provisional ? ' on' : ''}" data-sa="me" title="Este hablante soy yo${s.usuario ? '' : ' (se crea tu persona para reconocerte también en reuniones presenciales)'}">${i.usuario && !i.provisional ? '✓ Soy yo' : 'Soy yo'}</button>
-      <select id="spMerge" class="sm" title="${merge ? 'Si esta persona y otra ya guardada son la misma' : 'Este hablante es una persona ya guardada'}"><option value="">${merge ? 'Fusionar con…' : 'Es…'}</option>${personas.filter(p => p.id !== i.persona && !(merge && p.es_usuario)).map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}${p.es_usuario ? ' (tú)' : ''}</option>`).join('')}</select>
+      <select id="spMerge" class="sm" title="${merge ? 'Si esta persona y otra ya guardada son la misma' : 'Este hablante es una persona ya guardada'}"><option value="">${merge ? 'Fusionar con…' : 'Es…'}</option>${personasOptsHtml(personas, s.proyecto, { sin: [i.persona], yo: merge ? null : personas.find(p => p.es_usuario && p.id !== i.persona) })}</select>
       ${Object.keys(s.hablantes || {}).length > 1 ? `<select id="spJoin" class="sm" title="La app ha partido esta voz en dos hablantes: se juntan en uno"><option value="">Es el mismo que…</option>${spkJoinOptions(s.hablantes, h, spkLabel).map(o => `<option value="${esc(o.h)}">${esc(o.text)}</option>`).join('')}</select>` : ''}
       ${i.persona || i.usuario ? `<button class="btn sm" data-sa="notme">${i.usuario ? 'No soy yo' : 'No es esta persona'}</button>` : ''}
       ${other ? '<button class="btn sm ghost danger" data-sa="forget" title="Borra su nombre y sus huellas de este PC">Olvidar persona</button>' : ''}
@@ -498,6 +531,19 @@ function vocesFieldsetHtml() {
     </fieldset>`;
 }
 
+/* «Se reconoce en» (punto 4): todas las reuniones o solo las de un proyecto. Una persona nombrada en una reunión de
+   un proyecto es de ese proyecto; si sale en otro, pasa a todas (lo hace el motor). Aquí se cambia a mano. Tú, siempre
+   en todas. Los proyectos: los de las listas de vocabulario, los que tienen carpeta y los de las personas */
+function vzProyectos(personas) {
+  return [...new Set([...(S.vocab || []).map(v => v.project), ...Object.keys(S.config?.project_folders || {}),
+    ...(personas || []).map(p => p.proyecto)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+}
+let vzProys = [];
+function vzProyectoHtml(x) {
+  if (x.es_usuario) return '<span class="muted">Todas las reuniones</span>';
+  const o = (v, l) => `<option value="${esc(v)}"${(x.proyecto || '') === v ? ' selected' : ''}>${esc(l)}</option>`;
+  return `<select class="sm vz-proy" data-vzproy="${esc(x.id)}" aria-label="Dónde se reconoce a ${esc(x.nombre)}">${o('', 'Todas las reuniones')}${vzProys.map(p => o(p, `Solo en ${p}`)).join('')}</select>`;
+}
 /* las huellas que se calculan en segundo plano («Recordar» tras reiniciar Tenca, punto 3 de la ronda del 29/11/2026) y
    fallaron: el aviso decía «guardando su huella de voz…», así que si no se guarda tiene que verse en algún sitio */
 function vzErroresHtml(st) {
@@ -517,9 +563,11 @@ function bindVocesSettings(d) {
     else if (st.models.ready) m.innerHTML = `<span style="color:var(--ok)">✓ Modelos listos</span> · se guardan en %LOCALAPPDATA%\\AudiosApp\\models\\voces`;
     else m.innerHTML = 'Modelos pendientes de descarga.';
     const ps = st.personas || [];
-    p.innerHTML = `${ps.length ? `<table class="vtable vz-table"><tr><th>Persona</th><th>Tú</th><th>Huellas</th><th>Última vez</th><th></th></tr>${ps.map(x => `<tr>
+    vzProys = vzProyectos(ps);
+    p.innerHTML = `${ps.length ? `<table class="vtable vz-table"><tr><th>Persona</th><th>Tú</th><th title="Una persona de un proyecto solo se busca en las reuniones de ese proyecto">Se reconoce en</th><th>Huellas</th><th>Última vez</th><th></th></tr>${ps.map(x => `<tr>
         <td><input class="input sm" data-vzname="${esc(x.id)}" value="${esc(x.nombre)}" spellcheck="false"></td>
         <td>${x.es_usuario ? '✓' : `<button class="btn ghost sm" type="button" data-vzme="${esc(x.id)}" title="Esta persona soy yo">Soy yo</button>`}</td>
+        <td>${vzProyectoHtml(x)}</td>
         <td>${x.huellas}${(st.huellas_guardando || []).includes(x.id) ? ' <span class="muted vz-guardando" title="Se está calculando su huella de voz en segundo plano">· guardando…</span>' : ''}${x.mezcla ? ' <span class="vz-mix" title="Sus huellas no se parecen entre sí: puede llevar la voz de otra persona. Olvídala y vuelve a guardarla desde una reunión.">⚠</span>' : ''}</td><td>${x.ultima ? esc(x.ultima.slice(0, 10)) : '—'}</td>
         <td><button class="btn ghost sm danger" type="button" data-vzforget="${esc(x.id)}">Olvidar</button></td></tr>`).join('')}</table>
       ${vzErroresHtml(st)}
@@ -556,6 +604,17 @@ function bindVocesSettings(d) {
     }
   };
   d.addEventListener('change', async e => {
+    const pr = e.target.closest('[data-vzproy]');
+    if (pr) {
+      const nombre = pr.closest('tr')?.querySelector('[data-vzname]')?.value || 'Esta persona';
+      pr.disabled = true;
+      try {
+        await api('/api/voces/persona', { id: pr.dataset.vzproy, proyecto: pr.value });
+        toast(pr.value ? `${esc(nombre)}: solo se reconoce en las reuniones de ${esc(pr.value)}` : `${esc(nombre)}: se reconoce en todas las reuniones`);
+      } catch (err) { toast(esc(err.message), 'err'); poll(); }
+      finally { pr.disabled = false; }
+      return;
+    }
     const n = e.target.closest('[data-vzname]');
     if (!n) return;
     // con destinos de salida reescribe los documentos de sus reuniones: si tarda, que se vea (fix-lento)

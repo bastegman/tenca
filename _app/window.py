@@ -140,6 +140,68 @@ def get_display_affinity(hwnd):
     return int(v.value) if _user32().GetWindowDisplayAffinity(hwnd, ctypes.byref(v)) else None
 
 
+# --- la barra de título y el tema de Tenca (ronda del 29/11/2026, petición 2: «todos con fondo negro o blanco
+# dependiendo de las preferencias de configuración»). pywebview (WinForms) pone la barra según el modo de las apps de
+# Windows al crear la ventana y cada vez que cambia una preferencia del sistema (UserPreferenceChanged); con «Claro» u
+# «Oscuro» en Ajustes › Aspecto la página cambiaba y la barra no. DWMWA_USE_IMMERSIVE_DARK_MODE: 20 desde Windows 10
+# 20H1 (build 18985); 19 en los de antes
+DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_DARK_ANTES_20H1, BUILD_20H1 = 20, 19, 18985
+
+
+def system_dark():
+    """True si Windows tiene las apps en oscuro (AppsUseLightTheme = 0), False en claro, None si no se sabe."""
+    if not WINDOWS:
+        return None
+    try:
+        import winreg
+        clave = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, clave) as k:
+            return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def title_dark_for(tema):
+    """Lo que tiene que llevar la barra con ese tema: True oscura, False clara, None si no se sabe (Como Windows y sin
+    poder leer el modo de Windows: se deja como la ponga pywebview)."""
+    return {"oscuro": True, "claro": False}.get(tema, system_dark() if tema in (None, "", "windows") else None)
+
+
+def _dwm_attr(build=None):
+    return DWMWA_USE_IMMERSIVE_DARK_MODE if (windows_build() if build is None else build) >= BUILD_20H1 \
+        else DWMWA_DARK_ANTES_20H1
+
+
+def set_dark_title(hwnd, dark):
+    """La barra de título de la ventana oscura (dark) o clara, y que se repinte ya (si no, hasta que gana o pierde el
+    foco). Devuelve (ok, HRESULT)."""
+    import ctypes
+    from ctypes import wintypes
+    dwm = ctypes.WinDLL("dwmapi")
+    dwm.DwmSetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+    dwm.DwmSetWindowAttribute.restype = ctypes.c_long
+    v = ctypes.c_int(1 if dark else 0)
+    hr = int(dwm.DwmSetWindowAttribute(hwnd, _dwm_attr(), ctypes.byref(v), ctypes.sizeof(v)))
+    if hr == 0:
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                   ctypes.c_int, wintypes.UINT]
+        u.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x37)  # NOSIZE | NOMOVE | NOZORDER | NOACTIVATE | FRAMECHANGED
+    return hr == 0, hr
+
+
+def get_dark_title(hwnd):
+    """True/False según lo que tiene la barra ahora, o None si Windows no contesta."""
+    import ctypes
+    from ctypes import wintypes
+    dwm = ctypes.WinDLL("dwmapi")
+    dwm.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+    dwm.DwmGetWindowAttribute.restype = ctypes.c_long
+    v = ctypes.c_int(0)
+    return bool(v.value) if dwm.DwmGetWindowAttribute(hwnd, _dwm_attr(), ctypes.byref(v), ctypes.sizeof(v)) == 0 \
+        else None
+
+
 def renderer(wv):
     """El motor con que pywebview pintara la ventana: «edgechromium» (WebView2) o, si falta el runtime de WebView2,
     «mshtml» (el de Internet Explorer: la interfaz sale en blanco). None si no se sabe (entonces decide start(), que
@@ -176,11 +238,14 @@ def close_reason(v):
 class Window:
     """La ventana de la app. run() en el hilo principal; show() y destroy() valen desde cualquier hilo."""
 
-    def __init__(self, url, data_dir, ico_path, webview=None, tray=None, hide_from_capture=None):
+    def __init__(self, url, data_dir, ico_path, webview=None, tray=None, hide_from_capture=None, tema=None):
         self.url, self.data_dir, self.ico_path = url, data_dir, ico_path
         # ocultarse al compartir pantalla: un bool o una funcion que lo lee del ajuste (server.py); None, no se toca
         self.hide_from_capture = hide_from_capture
         self.capture_applied, self.capture_error = None, None  # lo que hay puesto ahora (None: aun nada)
+        # el tema de Ajustes › Aspecto para la barra de título: «windows», «claro» u «oscuro», o una funcion que lo lee
+        # del ajuste (server.py); title_dark: lo que lleva ahora la barra por nosotros (None: lo de pywebview)
+        self.tema, self.title_dark = tema, None
         self.tray = tray  # bandeja.Bandeja (aun sin crear) o None; se crea en el hilo de la ventana (_hook_native)
         self.tray_ok = False
         self._notice_lock = threading.Lock()  # dos X seguidas: un solo globo
@@ -256,6 +321,8 @@ class Window:
                 self._hook_native()
             if self.capture_applied is None:  # sin before_show (o sin la Form de WinForms): ahora, con el hwnd
                 self.set_capture(self._capture_pref(), quiet_off=True)
+            if self.title_dark is None:  # igual con la barra de título
+                self.apply_title_theme()
             log(f"ventana abierta ({'WebView2' if WINDOWS else 'pywebview'}; hwnd {self.hwnd})")
         except Exception:
             log_exc()
@@ -288,6 +355,17 @@ class Window:
         self._create_tray(form)
         # antes de ensenarla: que ni el primer fotograma salga en una reunion en la que ya se esta compartiendo
         self.set_capture(self._capture_pref(), quiet_off=True)
+        # la barra de título con el tema de Tenca, y otra vez cada vez que Windows cambia una preferencia: pywebview la
+        # vuelve a poner como la de Windows en su manejador, que se engancho antes que este (al crear la Form)
+        self.apply_title_theme()
+        if WINDOWS and self.tema is not None:
+            try:
+                from Microsoft.Win32 import SystemEvents  # pythonnet, que ya ha cargado pywebview
+                SystemEvents.UserPreferenceChanged += self._on_user_pref_changed
+            except ImportError:  # sin pythonnet (los dobles de los tests): no hay preferencias que seguir
+                pass
+            except Exception:
+                log_exc()
         if WINDOWS:
             try:
                 import ctypes
@@ -295,6 +373,59 @@ class Window:
             except Exception:
                 log_exc()
         return True
+
+    # --- la barra de título con el tema de Tenca
+    def _tema_pref(self):
+        f = self.tema
+        try:
+            v = f() if callable(f) else f
+        except Exception:
+            log_exc()
+            v = None
+        return v if v in ("windows", "claro", "oscuro") else "windows"
+
+    def _on_user_pref_changed(self, sender=None, args=None):
+        self.apply_title_theme()
+
+    def apply_title_theme(self):
+        """La barra de título como el tema de Ajustes › Aspecto (Como Windows / Claro / Oscuro), desde cualquier hilo:
+        en WinForms, en el de la ventana (Invoke). Devuelve True si queda puesta."""
+        if not WINDOWS or self.tema is None:
+            return False
+        form = getattr(self.w, "native", None) if self.w is not None else None
+        try:
+            if form is not None and getattr(form, "InvokeRequired", False):
+                import System
+                out = []
+                form.Invoke(System.Action(lambda: out.append(self._apply_title_here(form))))
+                return bool(out and out[0])
+        except Exception:  # la ventana se esta cerrando
+            log_exc()
+            return False
+        return self._apply_title_here(form)
+
+    def _apply_title_here(self, form):
+        try:
+            if self.quitting:
+                return False
+            hwnd = None
+            if form is not None:
+                try:
+                    hwnd = int(form.Handle.ToInt64())
+                except Exception:
+                    hwnd = None
+            hwnd = hwnd or self.hwnd
+            dark = title_dark_for(self._tema_pref())
+            if not hwnd or dark is None:
+                return False
+            ok, hr = set_dark_title(hwnd, dark)
+            if not ok:
+                log(f"la barra de título no ha cambiado de tema (HRESULT {hr & 0xFFFFFFFF:#010x})")
+            self.title_dark = dark if ok else None
+            return ok
+        except Exception:
+            log_exc()
+            return False
 
     # --- ocultarse al compartir pantalla
     def _capture_pref(self):

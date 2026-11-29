@@ -570,6 +570,7 @@ def main():
     # ocultarse al compartir pantalla: lo lee del ajuste al abrir la ventana (y Ajustes lo cambia al momento)
     WINDOW = None if no_browser else Window(ui_url(), DATA_DIR, ico,
                                             hide_from_capture=lambda: ocultar_al_compartir(Handler.app.settings.get()),
+                                            tema=lambda: tema_avisos(Handler.app.settings.get()),
                                             tray=make_tray(ico))
     _compartir("WINDOW")
     inicio_windows_al_dia()

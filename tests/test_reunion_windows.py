@@ -280,6 +280,7 @@ class AvisoTests(unittest.TestCase):
         self.assertEqual((e["cabecera"], e["pajaro"]), ("Tenca · fin de la llamada", True))
         self.assertIn(e["tema"], ("claro", "oscuro"))
         self.assertIn("no_terminar", e["botones"], e)
+        self.assertTrue(0 < e["barra"] <= 1 and e["barra_alto"] >= 2, e)  # la barra de 3 px de la cuenta atrás
         self.assertTrue(e.get("exstyle", 0) & 0x8, e)  # WS_EX_TOPMOST: encima de las demás ventanas
         self.assertTrue(e.get("exstyle", 0) & 0x08000000, e)  # WS_EX_NOACTIVATE: no le quita el foco a la llamada
         l, t, r, b = e["area_trabajo"]

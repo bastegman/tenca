@@ -644,7 +644,8 @@ J(spkPickBody(a, 'h3', {persona: null}, 'pa', 'c1'));""")
         for s in ("No soy yo", "Es la misma persona: solo corrijo el nombre", "spkNameBody(a, h, cur, nombre",
                   "const rec = remember();", "spkMeBody(a, h, s, rec)",
                   "spkPickBody(a, h, i, target, s.creado)", "'Es…'",
-                  "!(merge && p.es_usuario)", "persona: null, creado: s.creado", "x.usuario && !x.provisional"):
+                  # al fusionar no se ofrece tu persona (desde la ronda del 29/11/2026, en personasOptsHtml)
+                  "yo: merge ? null :", "persona: null, creado: s.creado", "x.usuario && !x.provisional"):
             self.assertIn(s, js, s)
         self.assertNotIn("cur && !i.provisional ? cur.id", js)  # la decision que renombraba al usuario
 
