@@ -59,6 +59,8 @@ class Ajustes:
                 d["summary_auto_local"] = bool(s["local"])
             if s.get("aviso_visto") or s.get("local"):  # el aviso de Inicio, cerrado (o ya no hace falta)
                 d["aviso_resumen_local"] = False
+            if b.get("aviso_outlook_visto"):  # el aviso «Tenca lee tu calendario de Outlook…», cerrado (punto 14)
+                d["aviso_outlook"] = False
             if s.get("model"):
                 d["summary_model"] = s["model"].strip()
             if s.get("lang") in engines.SUMMARY_LANGS:

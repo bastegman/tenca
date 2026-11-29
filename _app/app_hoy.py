@@ -190,6 +190,18 @@ class Hoy:
         r = calendario.reunion_actual(self.settings.get(), self._vocab_terms(), outlook=outlook)
         return r if outlook is False else self.vigia.recordar(r)
 
+    def _outlook_de_serie(self):
+        """Al arrancar, una vez: Outlook encendido de serie (punto 14 de la ronda del 29/11/2026). En unos ajustes de
+        antes estaba apagado (era lo de serie): se enciende y la interfaz lo avisa una vez, con cómo apagarlo. Se lee
+        en este PC, con el Outlook de escritorio; nada de la cita sale del PC salvo con el proveedor que se elija para
+        el resumen (como siempre)."""
+        st = self.settings.get()
+        if st.get("outlook_de_serie") is not None:
+            return
+        antes = bool(st.get("outlook_on"))
+        self.settings.update(lambda d: d.update(outlook_on=True, outlook_de_serie=True, aviso_outlook=True))
+        log("   calendario: Outlook encendido de serie" + ("" if antes else " (antes, apagado); aviso pendiente"))
+
     def calendario_estado(self, q):
         """GET /api/calendario/estado[?probar=1]: el calendario en una frase, {nivel, estado, frase, accion} (contrato
         en calendario.estado). Sin probar no pide permisos ni abre avisos de Outlook; con probar, lo comprueba todo."""
@@ -605,12 +617,16 @@ class Hoy:
         if ag is not None and activado and (q.get("refrescar") in ("1", "true") or (
                 q.get("abrir") in ("1", "true") and ag.toca(calendario.AGENDA_VIEJA))):
             ag.pedir()  # el sondeo de cada 30 s no relee: cada lectura ocupa Outlook (y el candado COM)
-        apagado = None
+        apagado, no_se_puede = None, None
         if not activado:  # sin hablar con Outlook: apagado, Outlook nuevo, sin Outlook o no es Windows
             e = calendario.estado(False)
             apagado = (e["estado"], e["frase"])
+        elif ag is not None and ag.datos is None and ag.fallo is None:
+            # encendido (de serie desde el punto 14) y aún sin la primera lectura: lo que se sabe sin hablar con
+            # Outlook (no es Windows, sin Outlook clásico, el nuevo…) se dice ya, en vez de «Leyendo tu agenda…»
+            no_se_puede = calendario.sin_leer(calendario.entorno_outlook())
         # una sola foto de la agenda para la reunión de ahora y la lista (el hilo puede estar renovándola)
-        agenda = ag.publica(activado, apagado) if ag is not None else None
+        agenda = (ag.publica(activado and not no_se_puede, no_se_puede or apagado) if ag is not None else None)
         if agenda is not None:  # por qué no se relee ahora (_agenda_paso): «Actualizar» lo dice (punto 38)
             agenda["ocupado"] = self._agenda_ocupada()
         fresca = ag is not None and ag.fresca()

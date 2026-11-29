@@ -265,6 +265,7 @@ class App(Grabar, Reuniones, Listas, Carpetas, Hoy, Textos, Directo, Ajustes, Vo
             self.settings.update(lambda d: d.update(procesado=procesado_de(d)))
         self._reparar_proveedor()
         self._aviso_resumen_local()
+        self._outlook_de_serie()  # punto 14 de la ronda del 29/11/2026 (app_hoy)
         self._load_links()
         if not self.settings.get().get("carpetas_v"):  # la carpeta por reunion (07/11/2026): una vez
             cambios = []

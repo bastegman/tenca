@@ -202,6 +202,10 @@ class Reuniones:
                 "meeting_detect": bool(st.get("meeting_detect", True)),
                 "ocultar_captura": captura_estado(st),
                 "outlook_on": bool(st.get("outlook_on")), "rec_aviso": bool(st.get("rec_aviso", True)),
+                # el aviso de una vez (punto 14): Outlook se lee de serie; y si Outlook pregunta antes de dejar leer
+                # los asistentes («pregunta»), decirlo en claro
+                "outlook_aviso": {"pendiente": bool(st.get("aviso_outlook")) and bool(st.get("outlook_on")),
+                                  "asistentes": st.get("outlook_asistentes") or ""},
                 "parar_al_colgar": st.get("parar_al_colgar", True) is not False,
                 "audio_defecto": conservar.de_ajustes(st), "audio_politicas": list(conservar.POLITICAS),
                 "summary": {"auto": bool(st.get("summary_auto", True)), "local": bool(st.get("summary_auto_local")),

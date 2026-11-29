@@ -829,7 +829,8 @@ class RutaTests(unittest.TestCase):
 
 class AjustesTests(unittest.TestCase):
     def test_claves_nuevas_en_los_ajustes(self):
-        self.assertIs(server.DEFAULT_SETTINGS["outlook_on"], False)
+        # de serie desde la ronda del 29/11/2026 (punto 14: «Todo automático por defecto»), en este PC y con su aviso
+        self.assertIs(server.DEFAULT_SETTINGS["outlook_on"], True)
         self.assertIs(server.DEFAULT_SETTINGS["rec_aviso"], True)
         tmp = tempfile.mkdtemp(prefix="notas-ajustes-")
         a = server.App.__new__(server.App)

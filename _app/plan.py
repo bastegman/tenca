@@ -117,9 +117,95 @@ def historial_de(flat, listas=None, limite=600):
             ids = por_nombre.get((fold(props.get("proyecto")), fold(props.get("workstream")))) or []
             vid = ids[0] if len(ids) == 1 else ""
         out.append({"titulo": titulo, "fecha": a.get("date") or "", "vocab": vid,
-                    "proyecto": props.get("proyecto") or "", "workstream": props.get("workstream") or ""})
+                    "proyecto": props.get("proyecto") or "", "workstream": props.get("workstream") or "",
+                    # quién estaba convocado (punto 1 de la ronda del 29/11/2026: el proyecto por los participantes)
+                    "participantes": personas_de(props.get("participantes"))})
     out.sort(key=lambda h: h["fecha"], reverse=True)
     return out[:limite]
+
+
+# ----------------------------------------------------------------------------- el proyecto sin el mismo título
+# Ronda del 29/11/2026, punto 1 («No está funcionando bien la inteligencia para detectar ni la carpeta ni el proyecto»):
+# antes solo valía el mismo título exacto, y si no, la última grabación, que muchas veces era de otro proyecto. Ahora,
+# antes que eso, en local y sin IA: un título parecido (las periódicas cambian la fecha o el número) y quién está
+# convocado (la gente de un proyecto se repite).
+_VACIAS_TITULO = frozenset("de del la las el los y e o u a en con para por al un una the and of for to with on in "
+                           "re rv fw fwd".split())
+_FECHA_TITULO = re.compile(r"\b\d{1,4}(?:[/.-]\d{1,4}){0,2}\b")
+PARECIDA = 0.6        # palabras en común / palabras de los dos (Jaccard) para «la misma reunión, otro día»
+PARECIDA_MIN = 2      # y al menos dos palabras en común
+PART_MIN = 1.5        # peso de los participantes en común para que digan el proyecto (ver por_participantes)
+PART_VENTAJA = 1.5    # el primero, al menos esto veces el segundo
+
+
+def palabras_titulo(s):
+    t = _FECHA_TITULO.sub(" ", fold(s or ""))
+    return {w for w in re.findall(r"[a-z0-9ñ]+", t) if len(w) > 1 and w not in _VACIAS_TITULO}
+
+
+def parecida(nombre, historial, por_id):
+    """La reunión del historial (con proyecto) con el título más parecido a `nombre`, o None."""
+    mias = palabras_titulo(nombre)
+    if len(mias) < PARECIDA_MIN:
+        return None
+    mejor, score = None, 0.0
+    for h in historial:
+        if h["vocab"] not in por_id:
+            continue
+        otras = palabras_titulo(h["titulo"])
+        comunes = len(mias & otras)
+        if comunes < PARECIDA_MIN:
+            continue
+        j = comunes / len(mias | otras)
+        if j >= PARECIDA and j > score:  # el historial va del más reciente: a igualdad, el más reciente
+            mejor, score = h, j
+    return mejor
+
+
+def personas_de(texto):
+    """Las personas de un texto de participantes («Ana Pérez, Luis Gómez» o «Pérez, Ana; Gómez, Luis»), como claves:
+    las palabras de cada nombre sin orden ni tildes («ana perez»)."""
+    texto = " ".join(str(texto or "").split())
+    if not texto:
+        return []
+    trozos = texto.split(";") if ";" in texto else texto.split(",")
+    out = []
+    for t in trozos:
+        ws = sorted(w for w in re.findall(r"[a-z0-9ñ]+", fold(t)) if len(w) > 1)
+        if ws:
+            out.append(" ".join(ws))
+    return out
+
+
+def por_participantes(nombres, historial, por_id):
+    """(id de la lista, cuántas en común) del proyecto que dicen los participantes, o (None, 0). Cada persona en común
+    con una reunión pasada suma 1/(veces que sale en el historial): quien sale en todas (el usuario, su jefe) casi no
+    cuenta y quien solo sale en las de un proyecto, mucho. Gana un proyecto con al menos PART_MIN y PART_VENTAJA
+    veces el segundo."""
+    mias = set(personas_de("; ".join(n for n in (nombres or []) if n)))
+    if len(mias) < 2:
+        return None, 0
+    veces = {}
+    for h in historial:
+        for p in set(h.get("participantes") or ()):
+            veces[p] = veces.get(p, 0) + 1
+    suma, comunes = {}, {}
+    for h in historial:
+        if h["vocab"] not in por_id:
+            continue
+        c = mias & set(h.get("participantes") or ())
+        if not c:
+            continue
+        suma[h["vocab"]] = suma.get(h["vocab"], 0.0) + sum(1.0 / veces[p] for p in c)
+        comunes[h["vocab"]] = max(comunes.get(h["vocab"], 0), len(c))
+    if not suma:
+        return None, 0
+    orden = sorted(suma.items(), key=lambda kv: -kv[1])
+    vid, s = orden[0]
+    segundo = orden[1][1] if len(orden) > 1 else 0.0
+    if s < PART_MIN or s < PART_VENTAJA * segundo:
+        return None, 0
+    return vid, comunes[vid]
 
 
 def recientes(historial, listas_por_id, limite=40):
@@ -248,6 +334,17 @@ def resolver(st, listas, sug=None, historial=None, pedido=None, carpeta_de=None,
             f = fecha_corta(h["fecha"])
             vid, p_origen = h["vocab"], "historial"
             motivo = f"como la última «{h['titulo']}»" + (f" ({f})" if f else "")
+    if vid is None and nombre:  # la misma reunión otro día («Comité 22/11» y «Comité 29/11»)
+        h = parecida(nombre, historial, por_id)
+        if h:
+            f = fecha_corta(h["fecha"])
+            vid, p_origen = h["vocab"], "historial"
+            motivo = f"como «{h['titulo']}»" + (f" ({f})" if f else "") + ", que se parece"
+    if vid is None and sug.get("participants"):  # quién está convocado (Outlook o Teams)
+        pv, n = por_participantes(sug.get("participants"), historial, por_id)
+        if pv:
+            vid, p_origen = pv, "participantes"
+            motivo = f"por quién está convocado ({n} en común con reuniones de ese proyecto)"
     if vid is None:  # el proyecto fijo de Ajustes es un valor por defecto: la misma reunión grabada antes manda
         fijo = (st.get("perfil") or {}).get("vocab")
         if isinstance(fijo, str) and (fijo == "" or fijo in por_id):

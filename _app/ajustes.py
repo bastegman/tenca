@@ -237,7 +237,12 @@ DEFAULT_SETTINGS = {
     "meeting_detect": True,   # avisar si Teams/Zoom/… usa el micro y no se esta grabando
     # que la ventana no salga al compartir pantalla ni en capturas (window.py); se aplica al momento
     "ocultar_al_compartir": True,
-    "outlook_on": False,      # leer la cita en curso de Outlook clasico (COM, pywin32): nombre, tema y asistentes
+    # leer la cita en curso de Outlook clasico (COM, pywin32, en este PC): nombre, tema y asistentes. De serie desde
+    # la ronda del 29/11/2026 (punto 14: «Todo automático por defecto»); a quien ya tenía Tenca se le enciende una vez
+    # (outlook_de_serie) y la interfaz lo avisa una vez (aviso_outlook)
+    "outlook_on": True,
+    "outlook_de_serie": None,  # None: aún no se ha aplicado lo de serie a estos ajustes (App._outlook_de_serie)
+    "aviso_outlook": None,     # True: el aviso de Inicio pendiente («Tenca lee tu calendario…»); False, visto
     # si Outlook deja leer los asistentes sin preguntar ("si"), pregunta ("pregunta": solos no se leen, solo con
     # «Probar») o no deja ("deniega"); "" = sin comprobar. Lo apunta calendario.py (Object Model Guard)
     "outlook_asistentes": "",
@@ -380,6 +385,8 @@ VALIDOS = {
     ("folder_icons",): _mapa_de(_es_texto),
     ("outlook_asistentes",): _uno_de(lambda: ("", "si", "pregunta", "deniega")),
     ("aviso_resumen_local",): _o_nada(lambda v: v if isinstance(v, bool) else _MAL),
+    ("outlook_de_serie",): _o_nada(lambda v: v if isinstance(v, bool) else _MAL),
+    ("aviso_outlook",): _o_nada(lambda v: v if isinstance(v, bool) else _MAL),
     ("summary_lang",): _uno_de(lambda: engines.SUMMARY_LANGS),
     ("procesado",): _o_nada(_uno_de(lambda: PROCESADOS)),
     ("agente",): _o_nada(lambda v: v if isinstance(v, dict) else _MAL),  # lo de dentro lo resuelve agente_de

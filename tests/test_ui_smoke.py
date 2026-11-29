@@ -65,6 +65,11 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         with open(base + ".md", "w", encoding="utf-8") as f:
             f.write("---\nproyecto: Proyecto\nworkstream: General\n---\n")
         cls.datos = os.path.join(cls.tmp, "datos")
+        # el recorrido de Ajustes › Calendario empieza con Outlook apagado (lo de serie hasta el 29/11/2026; desde
+        # entonces viene encendido, punto 14 de la ronda): unos ajustes en los que ya se apagó
+        os.makedirs(cls.datos, exist_ok=True)
+        with open(os.path.join(cls.datos, "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"outlook_on": False, "outlook_de_serie": True}, f)
         cls.port = puerto_libre()
         cls.log = open(os.path.join(cls.tmp, "salida.log"), "w", encoding="utf-8")
         # elegir un modo que transcribe en el PC empieza a bajar Whisper medium (1,5 GB): aquí, contra un puerto
