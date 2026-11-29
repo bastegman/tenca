@@ -12,6 +12,7 @@
 - 10: «Quién habla» de la que más habla a la que menos, con minutos y %, y las que hablan poco plegadas y sin nombre.
 - 5: «Oír» una voz no mueve la página (antes bajaba hasta esa frase y se perdía el bloque).
 - 8: Reuniones por días, de lo más antiguo a lo que viene (las citas de Outlook), y se abre en «Hoy».
+- 7 (la parte visual): ordenar carpetas arrastrando (o con ↑ ↓), ocultarlas del panel, y una reunión, una línea.
 
 Se salta sin Playwright (la CI lo instala en `ui-smoke.yml`). Con NOTAS_CAPTURAS=<carpeta>, deja capturas de cada
 punto en esa carpeta."""
@@ -35,6 +36,11 @@ try:
     from playwright.sync_api import sync_playwright
 except ImportError:  # pragma: no cover - sin Playwright el test se salta
     sync_playwright = None
+
+
+def sin_fecha(rutas):
+    """Sin la carpeta de una reunión (va con su fecha delante): solo las de nombre."""
+    return [r for r in rutas if not r.rsplit("/", 1)[-1][:1].isdigit()]
 
 
 def mismo(a, b):
@@ -119,6 +125,19 @@ class Ronda1129Tests(unittest.TestCase):
                     f.write("---\nestado: Revisada\n---\n")
         cls.voces()
         cls.antiguas()
+        for n in ("Zeta", "Alfa", "Beta"):  # tres carpetas hermanas más, para ordenar
+            os.makedirs(os.path.join(cls.root, "Orden", n))
+            with open(os.path.join(cls.root, "Orden", n, "2026-11-20 10-00-00 Algo.wav"), "wb") as fh:
+                fh.write(wav_bytes(0.5, rate=8000, channels=1))
+        # la carpeta que la app crea para una reunión, con un documento al lado (una exportación)
+        dr = os.path.join(cls.root, "Orden", "2026-11-21 10-00-00 Con documento")
+        os.makedirs(dr)
+        with open(os.path.join(dr, "2026-11-21 10-00-00 Con documento.wav"), "wb") as fh:
+            fh.write(wav_bytes(0.5, rate=8000, channels=1))
+        with open(os.path.join(dr, "Acta exportada.md"), "w", encoding="utf-8") as fh:
+            fh.write("# Acta\n")
+        with open(os.path.join(cls.root, "Orden", "Alfa", "Notas sueltas.md"), "w", encoding="utf-8") as fh:
+            fh.write("# Notas\n")  # un documento suelto en una carpeta normal
         cls.con = "Carpeta con espacios/2026-11-27 10-00-00 Con resumen.wav"
         cls.sin = "Carpeta con espacios/2026-11-28 10-00-00 Sin resumen.wav"
         cls.con_abs = os.path.join(d, "2026-11-27 10-00-00 Con resumen")
@@ -391,6 +410,88 @@ class Ronda1129Tests(unittest.TestCase):
         pg.wait_for_selector(".db-table tr[data-hoy]", timeout=5000)
         pos = self.hoy_en_vista(pg)
         self.assertLess(pos["top"], 80, pos)  # arriba: debajo hay un mes de reuniones
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+    # ------------------------------------------------------------------ 7
+    def hijas(self, pg, padre):
+        """Las carpetas hermanas de nombre (no la de una reunión, que va con fecha) que salen en el panel."""
+        todas = pg.evaluate("""p => [...document.querySelectorAll('#tree .trow.folder')].map(r => r.dataset.folder)
+            .filter(x => x.startsWith(p + '/') && !x.slice(p.length + 1).includes('/'))""", padre)
+        return sin_fecha(todas)
+
+    def test_carpetas_ordenar_y_ocultar(self):
+        pg, errores, red = self.pagina()
+        pg.evaluate("S.exp.add('Orden'); renderTree()")
+        self.assertEqual(self.hijas(pg, "Orden"), ["Orden/Alfa", "Orden/Beta", "Orden/Zeta"])  # por nombre
+        # arrastrar Zeta delante de Alfa
+        pg.locator("#tree [data-folder='Orden/Zeta']").drag_to(pg.locator("#tree [data-folder='Orden/Alfa']"),
+                                                               target_position={"x": 20, "y": 2})
+        pg.wait_for_function("() => { const o = (S.config.carpetas_orden || {})['Orden'] || []; "
+                             "return o.includes('Orden/Zeta') && o.indexOf('Orden/Zeta') < o.indexOf('Orden/Alfa'); }",
+                             timeout=5000)
+        self.assertEqual(self.hijas(pg, "Orden"), ["Orden/Zeta", "Orden/Alfa", "Orden/Beta"])
+        self.assertEqual(sin_fecha(self.api("/api/config")["carpetas_orden"]["Orden"]),
+                         ["Orden/Zeta", "Orden/Alfa", "Orden/Beta"])
+        # con teclado: en «Ordenar y ocultar», ↓ en Zeta
+        pg.click("#tree [data-carp-editar]")
+        pg.wait_for_selector("#tree .carp-ayuda", timeout=3000)
+        self.captura(pg, "07_ordenar_y_ocultar")
+        pg.click("#tree [data-folder='Orden/Zeta'] [data-carp-mover='1']")
+        pg.wait_for_function("() => { const o = (S.config.carpetas_orden || {})['Orden'] || []; "
+                             "return o.indexOf('Orden/Zeta') > o.indexOf('Orden/Alfa'); }", timeout=5000)
+        self.assertEqual(self.hijas(pg, "Orden"), ["Orden/Alfa", "Orden/Zeta", "Orden/Beta"])
+        # ocultar Beta: en este modo se ve tachada; al terminar, no sale, y abajo dice cuántas hay ocultas
+        pg.click("#tree [data-folder='Orden/Beta'] [data-carp-ojo]")
+        pg.wait_for_function("() => (S.config.carpetas_ocultas || []).includes('Orden/Beta')", timeout=5000)
+        self.assertIn("oculta", pg.get_attribute("#tree [data-folder='Orden/Beta']", "class"))
+        pg.click("#tree .tsec [data-carp-editar]")
+        self.assertEqual(self.hijas(pg, "Orden"), ["Orden/Alfa", "Orden/Zeta"])
+        self.assertIn("1 carpeta oculta", pg.inner_text("#tree .carp-ocultas"))
+        self.captura(pg, "07_una_oculta")
+        # buscando, sí sale
+        pg.fill("#filter", "Beta")
+        pg.wait_for_selector("#tree [data-folder='Orden/Beta']", timeout=3000)
+        pg.fill("#filter", "")
+        # renombrar Zeta: su sitio va con ella
+        self.api("/api/rename-folder", {"path": "Orden/Zeta", "name": "Omega"})
+        st = self.api("/api/config")
+        self.assertEqual(sin_fecha(st["carpetas_orden"]["Orden"]), ["Orden/Alfa", "Orden/Omega", "Orden/Beta"])
+        self.assertEqual(st["carpetas_ocultas"], ["Orden/Beta"])
+        self.api("/api/carpetas/ocultar", {"path": "Orden/Beta", "oculta": False})
+        self.api("/api/rename-folder", {"path": "Orden/Omega", "name": "Zeta"})
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+    def test_una_reunion_una_linea(self):
+        """La carpeta que la app crea para una reunión se ve como la reunión aunque lleve un documento al lado; el
+        documento se ve en la página de la reunión, y en el panel solo si se pide."""
+        def arbol(route):
+            r = route.fetch()
+            j = r.json()
+
+            def marcar(n):
+                if n.get("path") == "Orden/2026-11-21 10-00-00 Con documento":
+                    n["mia"] = True  # la app la creó para esa reunión (el servidor lo lee de su registro)
+                for x in n.get("folders") or []:
+                    marcar(x)
+            marcar(j.get("tree") or j)
+            route.fulfill(response=r, json=j)
+
+        pg, errores, red = self.pagina({"**/api/tree*": arbol})
+        pg.evaluate("S.exp.add('Orden'); S.exp.add('Orden/Alfa'); renderTree()")
+        rel = "Orden/2026-11-21 10-00-00 Con documento"
+        self.assertEqual(pg.locator(f"#tree .trow.folder[data-folder='{rel}']").count(), 0)
+        self.assertEqual(pg.locator(f"#tree .trow.audio[data-audio='{rel}/2026-11-21 10-00-00 Con documento.wav']")
+                         .count(), 1)
+        self.assertEqual(pg.locator("#tree .trow.doc").count(), 0)  # los documentos sueltos, no
+        pg.click(f"#tree .trow.audio[data-audio='{rel}/2026-11-21 10-00-00 Con documento.wav']")
+        pg.wait_for_selector("#aHead .related", timeout=10000)
+        self.assertIn("Acta exportada.md", pg.inner_text("#aHead .related"))
+        # «Ver también los documentos»
+        pg.click("#tree [data-carp-editar]")
+        pg.check("#tree [data-carp-docs]")
+        pg.wait_for_selector("#tree .trow.doc", timeout=3000)
+        pg.uncheck("#tree [data-carp-docs]")
+        pg.click("#tree .tsec [data-carp-editar]")
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     # ------------------------------------------------------------------ 13

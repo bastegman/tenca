@@ -104,6 +104,8 @@ const I = {
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>',
   state: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/></svg>',
   clipboard: '<svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4a2 2 0 0 1 6 0M9 11h6M9 15h4"/></svg>',
+  eye: '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24"><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>',
   keyboard: '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>',
   phone: '<svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
   refresh: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
@@ -253,13 +255,25 @@ function indexTree(tree) {
     for (const a of n.audios) { a.parent = n; S.audios.set(a.path, a); total++; if ((a.txt || a.srt) && !a.partial) done++; secs += estDuration(a); }
     for (const d of n.docs) { d.parent = n; S.docs.set(d.path, d); }
     n.total = total; n.done = done; n.secs = secs;
+    // una reunión, una línea (punto 7 de la ronda del 29-nov): la carpeta que la app creó para una reunión (mia) se
+    // pinta como la reunión aunque lleve otros archivos (una exportación, un documento): se ven en su página. El
+    // servidor solo la marcaba así si no llevaba nada más
+    if (n.mia && n.audios.length === 1 && !n.folders.length) n.por_reunion = true;
   })(tree, null);
   S.tree = tree;
 }
 const allAudios = () => [...S.audios.values()];
 const audiosUnder = f => { const out = []; (function w(n) { out.push(...n.audios); n.folders.forEach(w); })(f); return out; };
 /* la carpeta de una reunión (una carpeta por reunión: server.scan la marca con por_reunion) se ve como la reunión */
-const subFolders = f => f.folders.filter(x => !x.por_reunion);
+function ordenCarpetas(f, lista) {
+  const orden = ((S.config || {}).carpetas_orden || {})[f.path];
+  if (!orden || !orden.length) return lista;
+  const pos = new Map(orden.map((p, i) => [p, i]));
+  return lista.map((x, i) => [x, pos.has(x.path) ? pos.get(x.path) : orden.length + i]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+}
+const subFolders = f => ordenCarpetas(f, f.folders.filter(x => !x.por_reunion));
+/* las del panel: sin las ocultas (salvo al ordenar y ocultar, o al filtrar: buscando se encuentra todo) */
+const carpetaOculta = f => ((S.config || {}).carpetas_ocultas || []).includes(f.path);
 function ownAudios(f) {
   return [...f.audios, ...f.folders.filter(x => x.por_reunion).flatMap(x => x.audios)]
     .sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.name.localeCompare(b.name));
@@ -721,8 +735,13 @@ function renderTree() {
     html.push(loose.length ? loose.map(a => audioRow(a, 0)).join('') : '<div class="trow muted" data-drop="" style="padding-left:16px;cursor:default">Nada suelto</div>');
   }
   const folders = subFolders(root).map(f => folderNode(f, 0, q)).join('');
-  if (folders) html.push('<div class="tsec">Carpetas</div>' + folders);
-  root.docs.filter(d => matchD(d, q)).forEach(d => html.push(docRow(d, 0)));
+  const ocultas = ((S.config || {}).carpetas_ocultas || []).filter(p => S.folders.has(p)).length;
+  const ed = S.carpEditar;
+  const cab = `<div class="tsec tsec-carp">Carpetas${q ? '' : `<button type="button" class="tsec-btn${ed ? ' on' : ''}" data-carp-editar aria-pressed="${!!ed}" title="Arrastra para ordenarlas y oculta las que no usas">${ed ? 'Listo' : 'Ordenar y ocultar'}</button>`}</div>`
+    + (ed ? `<div class="carp-ayuda">Arrastra una carpeta (o usa ↑ ↓) para cambiar su sitio. El ojo la oculta del panel: no se mueve ni se borra.
+      <label class="chk"><input type="checkbox" data-carp-docs${S.arbolDocs ? ' checked' : ''}> Ver también los documentos (.txt, .md…)</label></div>` : '');
+  if (folders || ocultas) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
+  if (S.arbolDocs || q) root.docs.filter(d => matchD(d, q)).forEach(d => html.push(docRow(d, 0)));
   if (!html.length) html.push('<div class="empty">Sin resultados</div>');
   $('#tree').innerHTML = html.join('');
 }
@@ -732,19 +751,25 @@ function matchA(a, q) {
 }
 function matchD(d, q) { return !q || fold(d.name).includes(q); }
 function folderNode(f, depth, q) {
+  const oculta = carpetaOculta(f), ed = S.carpEditar;
+  if (oculta && !ed && !q) return '';
   const self = !q || fold(f.name).includes(q);
   const cq = self ? '' : q;
   const kids = [
     ...subFolders(f).map(c => folderNode(c, depth + 1, cq)),
     ...ownAudios(f).filter(a => matchA(a, cq)).map(a => audioRow(a, depth + 1)),
-    ...f.docs.filter(d => matchD(d, cq)).map(d => docRow(d, depth + 1)),
+    // los documentos sueltos, solo si los pides o buscando (una reunión, una línea: punto 7)
+    ...(S.arbolDocs || q ? f.docs.filter(d => matchD(d, cq)).map(d => docRow(d, depth + 1)) : []),
   ].filter(Boolean);
   if (q && !self && !kids.length) return '';
   const open = q ? true : S.exp.has(f.path);
   const sel = S.route.kind === 'f' && S.route.path === f.path;
   const full = f.total && f.done === f.total;
-  return `<div class="trow folder${open ? ' open' : ''}${sel ? ' sel' : ''}" data-folder="${esc(f.path)}" data-drop="${esc(f.path)}" style="padding-left:${6 + depth * 14}px" title="${esc(nfc(f.name))}">`
-    + `${I.caret}${fIcon(f) ? `<span class="ticon">${fIcon(f)}</span>` : ''}<span class="tl">${esc(nfc(f.name))}</span><span class="tc${full ? ' full' : ''}">${f.total ? `${f.done}/${f.total}` : ''}</span></div>`
+  const nombre = esc(nfc(f.name));
+  // al ordenar y ocultar: ↑ ↓ (lo mismo que arrastrar, con teclado) y el ojo
+  const acc = ed ? `<span class="carp-acc"><button type="button" class="carp-b" data-carp-mover="-1" aria-label="Subir ${nombre}" title="Subir">↑</button><button type="button" class="carp-b" data-carp-mover="1" aria-label="Bajar ${nombre}" title="Bajar">↓</button><button type="button" class="carp-b carp-ojo${oculta ? ' off' : ''}" data-carp-ojo aria-pressed="${!oculta}" aria-label="${oculta ? 'Enseñar' : 'Ocultar'} ${nombre} en el panel" title="${oculta ? 'Oculta: pulsa para enseñarla' : 'Ocultar del panel'}">${oculta ? I.eyeOff : I.eye}</button></span>` : '';
+  return `<div class="trow folder${open ? ' open' : ''}${sel ? ' sel' : ''}${oculta ? ' oculta' : ''}" data-folder="${esc(f.path)}" data-drop="${esc(f.path)}" draggable="${!q}" data-drag-carpeta="${esc(f.path)}" style="padding-left:${6 + depth * 14}px" title="${esc(nfc(f.name))}">`
+    + `${I.caret}${fIcon(f) ? `<span class="ticon">${fIcon(f)}</span>` : ''}<span class="tl">${nombre}</span>${acc || `<span class="tc${full ? ' full' : ''}">${f.total ? `${f.done}/${f.total}` : ''}</span>`}</div>`
     + `<div class="tkids${open ? ' open' : ''}">${kids.join('')}</div>`;
 }
 function audioRow(a, depth) {
@@ -766,6 +791,7 @@ function toggleExp(path) {
   saveExp(); renderTree();
 }
 $('#tree').addEventListener('click', e => {
+  if (carpClick(e)) return;
   const row = e.target.closest('.trow');
   if (!row) return;
   if (row.dataset.folder !== undefined) {
@@ -778,6 +804,98 @@ $('#tree').addEventListener('click', e => {
   else if (row.dataset.doc !== undefined) go('d', row.dataset.doc);
 });
 $('#filter').addEventListener('input', renderTree);
+
+/* ---- ordenar y ocultar carpetas en el panel (punto 7 de la ronda del 29-nov). El orden es por carpeta madre: se guarda
+   el de todas sus hermanas tal como quedan (POST /api/carpetas/orden); lo oculto, carpeta a carpeta
+   (/api/carpetas/ocultar). Las dos cosas viven en Ajustes y siguen a la carpeta si se mueve o se renombra */
+S.arbolDocs = localStorage.getItem('arbolDocs') === '1';
+async function carpGuardarOrden(padre, orden) {
+  try {
+    const r = await api('/api/carpetas/orden', { padre: padre.path, orden: orden.map(x => x.path) });
+    S.config.carpetas_orden = r.carpetas_orden;
+  } catch (err) { toast(esc(err.message), 'err'); }
+  renderTree();
+}
+async function carpMover(path, paso, delante) {
+  const f = S.folders.get(path), padre = f && f.parent;
+  if (!padre) return;
+  const hermanas = subFolders(padre), i = hermanas.indexOf(f);
+  if (i < 0) return;
+  hermanas.splice(i, 1);
+  let j;
+  if (delante) j = Math.max(0, hermanas.indexOf(delante.f) + (delante.despues ? 1 : 0));
+  else j = Math.max(0, Math.min(hermanas.length, i + paso));
+  hermanas.splice(j, 0, f);
+  return carpGuardarOrden(padre, hermanas);
+}
+function carpClick(e) {
+  if (e.target.closest('[data-carp-editar]')) { S.carpEditar = !S.carpEditar; renderTree(); $('#tree [data-carp-editar]')?.focus(); return true; }
+  if (e.target.closest('[data-carp-docs]')) {
+    S.arbolDocs = e.target.closest('[data-carp-docs]').checked;
+    localStorage.setItem('arbolDocs', S.arbolDocs ? '1' : '0');
+    renderTree();
+    $('#tree [data-carp-docs]')?.focus();
+    return true;
+  }
+  if (e.target.closest('.carp-ayuda')) return true;
+  const b = e.target.closest('[data-carp-mover], [data-carp-ojo]'), row = b && b.closest('[data-folder]');
+  if (!b || !row) return false;
+  e.stopPropagation();
+  const path = row.dataset.folder;
+  if (b.dataset.carpMover) {
+    const sel = `[data-folder="${CSS.escape(path)}"] [data-carp-mover="${b.dataset.carpMover}"]`;
+    carpMover(path, +b.dataset.carpMover).then(() => $('#tree ' + sel)?.focus());
+  } else {
+    const oculta = !carpetaOculta(S.folders.get(path));
+    api('/api/carpetas/ocultar', { path, oculta }).then(r => {
+      S.config.carpetas_ocultas = r.carpetas_ocultas;
+      renderTree();
+      $(`#tree [data-folder="${CSS.escape(path)}"] [data-carp-ojo]`)?.focus();
+    }).catch(err => toast(esc(err.message), 'err'));
+  }
+  return true;
+}
+let carpArrastrada = null;
+$('#tree').addEventListener('dragstart', e => {
+  const el = e.target.closest && e.target.closest('[data-drag-carpeta]');
+  if (!el || e.target.closest('[data-drag]')) return;
+  carpArrastrada = el.dataset.dragCarpeta; S.dragging = true;
+  e.dataTransfer.setData('text/plain', carpArrastrada);
+  e.dataTransfer.effectAllowed = 'move';
+  el.classList.add('dragging');
+});
+const carpLimpiar = () => $$('#tree .ins-antes, #tree .ins-despues').forEach(x => x.classList.remove('ins-antes', 'ins-despues'));
+/* dónde caería: delante o detrás de una hermana (misma carpeta madre), según la mitad de la fila */
+function carpDestino(e) {
+  const row = e.target.closest && e.target.closest('.trow.folder[data-folder]');
+  const f = carpArrastrada && S.folders.get(carpArrastrada), t = row && S.folders.get(row.dataset.folder);
+  if (!f || !t || t === f || t.parent !== f.parent) return null;
+  const r = row.getBoundingClientRect();
+  return { row, f: t, despues: e.clientY > r.top + r.height / 2 };
+}
+$('#tree').addEventListener('dragover', e => {
+  if (!carpArrastrada) return;
+  carpLimpiar();
+  const d = carpDestino(e);
+  if (!d) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  d.row.classList.add(d.despues ? 'ins-despues' : 'ins-antes');
+});
+$('#tree').addEventListener('drop', e => {
+  if (!carpArrastrada) return;
+  const d = carpDestino(e), path = carpArrastrada;
+  carpArrastrada = null; S.dragging = false; carpLimpiar();
+  if (!d) return;
+  e.preventDefault();
+  carpMover(path, 0, d);
+});
+document.addEventListener('dragend', () => {
+  if (!carpArrastrada) return;
+  carpArrastrada = null; S.dragging = false; carpLimpiar();
+  $$('#tree .dragging').forEach(x => x.classList.remove('dragging'));
+  renderTree();
+});
 
 /* arrastrar y soltar para mover audios entre carpetas */
 let dragPath = null, hoverTimer = null, hoverPath = null;

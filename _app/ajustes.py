@@ -234,6 +234,10 @@ DEFAULT_SETTINGS = {
     "rec_directo": True,
     "favorites": [],          # [{"kind": "a"|"f", "path": ...}] (estilo Notion)
     "folder_icons": {},       # carpeta -> emoji
+    # panel de carpetas: el orden que se les dio arrastrando, por carpeta madre ("" = la raiz; lo que no este, detras y
+    # por nombre), y las que no se enseñan (siguen en su sitio; «Ordenar y ocultar» las vuelve a enseñar)
+    "carpetas_orden": {},
+    "carpetas_ocultas": [],
     "meeting_detect": True,   # avisar si Teams/Zoom/… usa el micro y no se esta grabando
     # que la ventana no salga al compartir pantalla ni en capturas (window.py); se aplica al momento
     "ocultar_al_compartir": True,
@@ -349,6 +353,10 @@ def _es_texto(x):
     return isinstance(x, str)
 
 
+def _textos(x):
+    return isinstance(x, list) and all(isinstance(y, str) for y in x)
+
+
 def _velocidad(x):  # «speed»: veces tiempo real medidas por modelo
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0
 
@@ -372,6 +380,8 @@ VALIDOS = {
     ("project_langs",): _mapa_de(_es_texto),
     ("workstream_langs",): _mapa_de(_es_texto),
     ("folder_icons",): _mapa_de(_es_texto),
+    ("carpetas_orden",): _mapa_de(_textos),
+    ("carpetas_ocultas",): _lista_de(_es_texto),
     ("outlook_asistentes",): _uno_de(lambda: ("", "si", "pregunta", "deniega")),
     ("aviso_resumen_local",): _o_nada(lambda v: v if isinstance(v, bool) else _MAL),
     ("summary_lang",): _uno_de(lambda: engines.SUMMARY_LANGS),

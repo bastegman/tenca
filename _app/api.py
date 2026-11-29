@@ -230,6 +230,7 @@ class Handler(BaseHTTPRequestHandler):
         routes = {"/api/transcribe": a.transcribe, "/api/cancel": a.cancel, "/api/jobs/clear": a.clear_jobs,
                   "/api/move": a.move, "/api/mkdir": a.mkdir, "/api/rename-folder": a.rename_folder,
                   "/api/reveal": a.reveal, "/api/open": a.open_file, "/api/settings": a.save_settings,
+                  "/api/carpetas/orden": a.carpetas_orden, "/api/carpetas/ocultar": a.carpetas_ocultar,
                   "/api/cloud/test": a.test_cloud, "/api/live": a.start_live, "/api/live/model": a.live_model,
                   "/api/agente/comprobar": a.agente_comprobar,
                   "/api/modelos/descargar": a.modelos_descargar, "/api/modelos/cancelar": a.modelos_cancelar,

@@ -57,8 +57,45 @@ class Carpetas:
         self.settings.update(upd)
         return {"ok": True}
 
+    # --- el panel de carpetas: su orden (arrastrando) y cuáles se enseñan
+    def carpetas_orden(self, b):
+        """POST /api/carpetas/orden {padre, orden}: el orden de las carpetas de `padre` ("" = la raíz) en el panel, como
+        quedó al arrastrar una. Lo que no está en la lista va detrás, por nombre."""
+        padre, orden = str(b.get("padre") or ""), b.get("orden")
+        if not isinstance(orden, list) or not all(isinstance(x, str) for x in orden):
+            raise ApiError("Orden no válido")
+        if padre:
+            safe(padre)  # dentro de las carpetas de la app (o de una vinculada)
+        orden = list(dict.fromkeys(x for x in orden if x))[:500]
+
+        def upd(d):
+            m = dict(d.get("carpetas_orden") or {})
+            if orden:
+                m[padre] = orden
+            else:
+                m.pop(padre, None)
+            d["carpetas_orden"] = m
+        self.settings.update(upd)
+        return {"carpetas_orden": self.settings.get().get("carpetas_orden") or {}}
+
+    def carpetas_ocultar(self, b):
+        """POST /api/carpetas/ocultar {path, oculta}: que una carpeta no salga en el panel. No se mueve ni se borra
+        nada: sigue en su sitio, se busca igual y «Ordenar y ocultar» la vuelve a enseñar."""
+        rel = str(b.get("path") or "").replace("\\", "/").strip("/")
+        if not rel:
+            raise ApiError("Falta la carpeta")
+        safe(rel)
+
+        def upd(d):
+            s = [x for x in (d.get("carpetas_ocultas") or []) if x != rel]
+            if b.get("oculta"):
+                s.append(rel)
+            d["carpetas_ocultas"] = s
+        self.settings.update(upd)
+        return {"carpetas_ocultas": self.settings.get().get("carpetas_ocultas") or []}
+
     def _rename_refs(self, old, new, folder=False):
-        """Favoritos e iconos siguen al audio/carpeta cuando se mueve o renombra."""
+        """Favoritos, iconos y el orden y lo oculto del panel siguen al audio/carpeta cuando se mueve o renombra."""
         def moved(p):
             if p == old:
                 return new
@@ -69,6 +106,9 @@ class Carpetas:
         def upd(d):
             d["favorites"] = [dict(f, path=moved(f["path"])) for f in d.get("favorites", [])]
             d["folder_icons"] = {moved(k): v for k, v in d.get("folder_icons", {}).items()}
+            d["carpetas_ocultas"] = [moved(x) for x in d.get("carpetas_ocultas") or []]
+            d["carpetas_orden"] = {moved(k) if k else k: [moved(x) for x in v]
+                                   for k, v in (d.get("carpetas_orden") or {}).items()}
         self.settings.update(upd)
 
     # --- eliminar (a la papelera) e importar
