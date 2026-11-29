@@ -486,12 +486,19 @@ class Voces:
 
     def _resumen_nombres(self, rel):
         """El resumen con los nombres de ahora (punto 12 de la ronda del 29/11/2026), fuera de los candados; nunca a
-        costa de la corrección, que ya está guardada."""
+        costa de la corrección, que ya está guardada. Y la transcripción con los nombres (.hablantes.txt), si ya está:
+        es la que copia «Copiar ruta» para pegarla en otro programa, que la vuelve a leer con los nombres nuevos."""
         f = getattr(self.jobs, "resumen_nombres", None)
-        if f is None:
-            return
+        if f is not None:
+            try:
+                f(rel)
+            except Exception:
+                log_exc()
         try:
-            f(rel)
+            if os.path.isfile(os.path.splitext(safe(alias_of(rel), "reunion"))[0] + ".hablantes.txt"):
+                self.voices_export({"path": rel})
+        except ApiError:
+            pass  # ya sin hablantes identificados: se queda la de antes
         except Exception:
             log_exc()
 

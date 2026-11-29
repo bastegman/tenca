@@ -21,8 +21,12 @@
   --mono: "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
   color-scheme: light;
 }
+/* el tema de Tenca (Ajustes › Aspecto, ronda del 29/11/2026): «Como Windows» (de serie, sin data-tema o con
+   data-tema="windows") sigue a prefers-color-scheme, que en la ventana es el modo de las apps de Windows; «Claro» y
+   «Oscuro» (html[data-tema], lo pone el servidor al servir la página y app.js al cambiarlo) mandan sobre él. Los dos
+   bloques oscuros tienen que ser iguales (lo comprueba test_ui_ronda1129) */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-tema=claro]) {
     --bg: #101613; --panel: #18201c; --panel-2: #141b17; --ink: #e8ede9; --ink-2: #c9d1cb; --muted: #a2aca5;
     --line: #2a332e; --line-2: #3a453f; --hover: #222b26;
     --accent: #7cc7a6; --accent-strong: #a3dcc2; --accent-2: #2f8a66; --accent-ink: #0d1a14; --accent-soft: #1c3329; --accent-line: #2f5a47;
@@ -32,6 +36,16 @@
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
     color-scheme: dark;
   }
+}
+:root[data-tema=oscuro] {
+  --bg: #101613; --panel: #18201c; --panel-2: #141b17; --ink: #e8ede9; --ink-2: #c9d1cb; --muted: #a2aca5;
+  --line: #2a332e; --line-2: #3a453f; --hover: #222b26;
+  --accent: #7cc7a6; --accent-strong: #a3dcc2; --accent-2: #2f8a66; --accent-ink: #0d1a14; --accent-soft: #1c3329; --accent-line: #2f5a47;
+  --ok: #9fdc5c; --ok-soft: #15291d; --ok-on-ink: #3b6f00; --warn: #fbbf24; --warn-soft: #2e2310; --err: #f87171; --err-soft: #321718; --err-ink: #2a0b0b;
+  --cloud: #38bdf8; --cloud-soft: #0f2633; --mark: #6b5310; --star: #e8a94a;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 30px rgba(0, 0, 0, .5);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -503,9 +517,8 @@ body:has(#modal:not(.hidden)) #toastMas { display: none; }
 .gr-conservar b { font-size: 13.5px; color: var(--ink); }
 .gr-conservar span { font-size: 12px; color: var(--muted); }
 .gr-conservar-ayuda { margin-top: 8px; }
-.aud-antes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); font-size: 13px; color: var(--ink-2); }
-.aud-antes svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
-.aud-antes span { flex: 1 1 260px; }
+.aud-antes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-top: 4px; font-size: 12.5px; color: var(--ink-2); }
+.aud-antes .plink { color: var(--accent); font-weight: 600; border-bottom-color: var(--accent-line); }
 
 @media (max-width: 1100px) {
   .presets { grid-template-columns: repeat(3, 1fr); }
@@ -733,6 +746,7 @@ ol.pasos code { user-select: all; }
 .sum-empty .muted { font-size: 13px; margin-top: 3px; }
 .sum-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; font-size: 12.5px; }
 .sum-tools .sp { flex: 1; }
+.notice.sum-desact { margin: 0 0 10px; }
 .sumview { margin-top: 0; }
 .sumview h2 { font: 620 18px/1.3 var(--font-display); margin: 18px 0 6px; }
 .sumview h2:first-child { margin-top: 0; }
@@ -757,9 +771,17 @@ ol.pasos code { user-select: all; }
 .spk.c3 { --spk: #9d2b6b; }
 .spk.c4 { --spk: #9c5a08; }
 .spk.c5 { --spk: #6d28d9; }
+/* :where(): la misma especificidad que antes (.spk.me, .spk.doubt… van detrás y siguen ganando) */
 @media (prefers-color-scheme: dark) {
-  .spk.c2 { --spk: #93c5fd; } .spk.c3 { --spk: #f5a3cf; } .spk.c4 { --spk: #e8a94a; } .spk.c5 { --spk: #c4b5fd; }
+  :where(:root:not([data-tema=claro])) .spk.c2 { --spk: #93c5fd; }
+  :where(:root:not([data-tema=claro])) .spk.c3 { --spk: #f5a3cf; }
+  :where(:root:not([data-tema=claro])) .spk.c4 { --spk: #e8a94a; }
+  :where(:root:not([data-tema=claro])) .spk.c5 { --spk: #c4b5fd; }
 }
+:where(:root[data-tema=oscuro]) .spk.c2 { --spk: #93c5fd; }
+:where(:root[data-tema=oscuro]) .spk.c3 { --spk: #f5a3cf; }
+:where(:root[data-tema=oscuro]) .spk.c4 { --spk: #e8a94a; }
+:where(:root[data-tema=oscuro]) .spk.c5 { --spk: #c4b5fd; }
 .spk.known { font-weight: 700; }
 .spk.me { --spk: var(--ok); }
 .spk.doubt { --spk: var(--warn); border-style: dashed; }

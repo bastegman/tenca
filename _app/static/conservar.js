@@ -132,8 +132,8 @@ function conservarReglaHtml() {
   if (!('audio_defecto' in c)) return '';  // un servidor de antes, sin el ajuste: nada que enseñar
   const v = AUDIO_POL.some(([k]) => k === c.audio_defecto) ? c.audio_defecto : 'guardar';
   return `<div class="ag-regla ag-arriba"><label for="agAudio">Audios<small class="ag-sub">de las reuniones nuevas</small></label><div>
-      <select id="agAudio" aria-describedby="agAudioAyuda">${audioPoliticas().map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
-      <div class="help" id="agAudioAyuda">${esc(AUDIO_POL_AYUDA[v])} ${AUDIO_AJ_NOTA}</div>
+      <select id="agAudio" aria-describedby="agAudioAyuda" title="${esc(AUDIO_AJ_NOTA)}">${audioPoliticas().map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <div class="help" id="agAudioAyuda">${esc(AUDIO_POL_AYUDA[v])}</div>
       <div id="agAudioAntes" aria-live="polite"></div></div></div>`;
 }
 /* Las reuniones que ya tienes no cambian solas (borrar en bloque audios viejos no es lo que se pide al elegir el valor
@@ -146,15 +146,16 @@ function bindConservarAjustes(d) {
   let pedido = 0;
   const pintar = async () => {
     const pol = sel.value, yo = ++pedido;
-    ayuda.textContent = `${AUDIO_POL_AYUDA[pol] || ''} ${AUDIO_AJ_NOTA}`;
+    ayuda.textContent = AUDIO_POL_AYUDA[pol] || '';
     box.innerHTML = '';
     if (pol === 'guardar') return;
     let r;
     try { r = await api('/api/conservar/anteriores?pol=' + enc(pol)); } catch { return; }  // sin el dato no se ofrece
     if (yo !== pedido || !document.body.contains(box) || !r || !(r.n > 0)) return;
     box._r = { ...r, pol };
-    box.innerHTML = `<div class="aud-antes">${I.info}<span>Tienes ${r.n === 1 ? '1 reunión anterior' : `${r.n} reuniones anteriores`} con su audio (${fmtSize(r.bytes || 0)}). No cambian: se guardan, como hasta ahora.</span>
-      <button type="button" class="btn sm" data-aud-aplicar>Aplicarles también «${esc(audioPolTexto(pol))}»…</button></div>`;
+    // una línea (Al grabar tiene que caber en poco más de una pantalla): cuántas, cuánto y el enlace para aplicarlo
+    box.innerHTML = `<div class="aud-antes"><span>${r.n === 1 ? '1 reunión anterior' : `${r.n} reuniones anteriores`} con su audio (${fmtSize(r.bytes || 0)}) no cambian.</span>
+      <button type="button" class="plink" data-aud-aplicar>Aplicarles también «${esc(audioPolTexto(pol))}»…</button></div>`;
   };
   sel.addEventListener('change', pintar);
   box.addEventListener('click', async e => {
@@ -170,7 +171,9 @@ function bindConservarAjustes(d) {
       `Sí, a ${n === 1 ? 'esa reunión' : `las ${n}`}`);
     if (!ok) return;
     try {
-      const x = await api('/api/conservar/aplicar', { pol: r.pol, n });
+      // corte: el momento en que se contaron (lo da /anteriores). Solo se tocan las reuniones terminadas antes: una que
+      // se grabe mientras la confirmación está abierta ya lleva su política y no entra (app_conservar)
+      const x = await api('/api/conservar/aplicar', r.corte != null ? { pol: r.pol, n, corte: r.corte } : { pol: r.pol, n });
       const fallos = Array.isArray(x.fallos) ? x.fallos.length : (x.fallos || 0);  // las que no se pudieron cambiar
       toast(`«${esc(t)}» en ${x.n === 1 ? '1 reunión anterior' : `${x.n} reuniones anteriores`}. ${esc(AUDIO_QUEDAN)}`
         + (fallos ? ` <b>${fallos === 1 ? '1 no se ha podido cambiar' : `${fallos} no se han podido cambiar`}</b> (abiertas en otro programa o sin permiso): se quedan como estaban.` : ''), fallos ? 'err' : '');

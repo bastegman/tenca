@@ -19,9 +19,9 @@
 // orden de arranque: este fichero se evalúa justo después de reunion.js (la cadena, en main.js)
 import './reunion.js';
 import {
-  $, $$, aDate, allAudios, api, APP_NAME, avisoResumenLocalHtml, closeModal, esc, estDuration, fmtClock, fmtDur, go,
-  I, isLive, jobFor, LANGS, lastTxJobFor, liveAudios, liveBanner, main, MES, nfc, openModal, openRec, openSettings,
-  pad, pollJobs, pollRec, refreshTree, refreshView, renderView, S, statusOf, submitTx, toast,
+  $, $$, aDate, allAudios, api, APP_NAME, avisoOutlookHtml, avisoResumenLocalHtml, closeModal, esc, estDuration,
+  fmtClock, fmtDur, go, I, isLive, jobFor, LANGS, lastTxJobFor, liveAudios, liveBanner, main, MES, nfc, openModal,
+  openRec, openSettings, pad, pollJobs, pollRec, refreshTree, refreshView, renderView, S, statusOf, submitTx, toast,
 } from './app.js';
 import { iconOf, saveProps, titleOf, vocabOptions, welcomeCard, wsPatch } from './notas.js';
 import { avisoProbarHtml, cfgAccionHtml } from './configurar.js';
@@ -589,6 +589,7 @@ function viewHoy() {
   main.innerHTML = `<div class="page hoy">
     ${liveAudios().map(liveBanner).join('')}
     ${avisoProbarHtml()}
+    ${avisoOutlookHtml()}
     ${avisoResumenLocalHtml()}
     <h1>Hoy <span class="sub">· ${esc(hoyFechaLarga(now))}</span></h1>
     ${welcomeCard(all)}

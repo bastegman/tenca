@@ -232,6 +232,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/move": a.move, "/api/mkdir": a.mkdir, "/api/rename-folder": a.rename_folder,
                   "/api/reveal": a.reveal, "/api/open": a.open_file, "/api/settings": a.save_settings,
                   "/api/carpetas/orden": a.carpetas_orden, "/api/carpetas/ocultar": a.carpetas_ocultar,
+                  "/api/ruta": a.ruta_final,
                   "/api/cloud/test": a.test_cloud, "/api/live": a.start_live, "/api/live/model": a.live_model,
                   "/api/agente/comprobar": a.agente_comprobar,
                   "/api/modelos/descargar": a.modelos_descargar, "/api/modelos/cancelar": a.modelos_cancelar,
@@ -317,7 +318,19 @@ class Handler(BaseHTTPRequestHandler):
             body = f.read()
         if name == "index.html":  # <title> y marca: el nombre de la app vive en common.APP_NAME
             body = body.replace(b"{{APP_NAME}}", APP_NAME.encode("utf-8"))
+            # el tema de Ajustes › Aspecto ya en la primera pintura (si no, «Claro» con Windows en oscuro se veía
+            # oscuro hasta que llegaba /api/config); app.js lo cambia al momento al elegir otro
+            body = body.replace(b"{{TEMA}}", self._tema().encode("ascii"))
         self._send(200, body, MIME.get(os.path.splitext(p)[1].lower(), "application/octet-stream"))
+
+    def _tema(self):
+        """«windows», «claro» u «oscuro» (ajuste `tema`, ronda del 29/11/2026); «windows» si no se puede leer."""
+        try:
+            st = self.app.settings.get() if self.app is not None else {}
+            v = st.get("tema") if isinstance(st, dict) else None
+        except Exception:
+            v = None
+        return v if v in ("windows", "claro", "oscuro") else "windows"
 
     def _media(self, p):
         """Audio con soporte de Range: permite saltar a cualquier minuto al instante. Solo audio y video: un .html, un

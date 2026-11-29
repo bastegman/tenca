@@ -912,10 +912,30 @@ class Carpetas:
         return {"ok": True}
 
     def ruta(self, q):
-        """GET /api/ruta?path=<reunión>: la ruta completa en este PC de su transcripción (.txt; si no hay, .srt) y la
-        de su resumen (.resumen.md), o None si no existen. Para «Copiar ruta» del menú «⋯» de la reunión: se pega en
-        otro programa (Claude Code, el Explorador) tal cual."""
+        """GET /api/ruta?path=<reunión>: la ruta completa en este PC de su transcripción (.txt; si no hay, .srt), de la
+        transcripción con los nombres de quién habla (.hablantes.txt) y de su resumen (.resumen.md), o None si no
+        existen. Para «Copiar ruta» del menú «⋯» de la reunión: se pega en otro programa (Claude Code, el Explorador)
+        tal cual. «Copiar ruta» copia la de los nombres (el documento final), con POST."""
         base = os.path.splitext(safe(q.get("path"), "reunion"))[0]
         tx = next((base + e for e in (".txt", ".srt") if os.path.isfile(base + e)), None)
-        res = base + ".resumen.md"
-        return {"transcripcion": tx, "resumen": res if os.path.isfile(res) else None}
+        res, nom = base + ".resumen.md", base + ".hablantes.txt"
+        return {"transcripcion": tx, "con_nombres": nom if os.path.isfile(nom) else None,
+                "resumen": res if os.path.isfile(res) else None}
+
+    def ruta_final(self, b):
+        """POST /api/ruta {path}: lo de GET, rehaciendo antes <reunión>.hablantes.txt con los nombres de ahora (lo que
+        hace «Exportar con hablantes», app_voces.voices_export). Es lo que copia «Copiar ruta»: el documento final. Si
+        la reunión no tiene quién habla (sin .srt o sin voces identificadas), con_nombres es None aunque quedara uno de
+        antes, que ya no casa con la transcripción, y la interfaz copia la del .txt."""
+        rel = b.get("path")
+        sin_nombres = False
+        try:
+            self.voices_export({"path": rel})
+        except ApiError:
+            sin_nombres = True
+        except OSError:  # no se ha podido escribir (abierto en otro programa, OneDrive): la que hubiera, o el .txt
+            log_exc()
+        out = self.ruta({"path": rel})
+        if sin_nombres:
+            out["con_nombres"] = None
+        return out

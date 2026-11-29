@@ -550,20 +550,29 @@ function renderSummary(a) {
       ${!has ? '<div class="muted">Primero hay que transcribir la reunión.</div>'
         : azure ? azureNote
           : !s.ready ? `<button class="btn" data-act="settings">${S.config?.procesado === 'local' ? 'Elegir dónde se procesa (Ajustes)' : S.config?.procesado === 'agente' ? `Comprobar ${esc(S.config.agente?.label || 'Claude Code')} en Ajustes` : 'Configurar la nube en Ajustes'}</button>`
-            : j ? '' : `<button class="btn primary" data-act="summarize" data-path="${esc(a.path)}">${I.spark}Resumir esta reunión</button>`}
-    </div>`;
+            : j ? '' : `<button class="btn primary" data-act="summarize" data-path="${esc(a.path)}">${I.spark}${s.espera_nombres ? 'Resumir ya' : 'Resumir esta reunión'}</button>`}
+    </div>${!j && has && s.ready && s.espera_nombres ? `<div class="help sum-espera">${esc(sumEsperaTxt(s.espera_nombres))}</div>` : ''}`;
     return;
   }
-  const m = s.meta || {};
+  const m = s.meta || {}, desact = s.desactualizado && !j;  // quién habla cambió de forma que el texto no sabe decir
   box.innerHTML = progress + err + `<div class="sum-tools">
       <span class="muted sum-autor">${I.spark}${resumenAutor(m)} · revísalo antes de compartirlo</span>
       <span class="sp"></span>
       <button class="btn sm" data-act="sum-copy" title="Título, fecha, asistentes confirmados y el resumen, con formato y sin los minutos: para pegarlo en un correo o en Teams">${I.copy}Copiar para correo</button>
       <button class="btn sm" data-act="sum-to-notes">${I.plus}A mis notas</button>
-      ${j || azure ? '' : `<button class="btn sm" data-act="summarize" data-path="${esc(a.path)}" title="Vuelve a hacerlo (por ejemplo, tras corregir la transcripción o añadir notas)">${I.refresh}Regenerar</button>`}
+      ${j || azure ? '' : `<button class="btn sm${desact ? ' primary' : ''}" data-act="summarize" data-path="${esc(a.path)}" title="Vuelve a hacerlo (por ejemplo, tras corregir la transcripción o añadir notas)">${I.refresh}Regenerar</button>`}
     </div>
     ${azure ? azureNote : ''}
+    ${desact ? `<div class="notice sum-desact">${I.voice}<span>Quién habla ha cambiado desde que se hizo este resumen (voces juntadas o identificadas otra vez): algún nombre del texto puede no ser el de ahora.${azure ? '' : ' Con «Regenerar» se rehace con los de ahora.'}</span></div>` : ''}
     <div class="card docview sumview">${sumHtml(s.text)}</div>`;
+}
+/* el automático espera a que se nombre a quien habla (punto 12 de la ronda del 29/11/2026), como mucho hasta esa hora
+   (espera_nombres, «AAAA-MM-DDTHH:MM»); «Resumir ya» no espera */
+function sumEsperaTxt(iso) {
+  const d = new Date(iso), hoy = new Date();
+  if (isNaN(d)) return 'Se resumirá solo cuando pongas nombre a quién habla.';
+  const dia = d.toDateString() === hoy.toDateString() ? '' : `el ${DIA[d.getDay()].toLowerCase()} `;
+  return `Se resumirá solo cuando pongas nombre a quién habla, o ${dia}a las ${pad(d.getHours())}:${pad(d.getMinutes())} aunque no lo hagas.`;
 }
 main.addEventListener('click', async e => {
   const ts = e.target.closest('#aSum .tsl');
@@ -1276,7 +1285,7 @@ $('#sideNav').addEventListener('click', e => { const a = e.target.closest('[data
 
 export {
   applyTab, closePop, closeSlash, CONSENT_TEXT, curAudio, favHtml, fIcon, fillTagList, flushNotes, iconOf,
-  importFiles, isFav, loadVocab, onSummaryJobs, openPalette, openVocabEditor, pageTitle, propsHtml, pushRecent,
+  importFiles, isFav, loadSummary, loadVocab, onSummaryJobs, openPalette, openVocabEditor, pageTitle, propsHtml, pushRecent,
   renderMeetChip, renderSideNav, saveProps, tabsHtml, tblProyTxt, titleOf, titleRowHtml, viewCalendar, viewTable,
   vocabCaben, vocabFit, vocabOf, vocabOptions, welcomeCard, wsPatch, wsSelect,
 };

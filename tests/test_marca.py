@@ -239,7 +239,8 @@ class ContrasteTests(unittest.TestCase):
     def test_etiquetas_de_voces_aa(self):
         """Cada persona tiene su color (c1 = Boldo) sobre un fondo del 9 % de ese color: el nombre se lee en AA."""
         rx = r"\.spk\.(c\d) \{ --spk: (#[0-9a-f]{6}); \}"
-        i = self.css.index("@media (prefers-color-scheme: dark) {\n  .spk.c2")
+        # el bloque oscuro de Windows (el de «Oscuro» en Ajustes, html[data-tema=oscuro], es igual: test_ui_ronda1129)
+        i = self.css.index("@media (prefers-color-scheme: dark) {\n  :where(:root:not([data-tema=claro])) .spk.c2")
         claro = dict(re.findall(rx, self.css[self.css.index(".spk.c1"):i]))
         oscuro = dict(re.findall(rx, self.css[i:self.css.index("}\n}", i) + 1]))
         self.assertEqual(set(claro), {"c2", "c3", "c4", "c5"})

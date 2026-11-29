@@ -741,7 +741,8 @@ function renderTree() {
     + (ed ? `<div class="carp-ayuda">Arrastra una carpeta (o usa ↑ ↓) para cambiar su sitio. El ojo la oculta del panel: no se mueve ni se borra.
       <label class="chk"><input type="checkbox" data-carp-docs${S.arbolDocs ? ' checked' : ''}> Ver también los documentos (.txt, .md…)</label></div>` : '');
   if (folders || ocultas || root.docs.length) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
-  if (S.arbolDocs || q) root.docs.filter(d => matchD(d, q)).forEach(d => html.push(docRow(d, 0)));
+  // los documentos de una reunión (`de`, del servidor: punto 7) van en su página, no como otra línea; buscando, sí
+  if (S.arbolDocs || q) root.docs.filter(d => (q || !d.de) && matchD(d, q)).forEach(d => html.push(docRow(d, 0)));
   if (!html.length) html.push('<div class="empty">Sin resultados</div>');
   $('#tree').innerHTML = html.join('');
 }
@@ -759,7 +760,7 @@ function folderNode(f, depth, q) {
     ...subFolders(f).map(c => folderNode(c, depth + 1, cq)),
     ...ownAudios(f).filter(a => matchA(a, cq)).map(a => audioRow(a, depth + 1)),
     // los documentos sueltos, solo si los pides o buscando (una reunión, una línea: punto 7)
-    ...(S.arbolDocs || q ? f.docs.filter(d => matchD(d, cq)).map(d => docRow(d, depth + 1)) : []),
+    ...(S.arbolDocs || q ? f.docs.filter(d => (q || !d.de) && matchD(d, cq)).map(d => docRow(d, depth + 1)) : []),
   ].filter(Boolean);
   if (q && !self && !kids.length) return '';
   const open = q ? true : S.exp.has(f.path);
@@ -1128,6 +1129,23 @@ function avisoResumenLocalVisto(irAlAjuste) {
   if (c) { c.scrollIntoView({ block: 'center' }); c.focus(); }
 }
 
+/* Outlook de serie (punto 14 de la ronda del 29/11/2026): quien ya tenía Tenca con Outlook apagado lo encuentra
+   encendido; se dice una vez, arriba en Inicio, qué lee y que se apaga en Ajustes › Calendario y Teams. Se cierra con
+   «Entendido» o yendo al ajuste (POST /api/settings {aviso_outlook_visto}). o: /api/config → outlook_aviso */
+function avisoOutlookHtml() {
+  const o = S.config?.outlook_aviso;
+  if (!o || !o.pendiente) return '';
+  const permiso = o.asistentes === 'pregunta'
+    ? ' La primera vez, Outlook te pedirá permiso para que se lean los convocados: si dices que no, solo se usa el asunto.' : '';
+  return `<div class="notice info" id="avisoOutlook" style="margin:0 0 14px">${I.calendar}<span>${esc(APP_NAME)} lee tu calendario de Outlook en este PC para preparar las reuniones: el asunto y los convocados. No sale del PC.${permiso} Puedes apagarlo en <a href="#" data-act="aviso-outlook-ajuste">Ajustes › Calendario y Teams</a>.</span> <button class="btn sm ghost" type="button" data-act="aviso-outlook-ok">Entendido</button></div>`;
+}
+function avisoOutlookVisto(irAlAjuste) {
+  if (S.config?.outlook_aviso) S.config.outlook_aviso = { ...S.config.outlook_aviso, pendiente: false };
+  $('#avisoOutlook')?.remove();
+  api('/api/settings', { aviso_outlook_visto: true }).then(setConfig).catch(err => toast(esc(err.message), 'err'));
+  if (irAlAjuste) openSettings({ sec: 'calendario' });
+}
+
 function viewHome() {
   // Inicio es «Hoy» (rediseño B7, hoy.js): la reunión de ahora, lo que pide algo de ti, esta semana y la agenda de
   // Outlook
@@ -1194,7 +1212,7 @@ function renderAudioHead(a, force) {
   if (!force && el.contains(ae) && (ae.isContentEditable || /INPUT|SELECT/.test(ae.tagName))) return;
   if (!force && $('.pmenu:not(.hidden)', el)) return;  // con «⋯» abierto: repintar lo cerraría bajo el ratón
   const st = statusOf(a), has = a.txt || a.srt, p = a.props || {}, job = jobFor(a.path);
-  const docs = (a.parent?.docs || []);
+  const docs = (a.parent?.docs || []).filter(d => !d.de || d.de === a.path);  // no los de otra reunión de la carpeta
   /* B5 (punto 22 del review): la cabecera en dos líneas (título; fecha, duración, proyecto y estado con Reproducir y
      «⋯») y el resto de la ficha en «Detalles», plegado. Así el resumen se ve sin bajar */
   const proy = tblProyTxt(a);
@@ -1207,7 +1225,7 @@ function renderAudioHead(a, force) {
     `<button type="button" role="menuitem" data-act="reveal" data-path="${esc(a.path)}">${I.ext}Mostrar en carpeta</button>`,
     a.txt ? `<button type="button" role="menuitem" data-act="open-txt" data-path="${esc(a.path)}">${I.text}Abrir .txt</button>` : '',
     // la ruta entera, entre comillas, para pegarla en otro programa (Claude Code, el Explorador)
-    has ? `<button type="button" role="menuitem" data-act="copy-ruta" data-path="${esc(a.path)}" title="La ruta de la transcripción en este PC, entre comillas">${I.clipboard}Copiar ruta</button>` : '',
+    has ? `<button type="button" role="menuitem" data-act="copy-ruta" data-path="${esc(a.path)}" title="La ruta en este PC, entre comillas, de la transcripción con los nombres de quién habla">${I.clipboard}Copiar ruta</button>` : '',
     a.has_summary ? `<button type="button" role="menuitem" data-act="copy-ruta-sum" data-path="${esc(a.path)}" title="La ruta del resumen en este PC, entre comillas">${I.clipboard}Copiar ruta del resumen</button>` : '',
     `<button type="button" role="menuitem" class="danger" data-act="delete" data-path="${esc(a.path)}" title="A la papelera de Windows">${I.trash}Eliminar</button>`].join('');
   const sinConfirmar = p.participantes && p.participantes_origen;
@@ -2021,6 +2039,7 @@ main.addEventListener('click', async e => {
     else if (a === 'rename-folder') openRenameFolder(p);
     else if (a === 'link-remove') unlinkFolder(p);
     else if (a === 'aviso-sum-ok' || a === 'aviso-sum-ajuste') { e.preventDefault(); avisoResumenLocalVisto(a === 'aviso-sum-ajuste'); }
+    else if (a === 'aviso-outlook-ok' || a === 'aviso-outlook-ajuste') { e.preventDefault(); avisoOutlookVisto(a === 'aviso-outlook-ajuste'); }
     else if (a === 'cfg-abrir') abrirConfigurar();
     else if (a === 'cfg-probar' || a === 'cfg-aviso-no') {  // el aviso único de Inicio (configurar.js)
       localStorage.setItem('avisoProbar', '1');
@@ -2110,13 +2129,17 @@ async function copy(text, msg) {
   try { await navigator.clipboard.writeText(text); toast(msg); } catch { toast('No se pudo copiar', 'err'); }
 }
 /* «Copiar ruta» y «Copiar ruta del resumen» del menú «⋯» (punto 15 de la ronda del 29-nov): la ruta completa en este PC,
-   entre comillas como el «Copiar como ruta» del Explorador, para que una carpeta con espacios llegue entera */
+   entre comillas como el «Copiar como ruta» del Explorador, para que una carpeta con espacios llegue entera.
+   «Copiar ruta» es la del documento final («el doc final con nombres y todo»): la transcripción con
+   los nombres de quién habla, <reunión>.hablantes.txt, rehecha antes con los de ahora (POST /api/ruta; luego el
+   servidor la mantiene al día al nombrar a alguien). Si la reunión no tiene quién habla, la del .txt, y el aviso lo dice */
 async function copiarRuta(path, resumen) {
   let r;
-  try { r = await api('/api/ruta?path=' + enc(path)); } catch (err) { return toast(esc(err.message), 'err'); }
-  const ruta = resumen ? r.resumen : r.transcripcion;
-  if (!ruta) return toast(resumen ? 'Esta reunión aún no tiene resumen' : 'Esta reunión aún no tiene transcripción', 'err');
-  return copy(`"${ruta}"`, 'Ruta copiada');
+  try { r = resumen ? await api('/api/ruta?path=' + enc(path)) : await api('/api/ruta', { path }); } catch (err) { return toast(esc(err.message), 'err'); }
+  if (resumen) return r.resumen ? copy(`"${r.resumen}"`, 'Ruta del resumen copiada') : toast('Esta reunión aún no tiene resumen', 'err');
+  if (r.con_nombres) return copy(`"${r.con_nombres}"`, 'Ruta copiada: la transcripción con los nombres de quién habla');
+  if (!r.transcripcion) return toast('Esta reunión aún no tiene transcripción', 'err');
+  return copy(`"${r.transcripcion}"`, 'Ruta copiada: la transcripción sin nombres (esta reunión aún no tiene quién habla)');
 }
 
 /* ---------------------------------------------------------------- teclado */
@@ -2544,13 +2567,32 @@ function ajProcesadoHtml(pedido) {
 const lAyuda = api => 'El motor con el que empieza cada directo se elige en Procesado › Motores y se puede cambiar en mitad de la grabación desde la propia pantalla. '
   + (api ? 'En la nube el texto va unos 5–10 s por detrás; en local, unos 20–40 s. El repaso final tarda 1–2 min por hora de reunión (mientras tanto ves el texto del directo), gasta el doble de cupo del proveedor y no se hace si has corregido el texto a mano.'
     : 'En este PC el texto va unos 20–40 s por detrás de lo que se dice.');
+/* Ajustes › Aspecto › Tema (ronda del 29/11/2026: «todos con fondo negro o blanco dependiendo de las
+   preferencias de configuración»): la ventana y los tres avisos flotantes (aviso.py --aspecto, del servidor) siguen el
+   mismo ajuste `tema`. «Como Windows» es el modo de las apps de Windows (Configuración › Personalización › Colores) */
+const TEMAS = [['windows', 'Como Windows'], ['claro', 'Claro'], ['oscuro', 'Oscuro']];
+function ajAspectoHtml() {
+  const v = TEMAS.some(([k]) => k === S.config?.tema) ? S.config.tema : 'windows';
+  return `<fieldset><legend>${I.monitor}Tema</legend>
+      <label for="aTema">Claro u oscuro</label>
+      <select id="aTema" aria-describedby="aTemaAyuda">${TEMAS.map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <div class="help" id="aTemaAyuda">La ventana de ${esc(APP_NAME)} y sus avisos (al entrar en una llamada, al colgar y los demás) van con el mismo fondo. «Como Windows» sigue el modo de las apps de Windows y cambia cuando lo cambias allí.</div>
+    </fieldset>`;
+}
+/* html[data-tema] (app.css): «claro» y «oscuro» mandan sobre el modo de Windows; «windows» lo sigue. El servidor ya lo
+   pone al servir la página (sin parpadeo al abrir); aquí, cada vez que llega el config (al arrancar y al guardar) */
+function aplicarTema(t) {
+  const v = TEMAS.some(([k]) => k === t) ? t : 'windows';
+  if (document.documentElement.dataset.tema !== v) document.documentElement.dataset.tema = v;
+}
 /* Ajustes por secciones (07/11/2026, configurar.js). Todas las secciones están en el DOM; solo se ve la elegida.
    opts.sec: la que se abre (si no, la última vista). Se llama también como manejador de clic: un Event no trae .sec. */
 // (rediseño B2, 07/11/2026) por lo que se hace: «Al grabar» primero; las carpetas, en Proyectos; el idioma y las
 // instrucciones del resumen, en Resumen; Outlook y Teams, en Calendario y Teams; OBS, en Avanzado. (14/11/2026, punto 37)
 // las listas de vocabulario, en su sección: Proyectos ocupaba 2,5 pantallas
 const AJ_SECS = [['algrabar', 'Al grabar'], ['proyectos', 'Proyectos'], ['vocabulario', 'Vocabulario'], ['procesado', 'Procesado'],
-  ['resumen', 'Resumen'], ['calendario', 'Calendario y Teams'], ['voces', 'Voces'], ['avanzado', 'Avanzado'], ['ayuda', 'Ayuda']];
+  ['resumen', 'Resumen'], ['calendario', 'Calendario y Teams'], ['voces', 'Voces'], ['aspecto', 'Aspecto'], ['avanzado', 'Avanzado'],
+  ['ayuda', 'Ayuda']];
 /* Ajustes guarda cada control al cambiarlo (punto 12 del review, 14/11/2026: no quedaba claro si lo que se
    configuraba era lo que realmente quedaba). Antes convivían cuatro formas: «Guardar» abajo, las filas de Proyectos y
    Outlook al momento, y «Aplicar ahora» en Procesado; y el borrador de lo escrito sin guardar dio fallos en tres
@@ -2570,6 +2612,7 @@ const AJ_GUARDA = {
   agAudio: el => ({ audio_defecto: el.value }),  // punto 13: el de serie de las reuniones nuevas
   lMeet: el => ({ meeting_detect: el.checked }),
   agParar: el => ({ parar_al_colgar: el.checked }),  // fin de llamada → fin de grabación (cuenta atrás de 30 s)
+  aTema: el => ({ tema: el.value }),  // la ventana y los avisos flotantes: Como Windows / Claro / Oscuro (aplicarTema)
   sPrompt: el => ({ prompt: el.value.trim() }),
   agModelo: el => ({ agente: { tipo: S.config.agente?.tipo || 'claude', modelo: el.value } }),
   sAutoAg: el => ({ summary: { auto: el.checked } }),
@@ -2653,6 +2696,9 @@ function openSettings(opts) {
     </section>
     <section data-secc="voces"${sec === 'voces' ? '' : ' hidden'}>
     ${vocesFieldsetHtml()}
+    </section>
+    <section data-secc="aspecto"${sec === 'aspecto' ? '' : ' hidden'}>
+    ${ajAspectoHtml()}
     </section>
     <section data-secc="avanzado"${sec === 'avanzado' ? '' : ' hidden'}>
     <fieldset><legend><i class="recdot"></i>Grabaciones de OBS</legend>
@@ -3241,6 +3287,7 @@ function settingsBrokenHtml(b) {
 function setConfig(c) {
   S.config = c;
   if (c.app_name) APP_NAME = c.app_name;
+  aplicarTema(c.tema);
   S.presetsById = Object.fromEntries(c.presets.map(p => [p.id, p]));
   if (!S.selPreset || !S.presetsById[S.selPreset]) S.selPreset = c.preset in S.presetsById ? c.preset : 'rapido';
   if (S.selLang == null) S.selLang = c.language ?? 'es-en';
@@ -3312,7 +3359,8 @@ async function init() {
 addEventListener('DOMContentLoaded', init);  // tras cargar tambien notas.js
 
 export {
-  $, $$, aDate, AJ_GUARDA, allAudios, api, APP_NAME, ask, audio, avisoResumenLocalHtml, avisosLista, clockNow,
+  $, $$, aDate, AJ_GUARDA, allAudios, api, APP_NAME, ask, audio, avisoOutlookHtml, avisoResumenLocalHtml, avisosLista,
+  clockNow,
   closeModal, copy, copyRich, DIA, enc, errorInterno, esc, estDuration, flatFolders, fmtClock, fmtDur, fmtSize, fold,
   folderName, folderOpts, foldMap, franja, fullTitle, go, hlTerms, href, I, isActive, isLive, jobFor, LANGS,
   langSelect, lastJobFor, lastTxJobFor, linkFolder, liveAudios, liveBanner, liveFit, liveJob, loadAudio,

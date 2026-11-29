@@ -1,7 +1,7 @@
 /* Quién habla (voces): etiquetas de hablante en la transcripción, popover para nombrar / recordar / fusionar,
    barra de estado en la reunión y el apartado «Voces» de Ajustes. Todo contra /api/voces* y /api/hablantes. */
 // orden de arranque: este fichero se evalúa justo después de notas.js (la cadena, en main.js)
-import { closePop, curAudio } from './notas.js';
+import { closePop, curAudio, loadSummary } from './notas.js';
 import {
   $, $$, api, APP_NAME, ask, audio, enc, esc, fold, I, isActive, isLive, jobFor, loadAudio, main, pollJobs,
   renderTxBody, S, toast, whoFor,
@@ -208,7 +208,21 @@ async function qhGuardarFila(a, fila, bloque) {
   S.qhGuardada = h;
   // el consentimiento vale para ese guardado: la siguiente persona con «Recordar» lo pide otra vez (revisión 2, N4)
   if (rec) $('#qhConsent', bloque).checked = false;
-  return rec ? `🗣 ${esc(nombre)}: huella guardada (${r.huellas})` : `🗣 ${esc(nombre)} en esta reunión`;
+  return rec ? huellaTxt(nombre, r) : `🗣 ${esc(nombre)} en esta reunión`;
+}
+/* «Recordar»: si la huella ya estaba en memoria se guarda al momento («huella guardada (N)»); si no (tras reiniciar
+   Tenca), el nombre se guarda ya y la huella se calcula en segundo plano (`guardando`, punto 3 de la ronda del
+   29/11/2026): se dice así, sin hacer esperar. Si falla, sale en Ajustes › Voces (huellas_errores) */
+function huellaTxt(nombre, r, mas = '') {
+  return r && r.guardando ? `🗣 ${esc(nombre)}: guardando su huella de voz… (si falla, lo verás en Ajustes › Voces)${mas ? ' ' + mas : ''}`
+    : `🗣 ${esc(nombre)}: huella guardada (${r?.huellas ?? 1}).${mas ? ' ' + mas : ''}`;
+}
+/* el resumen, con los nombres de ahora: el servidor ya ha cambiado las etiquetas al guardar (resumen_voces, sin IA),
+   así que basta con volver a leerlo si está a la vista (punto 12) */
+function resumenAlDia(a) {
+  if (!a || !$('#aSum')) return;
+  S.sum = null;
+  loadSummary(a);
 }
 async function qhAccion(e) {
   const bloque = e.target.closest('#qhBloque'), a = curAudio(), s = S.spk;
@@ -216,7 +230,7 @@ async function qhAccion(e) {
   const fila = e.target.closest('.qh-fila'), estado = $('.sp-estado', bloque);
   const ocupado = txt => { bloque.dataset.busy = '1'; $$('button, input', bloque).forEach(x => { x.dataset.was = x.disabled ? '1' : ''; x.disabled = true; }); estado.textContent = txt; estado.classList.remove('hidden'); };
   const libre = () => { delete bloque.dataset.busy; $$('button, input', bloque).forEach(x => { x.disabled = x.dataset.was === '1'; }); estado.classList.add('hidden'); };
-  const fin = async msg => { delete bloque.dataset.busy; delete bloque.dataset.sucio; if (bloque.contains(document.activeElement)) document.activeElement.blur(); S.spk = null; await loadSpeakers(a); if (msg) toast(msg); };
+  const fin = async msg => { delete bloque.dataset.busy; delete bloque.dataset.sucio; if (bloque.contains(document.activeElement)) document.activeElement.blur(); S.spk = null; await loadSpeakers(a); resumenAlDia(a); if (msg) toast(msg); };
   const sug = e.target.closest('[data-qh-sug]');
   if (sug) {
     const campo = S.qhCampo && bloque.contains(S.qhCampo) ? S.qhCampo : $$('.qh-principal [data-qh-nombre]', bloque).find(x => !x.value.trim());
@@ -370,7 +384,7 @@ function openSpeakerPop(h, anchor) {
   pop.addEventListener('mousedown', e => e.stopPropagation());
   const fuera = () => { if (pop.dataset.busy) document.addEventListener('mousedown', fuera, { once: true }); else closeSpkPop(); };
   setTimeout(() => document.addEventListener('mousedown', fuera, { once: true }), 0);
-  const refresh = async msg => { closeSpkPop(); S.spk = null; await loadSpeakers(a); if (msg) toast(msg); };
+  const refresh = async msg => { closeSpkPop(); S.spk = null; await loadSpeakers(a); resumenAlDia(a); if (msg) toast(msg); };
   const remember = () => $('#spRem', pop).checked;
   const consent = () => $('#spConsent', pop).checked;
   /* «Guardando…» al momento (fix-lento, 10/11/2026: tardaba minutos sin que apareciera nada): con «Recordar» la
@@ -425,12 +439,14 @@ function openSpeakerPop(h, anchor) {
         const rec = remember(), con = consent();
         ocupado(b, rec ? 'Guardando la huella de voz…' : 'Guardando…');
         const r = await api('/api/voces/persona', spkNameBody(a, h, cur, nombre, { corregir, recordar: rec, consentimiento: con, creado: s.creado }));
-        await refresh(rec ? `🗣 ${esc(nombre)}: huella guardada (${r.huellas}). Se reconocerá en las próximas reuniones.` : corregir ? `🗣 Nombre corregido en todas sus reuniones: ${esc(nombre)}` : `🗣 ${esc(nombre)} en esta reunión. Marca «Recordar» si quieres reconocerle otras veces.`);
+        await refresh(rec ? huellaTxt(nombre, r, 'Se reconocerá en las próximas reuniones.') : corregir ? `🗣 Nombre corregido en todas sus reuniones: ${esc(nombre)}` : `🗣 ${esc(nombre)} en esta reunión. Marca «Recordar» si quieres reconocerle otras veces.`);
       } else if (act === 'me') {
         const rec = remember();
         ocupado(b, rec ? 'Guardando la huella de voz…' : 'Guardando…');
-        await api('/api/voces/persona', spkMeBody(a, h, s, rec));
-        await refresh(rec ? 'Marcado como «Tú» y huella guardada: también te reconocerá en reuniones presenciales' : 'Marcado como «Tú» en esta reunión');
+        const r = await api('/api/voces/persona', spkMeBody(a, h, s, rec));
+        await refresh(!rec ? 'Marcado como «Tú» en esta reunión' : r && r.guardando
+          ? 'Marcado como «Tú». Guardando tu huella de voz…: también te reconocerá en reuniones presenciales'
+          : 'Marcado como «Tú» y huella guardada: también te reconocerá en reuniones presenciales');
       } else if (act === 'notme') {
         ocupado(b, 'Guardando…');
         await api('/api/voces/reasignar', { path: a.path, h, persona: null, creado: s.creado });
@@ -482,6 +498,13 @@ function vocesFieldsetHtml() {
     </fieldset>`;
 }
 
+/* las huellas que se calculan en segundo plano («Recordar» tras reiniciar Tenca, punto 3 de la ronda del 29/11/2026) y
+   fallaron: el aviso decía «guardando su huella de voz…», así que si no se guarda tiene que verse en algún sitio */
+function vzErroresHtml(st) {
+  const es = st.huellas_errores || [];
+  if (!es.length) return '';
+  return `<div class="help vz-errores" style="margin-top:6px;color:var(--err)">${es.map(e => `⚠ No se pudo guardar la huella de ${esc(e.nombre || 'una persona')}${e.reunion ? ` (de «${esc(String(e.reunion).split('/').pop().replace(/\.[^.]+$/, ''))}»)` : ''}: ${esc(e.error || 'error desconocido')}. Vuelve a pulsar «Recordar» en esa reunión.`).join('<br>')}</div>`;
+}
 function bindVocesSettings(d) {
   let timer = null;
   const draw = st => {
@@ -497,8 +520,9 @@ function bindVocesSettings(d) {
     p.innerHTML = `${ps.length ? `<table class="vtable vz-table"><tr><th>Persona</th><th>Tú</th><th>Huellas</th><th>Última vez</th><th></th></tr>${ps.map(x => `<tr>
         <td><input class="input sm" data-vzname="${esc(x.id)}" value="${esc(x.nombre)}" spellcheck="false"></td>
         <td>${x.es_usuario ? '✓' : `<button class="btn ghost sm" type="button" data-vzme="${esc(x.id)}" title="Esta persona soy yo">Soy yo</button>`}</td>
-        <td>${x.huellas}${x.mezcla ? ' <span class="vz-mix" title="Sus huellas no se parecen entre sí: puede llevar la voz de otra persona. Olvídala y vuelve a guardarla desde una reunión.">⚠</span>' : ''}</td><td>${x.ultima ? esc(x.ultima.slice(0, 10)) : '—'}</td>
+        <td>${x.huellas}${(st.huellas_guardando || []).includes(x.id) ? ' <span class="muted vz-guardando" title="Se está calculando su huella de voz en segundo plano">· guardando…</span>' : ''}${x.mezcla ? ' <span class="vz-mix" title="Sus huellas no se parecen entre sí: puede llevar la voz de otra persona. Olvídala y vuelve a guardarla desde una reunión.">⚠</span>' : ''}</td><td>${x.ultima ? esc(x.ultima.slice(0, 10)) : '—'}</td>
         <td><button class="btn ghost sm danger" type="button" data-vzforget="${esc(x.id)}">Olvidar</button></td></tr>`).join('')}</table>
+      ${vzErroresHtml(st)}
       ${ps.some(x => x.es_usuario && x.mezcla) ? '<div class="help" style="margin-top:6px;color:var(--err)">⚠ Tu persona tiene huellas que no se parecen entre sí: puede llevar la voz de otra persona (pasaba al poner nombre a un «Tú» antes del 07/11/2026). Mientras, tu voz no se reconoce sola: se pregunta. Pulsa «Olvidar» en tu fila y, en tu próxima reunión, «Soy yo» con «Recordar».</div>' : ''}
       <div class="row" style="margin-top:8px"><button class="btn ghost sm danger" type="button" id="vzForgetAll">Olvidar todas</button></div>` : '<div>Todavía no hay personas guardadas: aparecerán cuando pongas nombre a un hablante en una reunión y pulses «Recordar».</div>'}
       <div style="margin-top:8px">Qué se guarda y dónde: por reunión, <code>&lt;grabación&gt;.hablantes.json</code> junto al audio (tramos y «Persona N», sin datos de voz); las huellas de voz (vectores de 192 números por persona, máximo 5) solo en <code>%LOCALAPPDATA%\\AudiosApp\\voces.json</code>, cifrado con la cuenta de Windows y fuera de OneDrive. Son datos biométricos: guarda huellas solo con el consentimiento de cada persona; olvidarlas las borra de verdad. Nada se envía a la nube${st.store_error ? `<br><span style="color:var(--err)">voces.json no se pudo leer y se apartó (${esc(st.store_error)})</span>` : ''}.</div>`;

@@ -7,12 +7,16 @@
   vocabulario de las reuniones sin proyecto de Ajustes.
 - 2: «Estado» fuera de la tabla de Reuniones y de Detalles (lo guardado no se toca).
 - 13 (la parte de Ajustes): «Audios» con el valor de serie y, aparte, la confirmación para las reuniones de antes. El
-  motor (audio_defecto, /api/conservar/*) es de la rama de Linus: aquí se simula con page.route, con su contrato
+  motor (audio_defecto, /api/conservar/*) es de la otra rama: aquí se simula con page.route, con su contrato
   (COORDINACION.md de la ronda).
 - 10: «Quién habla» de la que más habla a la que menos, con minutos y %, y las que hablan poco plegadas y sin nombre.
 - 5: «Oír» una voz no mueve la página (antes bajaba hasta esa frase y se perdía el bloque).
 - 8: Reuniones por días, de lo más antiguo a lo que viene (las citas de Outlook), y se abre en «Hoy».
 - 7 (la parte visual): ordenar carpetas arrastrando (o con ↑ ↓), ocultarlas del panel, y una reunión, una línea.
+- Integración con el motor (rama r1129-integ), sin simular el servidor: el tema de Ajustes › Aspecto en la
+  ventana, «Parar al colgar», el aviso de Outlook de serie, el `corte` de «Aplicarles también», «N voces sin nombre»
+  igual en Hoy y en la reunión, el resumen y la transcripción con nombres que cambian al nombrar, y «Copiar ruta» del
+  documento final (con los nombres de quién habla).
 
 Se salta sin Playwright (la CI lo instala en `ui-smoke.yml`). Con NOTAS_CAPTURAS=<carpeta>, deja capturas de cada
 punto en esa carpeta."""
@@ -163,6 +167,20 @@ class Ronda1129Tests(unittest.TestCase):
             "hablantes": {h: {"segundos": float(b - a), "persona": None, "breve": (b - a) < voices.BREVE_S}
                           for h, a, b in cls.VOCES}})
         cls.voz = "Voces/2026-11-26 09-00-00 Comité.wav"
+        # una con resumen hecho cuando las dos voces no tenían nombre (la cabecera `voces` de resumen_voces): al nombrar
+        # a una, el resumen cambia su etiqueta al momento
+        base = os.path.join(d, "2026-11-25 09-00-00 Plan")
+        with open(base + ".wav", "wb") as f:
+            f.write(wav_bytes(400.0, rate=8000, channels=1))
+        with open(base + ".srt", "w", encoding="utf-8") as f:
+            f.write(srt_text([(s + 0.5, s + 9.5, f"Frase {s // 10} del plan.") for s in range(0, 400, 10)]))
+        voices.write_sidecar(base + voices.SIDECAR_EXT, {
+            "version": 1, "tramos": [{"inicio": 0, "fin": 250, "h": "h1"}, {"inicio": 250, "fin": 400, "h": "h2"}],
+            "hablantes": {"h1": {"segundos": 250.0, "persona": None}, "h2": {"segundos": 150.0, "persona": None}}})
+        with open(base + ".resumen.md", "w", encoding="utf-8") as f:
+            f.write('---\nmodelo: m\ngenerado: 2026-11-25 10:00\nvoces: {"h1": "Persona 1", "h2": "Persona 2"}\n---\n'
+                    "## Resumen\n\nPersona 1 propone el plan y Persona 2 está de acuerdo.\n")
+        cls.plan, cls.plan_abs = "Voces/2026-11-25 09-00-00 Plan.wav", base
 
     @classmethod
     def antiguas(cls):
@@ -203,9 +221,9 @@ class Ronda1129Tests(unittest.TestCase):
             os.makedirs(carpeta, exist_ok=True)
             pg.screenshot(path=os.path.join(carpeta, nombre + ".png"))
 
-    def pagina(self, rutas=None):
+    def pagina(self, rutas=None, **ctx_kw):
         ctx = nuevo_contexto(self.browser, bypass_csp=True, permissions=["clipboard-read", "clipboard-write"],
-                             viewport={"width": 1400, "height": 880})
+                             viewport={"width": 1400, "height": 880}, **ctx_kw)
         self.addCleanup(ctx.close)
         pg = ctx.new_page()
         for patron, fn in (rutas or {}).items():  # antes de cargar: /api/config se pide al arrancar
@@ -218,8 +236,8 @@ class Ronda1129Tests(unittest.TestCase):
         pg.wait_for_selector("#main h1", timeout=15000)
         return pg, errores, red
 
-    def abrir(self, rel):
-        pg, errores, red = self.pagina()
+    def abrir(self, rel, rutas=None):
+        pg, errores, red = self.pagina(rutas)
         pg.evaluate("p => { location.hash = '#/a/' + encodeURIComponent(p); }", rel)
         pg.wait_for_selector("#aHead [data-act='mas']", timeout=15000)
         return pg, errores, red
@@ -241,7 +259,7 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertIn("Copiar ruta del resumen", menu)
         self.captura(pg, "15_menu_copiar_ruta")
         pg.click("#aHead .pmenu [data-act='copy-ruta']")
-        self.toast_con(pg, "Ruta copiada")
+        self.toast_con(pg, "sin nombres")  # no tiene quién habla: la del .txt, y el aviso lo dice
         copiado = pg.evaluate("navigator.clipboard.readText()")
         self.assertTrue(copiado.startswith('"') and copiado.endswith('"'), copiado)
         self.assertTrue(mismo(copiado[1:-1], self.con_abs + ".txt"), copiado)
@@ -267,6 +285,24 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertTrue(mismo(r["resumen"], self.con_abs + ".resumen.md"))
         r = self.api("/api/ruta?path=" + urllib.request.quote(self.sin))
         self.assertIsNone(r["resumen"])
+        self.assertIsNone(r["con_nombres"])
+        r = self.api("/api/ruta", {"path": self.sin})  # POST: sin quién habla, sin error y sin la de los nombres
+        self.assertIsNone(r["con_nombres"])
+        self.assertTrue(mismo(r["transcripcion"], os.path.join(self.root, self.sin[:-len(".wav")]) + ".txt"))
+        # con quién habla: la rehace y la da; si no se puede escribir (aquí, una carpeta con ese nombre), sin error y
+        # sin la de los nombres: la interfaz copia la transcripción
+        base = os.path.join(self.root, self.voz[:-len(".wav")])
+        r = self.api("/api/ruta", {"path": self.voz})
+        self.assertTrue(mismo(r["con_nombres"], base + ".hablantes.txt"))
+        self.assertTrue(os.path.isfile(base + ".hablantes.txt"))
+        os.remove(base + ".hablantes.txt")
+        os.mkdir(base + ".hablantes.txt")
+        try:
+            r = self.api("/api/ruta", {"path": self.voz})
+        finally:
+            os.rmdir(base + ".hablantes.txt")
+        self.assertIsNone(r["con_nombres"])
+        self.assertTrue(mismo(r["transcripcion"], base + ".srt"))
         with self.assertRaises(urllib.error.HTTPError) as e:  # fuera de las carpetas de la app: no
             self.api("/api/ruta?path=" + urllib.request.quote("../../etc/passwd"))
         self.assertIn(e.exception.code, (403, 404))
@@ -504,6 +540,8 @@ class Ronda1129Tests(unittest.TestCase):
     # ------------------------------------------------------------------ 13
     def test_audios_en_ajustes_y_las_reuniones_de_antes(self):
         estado = {"pol": "3-dias", "aplicar": [], "n": 12}
+        # /api/settings llega al servidor de verdad (route.fetch): lo que se elige aquí se guarda; después, lo de serie
+        self.addCleanup(self.api, "/api/settings", {"audio_defecto": "3-dias"})
 
         politicas = ["guardar", "3-dias", "15-dias", "60-dias", "borrar"]  # lo que dice el servidor nuevo
 
@@ -634,6 +672,254 @@ class Ronda1129Tests(unittest.TestCase):
         # lo guardado sigue ahí
         with open(self.con_abs + ".md", encoding="utf-8") as f:
             self.assertIn("estado: Revisada", f.read())
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+    # ------------------------------------------------------------------ integración con el motor (r1129-integ)
+    def test_tema_claro_oscuro_y_como_windows(self):
+        """Ajustes › Aspecto › Tema: la ventana va con el elegido aunque Windows (prefers-color-scheme) diga otro; el
+        servidor lo pone ya en el HTML (sin parpadeo al abrir); «Como Windows» sigue al sistema."""
+        self.addCleanup(self.api, "/api/settings", {"tema": "windows"})
+        fondo = "getComputedStyle(document.body).backgroundColor"
+        claro, oscuro = "rgb(244, 241, 232)", "rgb(16, 22, 19)"
+        pg, errores, red = self.pagina(color_scheme="dark")
+        self.assertEqual(pg.evaluate("document.documentElement.dataset.tema"), "windows")
+        self.assertEqual(pg.evaluate(fondo), oscuro)  # como Windows: oscuro
+        pg.click("#btnSettings")
+        pg.click(".aj-nav [data-sec='aspecto']")
+        sel = pg.locator("#aTema")
+        self.assertEqual(sel.input_value(), "windows")
+        self.assertEqual(pg.eval_on_selector("#aTema", "s => [...s.options].map(o => o.textContent)"),
+                         ["Como Windows", "Claro", "Oscuro"])
+        self.assertIn("avisos", pg.inner_text("#aTemaAyuda"))
+        with pg.expect_response(lambda r: "/api/settings" in r.url):
+            sel.select_option("claro")
+        pg.wait_for_function("() => document.documentElement.dataset.tema === 'claro'", timeout=5000)
+        self.assertEqual(pg.evaluate(fondo), claro)  # con Windows en oscuro
+        self.assertEqual(self.api("/api/config")["tema"], "claro")
+        self.captura(pg, "tema_claro_con_windows_oscuro")
+        # el servidor lo pone en la página antes de que corra nada
+        req = urllib.request.Request(self.base + "/")
+        html = urllib.request.urlopen(req, timeout=10).read().decode("utf-8")
+        self.assertIn('<html lang="es" data-tema="claro">', html)
+        self.assertNotIn("{{TEMA}}", html)
+        pg.close()
+        pg, errores2, red2 = self.pagina(color_scheme="light")
+        self.assertEqual(pg.evaluate(fondo), claro)
+        pg.click("#btnSettings")
+        pg.click(".aj-nav [data-sec='aspecto']")
+        with pg.expect_response(lambda r: "/api/settings" in r.url):
+            pg.locator("#aTema").select_option("oscuro")
+        pg.wait_for_function("() => document.documentElement.dataset.tema === 'oscuro'", timeout=5000)
+        self.assertEqual(pg.evaluate(fondo), oscuro)  # con Windows en claro
+        self.assertEqual(pg.evaluate("getComputedStyle(document.documentElement).colorScheme"), "dark")
+        self.captura(pg, "tema_oscuro_con_windows_claro")
+        with pg.expect_response(lambda r: "/api/settings" in r.url):
+            pg.locator("#aTema").select_option("windows")
+        pg.wait_for_function("() => document.documentElement.dataset.tema === 'windows'", timeout=5000)
+        self.assertEqual(pg.evaluate(fondo), claro)
+        self.assertEqual(self.limpio(errores + errores2, red + red2), ([], []))
+
+    def test_los_dos_bloques_oscuros_son_iguales(self):
+        """app.css: el oscuro de Windows (@media) y el de «Oscuro» (html[data-tema=oscuro]) llevan lo mismo."""
+        import re
+        with open(os.path.join(REPO, "_app", "static", "app.css"), encoding="utf-8") as f:
+            css = f.read()
+        cab = "@media (prefers-color-scheme: dark) {\n  :root:not([data-tema=claro]) {"
+        i = css.index(cab) + len(cab)
+        sis = css[i:css.index("\n  }\n}\n", i)]
+        j = css.index(":root[data-tema=oscuro] {")
+        osc = css[j:css.index("\n}\n", j)]
+        decl = lambda t: re.findall(r"(--[\w-]+|color-scheme):\s*([^;]+);", t)  # noqa: E731
+        self.assertEqual(decl(sis), decl(osc))
+        self.assertGreaterEqual(len(decl(sis)), 30)  # las 29 variables y color-scheme
+        rx = r"\.spk\.(c\d) \{ --spk: (#[0-9a-f]{6}); \}"
+        k = css.index(":where(:root:not([data-tema=claro])) .spk.c2")
+        m = css.index(":where(:root[data-tema=oscuro]) .spk.c2")
+        self.assertEqual(re.findall(rx, css[k:m]), re.findall(rx, css[m:css.index("\n", css.index(".spk.c5", m))]))
+
+    def test_parar_al_colgar_con_el_motor(self):
+        self.addCleanup(self.api, "/api/settings", {"parar_al_colgar": True})
+        self.assertIs(self.api("/api/config")["parar_al_colgar"], True)  # de serie, sí
+        pg, errores, red = self.pagina()
+        pg.click("#btnSettings")
+        pg.wait_for_selector("#modal .dialog.aj #agParar", timeout=8000)
+        self.assertTrue(pg.is_checked("#agParar"))
+        with pg.expect_response(lambda r: "/api/settings" in r.url):
+            pg.uncheck("#agParar")
+        self.assertIs(self.api("/api/config")["parar_al_colgar"], False)
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+    def test_aviso_de_outlook_de_serie_una_vez(self):
+        """Outlook de serie (punto 14): un aviso en Inicio, una vez; «Entendido» lo cierra en el servidor. Se fuerza
+        `pendiente` (el orden de los tests no importa) y lo de los convocados con «pregunta»."""
+        mandado = []
+
+        def config(route):
+            r = route.fetch()
+            j = r.json()
+            j["outlook_aviso"] = {"pendiente": True, "asistentes": "pregunta"}
+            route.fulfill(response=r, json=j)
+
+        def settings(route):
+            mandado.append(json.loads(route.request.post_data or "{}"))
+            route.continue_()
+
+        pg, errores, red = self.pagina({"**/api/config": config, "**/api/settings": settings})
+        pg.wait_for_selector("#avisoOutlook", timeout=8000)
+        txt = pg.inner_text("#avisoOutlook")
+        for t in ("calendario de Outlook", "No sale del PC", "te pedirá permiso", "Ajustes › Calendario y Teams"):
+            self.assertIn(t, txt)
+        self.captura(pg, "14_aviso_outlook")
+        with pg.expect_response(lambda r: "/api/settings" in r.url):
+            pg.click("#avisoOutlook [data-act='aviso-outlook-ok']")
+        self.assertEqual(pg.locator("#avisoOutlook").count(), 0)
+        self.assertIn({"aviso_outlook_visto": True}, mandado)
+        self.assertIs(self.api("/api/config")["outlook_aviso"]["pendiente"], False)
+        pg.evaluate("location.hash = '#/r/'")
+        pg.wait_for_selector(".db-table table", timeout=10000)
+        pg.evaluate("location.hash = '#/'")
+        pg.wait_for_selector("#main .page.hoy", timeout=10000)
+        self.assertEqual(pg.locator("#avisoOutlook").count(), 0)  # no vuelve
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+    def test_aplicar_manda_el_corte_del_servidor(self):
+        """«Aplicarles también»: el `corte` que dio /api/conservar/anteriores (el motor de verdad) va en /aplicar.
+        Aplicar se intercepta: borrar audios de los tests no es lo que se prueba."""
+        antes, mandado = {}, []
+        self.api("/api/settings", {"audio_defecto": "3-dias"})  # lo de serie (otro test puede haberlo cambiado)
+
+        def anteriores(route):
+            r = route.fetch()
+            antes.update(r.json())
+            route.fulfill(response=r)
+
+        def aplicar(route):
+            body = json.loads(route.request.post_data)
+            mandado.append(body)
+            route.fulfill(json={"n": body["n"], "fallos": [], "pol": body["pol"]})
+
+        pg, errores, red = self.pagina({"**/api/conservar/anteriores*": anteriores,
+                                        "**/api/conservar/aplicar": aplicar})
+        pg.click("#btnSettings")
+        pg.wait_for_selector("#modal .dialog.aj #agAudioAntes [data-aud-aplicar]", timeout=8000)
+        self.assertEqual(pg.locator("#agAudio").input_value(), "3-dias")  # de serie, del motor
+        self.assertGreater(antes.get("n", 0), 0)
+        self.assertAlmostEqual(antes["corte"], time.time(), delta=300)
+        pg.click("#agAudioAntes [data-aud-aplicar]")
+        pg.click(f"text=Sí, a las {antes['n']}")
+        self.toast_con(pg, "reuniones anteriores")
+        self.assertEqual(mandado, [{"pol": "3-dias", "n": antes["n"], "corte": antes["corte"]}])
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+    def buscar(self, arbol, path):
+        if isinstance(arbol, dict):
+            if arbol.get("path") == path and "speakers" in arbol:
+                return arbol
+            arbol = list(arbol.values())
+        if isinstance(arbol, list):
+            for x in arbol:
+                r = self.buscar(x, path)
+                if r is not None:
+                    return r
+        return None
+
+    def test_voces_sin_nombre_igual_en_hoy_y_en_la_reunion(self):
+        """«N voces sin nombre» de Hoy (speakers.sin_nombre del servidor) y «Ponles nombre (N)» cuentan lo mismo: las
+        que hablan poco (breve o < 3 %) no piden nombre en ninguno de los dos."""
+        a = self.buscar(self.api("/api/tree"), self.voz)
+        self.assertIsNotNone(a)
+        self.assertEqual(a["speakers"]["sin_nombre"], 2)  # h1 y h2; h3 breve, h4 el 2,6 %
+        h = self.api("/api/hablantes?path=" + urllib.request.quote(self.voz))
+        self.assertEqual({k for k, v in h["hablantes"].items() if v.get("poca")}, {"h3", "h4"})
+        pg, errores, red = self.abrir(self.voz)
+        pg.wait_for_selector("#aVoz [data-act='qh-abrir']", timeout=15000)
+        self.assertIn("Ponles nombre (2)", pg.inner_text("#aVoz .voz-bar"))
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+    def test_nombrar_cambia_el_resumen_y_la_ruta_al_momento(self):
+        """Puntos 12 y 15 con el motor: al nombrar a una voz, el resumen ya abierto dice su nombre sin regenerarse, y la
+        transcripción con nombres que copió «Copiar ruta» (<reunión>.hablantes.txt) también."""
+        pg, errores, red = self.abrir(self.plan)
+        resumen = "t => (document.querySelector('#aSum .sumview')?.textContent || '').includes(t)"
+        pg.wait_for_function(resumen, arg="Persona 1 propone", timeout=15000)
+        # «Copiar ruta»: el documento final, con quién habla
+        pg.click("#aHead [data-act='mas']")
+        pg.click("#aHead .pmenu [data-act='copy-ruta']")
+        self.toast_con(pg, "con los nombres de quién habla")
+        copiado = pg.evaluate("navigator.clipboard.readText()")
+        self.assertTrue(mismo(copiado.strip('"'), self.plan_abs + ".hablantes.txt"), copiado)
+        with open(self.plan_abs + ".hablantes.txt", encoding="utf-8-sig") as f:
+            self.assertIn("Persona 1: Frase 0 del plan.", f.read())
+        # nombrar a la que más habla, sin «Recordar»
+        pg.wait_for_selector("#aVoz [data-act='qh-abrir']", timeout=15000)
+        pg.click("#aVoz [data-act='qh-abrir']")
+        pg.wait_for_selector("#qhBloque .qh-fila[data-h='h1'] [data-qh-nombre]", timeout=10000)
+        pg.fill("#qhBloque .qh-fila[data-h='h1'] [data-qh-nombre]", "Ana")
+        pg.click("#qhBloque .qh-fila[data-h='h1'] [data-qh-guardar]")
+        pg.wait_for_function(resumen, arg="Ana propone el plan", timeout=10000)
+        self.assertIn("Persona 2 está de acuerdo", pg.inner_text("#aSum .sumview"))
+        self.assertEqual(pg.locator("#aSum .sum-desact").count(), 0)  # se ha podido cambiar: no pide regenerar
+        with open(self.plan_abs + ".hablantes.txt", encoding="utf-8-sig") as f:
+            txt = f.read()
+        self.assertIn("Ana: Frase 0 del plan.", txt)
+        self.assertNotIn("Persona 1:", txt)
+        self.captura(pg, "12_resumen_con_el_nombre")
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+    def test_huellas_en_segundo_plano_y_sus_fallos_en_ajustes(self):
+        """«Recordar» sin la huella en memoria responde `guardando` (punto 3): el aviso no dice «guardada», y si falla
+        en segundo plano, Ajustes › Voces lo dice. /api/voces, con una persona simulada que se está guardando y un
+        fallo."""
+        def voces(route):
+            r = route.fetch()
+            j = r.json()
+            j["personas"] = [{"id": "p1", "nombre": "Bea", "huellas": 1, "es_usuario": False, "ultima": None}]
+            j["huellas_guardando"] = ["p1"]
+            j["huellas_errores"] = [{"id": "p1", "nombre": "Bea", "reunion": "Voces/2026-11-25 09-00-00 Plan.wav",
+                                     "error": "sin memoria", "at": "2026-11-29T22:00"}]
+            route.fulfill(response=r, json=j)
+
+        pg, errores, red = self.pagina({"**/api/voces": voces})
+        pg.click("#btnSettings")
+        pg.click(".aj-nav [data-sec='voces']")
+        pg.wait_for_selector("#vzPeople .vz-errores", timeout=8000)
+        txt = pg.inner_text("#vzPeople .vz-errores")
+        self.assertIn("No se pudo guardar la huella de Bea", txt)
+        self.assertIn("2026-11-25 09-00-00 Plan", txt)
+        self.assertIn("sin memoria", txt)
+        self.assertIn("guardando", pg.inner_text("#vzPeople .vz-table"))
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+    def test_resumen_desactualizado_y_que_espera_a_los_nombres(self):
+        """Lo que dice el motor del resumen (punto 12): `desactualizado` invita a «Regenerar»; sin resumen y con
+        `espera_nombres`, «Resumir ya» y hasta qué hora espera. /api/summary, simulado con los dos casos."""
+        hora = datetime.now().replace(hour=23, minute=59).strftime("%Y-%m-%dT%H:%M")
+
+        def con(route):
+            r = route.fetch()
+            j = r.json()
+            j["desactualizado"] = True
+            route.fulfill(response=r, json=j)
+
+        pg, errores, red = self.abrir(self.con, {"**/api/summary*": con})
+        pg.wait_for_selector("#aSum .sum-desact", timeout=15000)
+        txt = pg.inner_text("#aSum .sum-desact")
+        self.assertIn("Quién habla ha cambiado", txt)
+        self.assertIn("Regenerar", txt)
+        # un solo «Regenerar», el de siempre, ahora destacado
+        self.assertEqual(pg.locator("#aSum [data-act='summarize']").count(), 1)
+        self.assertEqual(pg.locator("#aSum .sum-tools [data-act='summarize'].primary").count(), 1)
+        self.captura(pg, "12_resumen_desactualizado")
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+        def sin(route):
+            route.fulfill(json={"exists": False, "ready": True, "espera_nombres": hora})
+
+        pg, errores, red = self.abrir(self.sin, {"**/api/summary*": sin})
+        pg.click("#aTabs [data-tab='sum']")  # sin resumen se abre en la transcripción
+        pg.wait_for_selector("#aSum .sum-espera", timeout=15000)
+        self.assertIn("cuando pongas nombre a quién habla, o a las 23:59", pg.inner_text("#aSum .sum-espera"))
+        self.assertIn("Resumir ya", pg.inner_text("#aSum"))
         self.assertEqual(self.limpio(errores, red), ([], []))
 
 
