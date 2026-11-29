@@ -47,6 +47,10 @@ _ahora, _dormir = time.monotonic, time.sleep  # (los tests de la espera los camb
 # golpe ni da la calma por cumplida; revision 3)
 REHACER_DT_MAX_S = 30.0
 REHACER_PASO_S = 15.0  # mientras se graba (o hay un directo, una llamada o se identifican voces): se mira cada tanto
+# una tanda que se dejó por falta de memoria (rendida) se retoma sola cuando el PC vuelve a tener memoria libre, sin
+# esperar a cerrar y abrir Tenca (punto 6 de la ronda del 29/11/2026: «Tenca sigue creyendo que no hay»), como pronto
+# esto después de dejarla
+REHACER_REINTENTO_S = 1800.0
 REHACER_DESCARGA_S = 1800.0  # lo que se espera a la descarga de los modelos de voces antes de dejarlo para otra vez
 
 
@@ -361,8 +365,8 @@ class Voces:
             elif pc == "memoria":
                 t["mem"] += dt
                 if t["mem"] >= REHACER_MEMORIA_TOPE_S and not t.get("rendida"):
-                    t["rendida"] = True
-                    log("   huellas por rehacer: el PC lleva 1 h sin memoria libre; se deja para el próximo arranque")
+                    t["rendida"], t["rendida_at"] = True, _ahora()
+                    log("   huellas por rehacer: el PC lleva 1 h sin memoria libre; se retoman cuando la haya")
                     return
             if not motivo and not pc:
                 desde = ahora if desde is None else desde
@@ -377,6 +381,22 @@ class Voces:
                         log(f"   huellas por rehacer: el PC va justo ({pc}); se espera")
                     dicho = motivo or pc
             _dormir(REHACER_PASO_S)
+
+    def rehacer_si_toca(self):
+        """Del vigilante (cada pocos minutos): una tanda de huellas que se dejó por falta de memoria se retoma si ya
+        pasó REHACER_REINTENTO_S y ahora hay memoria libre. True si la retoma."""
+        t = getattr(self, "_rehacer_tanda", None)
+        if not t or not t.get("rendida") or _ahora() - float(t.get("rendida_at") or 0) < REHACER_REINTENTO_S:
+            return False
+        try:
+            if carga.poca_memoria(REHACER_MIN_LIBRE):
+                return False
+        except Exception:
+            return False
+        self._rehacer_tanda = self._tanda_nueva()
+        log("   huellas por rehacer: el PC vuelve a tener memoria libre; se retoman")
+        threading.Thread(target=self.rehacer_huellas, daemon=True, name="rehacer-huellas").start()
+        return True
 
     def _rehacer_pc(self):
         """"memoria" (poca libre), "cpu" (todo el PC ocupado) o None: carga.ocupado (fuera de Windows, siempre None).

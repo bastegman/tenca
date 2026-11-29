@@ -187,6 +187,15 @@ PRECARGA_MIN_LIBRE = int(2.5 * carga.GB)
 # colgar una llamada el PC suele liberar memoria) y luego sigue igual, en reposo
 VOCES_MIN_LIBRE = 1 * carga.GB
 VOCES_ESPERA_MAX_S = 300.0
+VOCES_REINTENTOS_MEMORIA = 2  # «Quién habla» que falló por falta de memoria: se reintenta solo, como mucho esto
+
+
+def sin_memoria(e):
+    """La excepción (o el texto) es de falta de memoria: «bad allocation» de onnxruntime, MemoryError… (las mismas
+    señales que explicar.py)."""
+    if isinstance(e, MemoryError):
+        return True
+    return any(k in str(e or "").lower() for k in explicar.SIN_MEMORIA)
 
 
 def live_cloud_cfg(st):
@@ -888,6 +897,41 @@ class Jobs:
                 f"mucho {resumen_voces.ESPERA_S // 3600} h; «Resumir ya» no espera)")
         return True
 
+    def _sin_memoria(self):
+        """{pend: las reuniones cuyo «Quién habla» falló por falta de memoria y esperan memoria libre, intentos:
+        {ruta: reintentos hechos}} (en memoria: al volver a abrir Tenca, «Volver a identificar» como siempre)."""
+        d = self.__dict__.get("_voces_sin_memoria")
+        if d is None:
+            d = self.__dict__.setdefault("_voces_sin_memoria", {"pend": set(), "intentos": {}})
+        return d
+
+    def reintentar_sin_memoria(self):
+        """Del vigilante (cada pocos minutos): «Quién habla» de las reuniones en las que falló por falta de memoria,
+        otra vez, si ahora hay memoria libre (como mucho VOCES_REINTENTOS_MEMORIA veces cada una). Antes el error se
+        quedaba en la reunión aunque el PC ya tuviera memoria (punto 6 de la ronda del 29/11/2026)."""
+        sm = self._sin_memoria()
+        if not sm["pend"] or not self.voices_on():
+            return 0
+        try:
+            if carga.poca_memoria(VOCES_MIN_LIBRE):
+                return 0
+        except Exception:
+            return 0
+        n = 0
+        for rel in sorted(sm["pend"]):
+            sm["pend"].discard(rel)
+            if self.active_for(rel, kinds=("voces",)):
+                continue
+            try:
+                self.submit_voices(rel, auto=True)
+            except ApiError as e:
+                log(f"   {os.path.basename(rel)}: no se reintenta «Quién habla» ({e.msg})")
+                continue
+            sm["intentos"][rel] = sm["intentos"].get(rel, 0) + 1  # si vuelve a fallar, _run_voices lo mira
+            n += 1
+            log(f"   {os.path.basename(rel)}: el PC vuelve a tener memoria libre; se reintenta «Quién habla»")
+        return n
+
     def resumenes_vencidos(self):
         """Los resúmenes automáticos que esperaban a los nombres y ya no esperan más (el vigilante del audio lo mira
         cada pocos minutos; también al arrancar)."""
@@ -1571,6 +1615,7 @@ class Jobs:
             job.stage = (f"Voces: {len(real)} {'persona' if len(real) == 1 else 'personas'} · {known} "
                          f"reconocida{'s' if known != 1 else ''}")
             log(f"✔ {job.name}  {job.stage.lower()} ({time.time() - job.started:.0f} s)")
+            self._sin_memoria()["intentos"].pop(job.path, None)
             self.schedule_outputs(job.path)  # destinos de salida: el documento con quien habla (y participantes)
         except engines.Cancelled:
             job.status, job.stage = "cancelled", "Cancelado"
@@ -1580,6 +1625,11 @@ class Jobs:
             log(f"✖ {job.name}  voces: {job.error}")
             if not isinstance(e, (engines.EngineError, ApiError, voices.VoicesError)):
                 log_exc()
+            if sin_memoria(e):  # se reintenta solo cuando el PC tenga memoria libre (punto 6)
+                sm = self._sin_memoria()
+                if sm["intentos"].get(job.path, 0) < VOCES_REINTENTOS_MEMORIA:
+                    sm["pend"].add(job.path)
+                    log(f"   {job.name}: «Quién habla» se reintentará cuando el PC tenga memoria libre")
         finally:
             job.finished = time.time()
             if restore:  # el subproceso pudo dejar un sidecar nuevo sin lo que el usuario ya habia dicho

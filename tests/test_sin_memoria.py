@@ -1,0 +1,83 @@
+# -*- coding: utf-8 -*-
+"""«Sin memoria» que no se va (ronda del 29/11/2026, punto 6): lo que se paró por falta de memoria se retoma solo
+cuando el PC vuelve a tenerla, sin cerrar y abrir Tenca:
+- «Quién habla» que falló con «bad allocation» se vuelve a pedir (como mucho dos veces) en cuanto hay memoria libre;
+- la tanda de huellas por rehacer que se dejó tras 1 h sin memoria se retoma pasados 30 min si ya la hay."""
+import types
+import unittest
+from unittest import mock
+
+from support import bare_jobs, server  # noqa: F401  (pone _app en sys.path)
+import app_voces  # noqa: E402
+import trabajos  # noqa: E402
+
+
+class SinMemoriaTests(unittest.TestCase):
+    def test_que_es_sin_memoria(self):
+        self.assertTrue(trabajos.sin_memoria(MemoryError()))
+        self.assertTrue(trabajos.sin_memoria(RuntimeError("onnxruntime: bad allocation")))
+        self.assertFalse(trabajos.sin_memoria(RuntimeError("HTTP 500")))
+
+    def jobs(self):
+        j = bare_jobs([])
+        j.settings = types.SimpleNamespace(get=lambda: {"voices_enabled": True})
+        self.pedidas = []
+        j.submit_voices = lambda rel, auto=False: self.pedidas.append(rel)
+        return j
+
+    def test_se_reintenta_cuando_hay_memoria_y_no_para_siempre(self):
+        j = self.jobs()
+        sm = j._sin_memoria()
+        sm["pend"].add("r.wav")
+        with mock.patch.object(trabajos.carga, "poca_memoria", return_value=True), \
+                mock.patch.object(trabajos, "log"):
+            self.assertEqual(j.reintentar_sin_memoria(), 0)  # aún sin memoria: espera
+        self.assertEqual(self.pedidas, [])
+        with mock.patch.object(trabajos.carga, "poca_memoria", return_value=False), \
+                mock.patch.object(trabajos, "log"):
+            self.assertEqual(j.reintentar_sin_memoria(), 1)
+            self.assertEqual(j.reintentar_sin_memoria(), 0)  # ya pedida: no otra vez
+        self.assertEqual(self.pedidas, ["r.wav"])
+        self.assertEqual(sm["intentos"], {"r.wav": 1})
+
+    def test_el_fallo_por_memoria_lo_apunta_y_el_exito_lo_olvida(self):
+        src = open(trabajos.__file__, encoding="utf-8").read()
+        run = src[src.index("    def _run_voices"):src.index("    def cancel(self, job_id)")]
+        self.assertIn("if sin_memoria(e):", run)
+        self.assertIn('self._sin_memoria()["intentos"].pop(job.path, None)', run)
+
+
+class RehacerRendidaTests(unittest.TestCase):
+    def app(self):
+        a = server.App.__new__(server.App)
+        a.rehacer_huellas = mock.Mock()
+        return a
+
+    def test_se_retoma_con_memoria_pasado_el_rato(self):
+        a = self.app()
+        a._rehacer_tanda = {"cpu": 0.0, "cpu_vencida": False, "mem": 3600.0, "rendida": True, "rendida_at": 1000.0}
+        lanzados = []
+        with mock.patch.object(app_voces, "_ahora", return_value=1000.0 + 60), \
+                mock.patch.object(app_voces.carga, "poca_memoria", return_value=False):
+            self.assertFalse(a.rehacer_si_toca())  # aún no ha pasado el rato
+        with mock.patch.object(app_voces, "_ahora", return_value=1000.0 + app_voces.REHACER_REINTENTO_S + 1), \
+                mock.patch.object(app_voces.carga, "poca_memoria", return_value=True):
+            self.assertFalse(a.rehacer_si_toca())  # sigue sin memoria
+        with mock.patch.object(app_voces, "_ahora", return_value=1000.0 + app_voces.REHACER_REINTENTO_S + 1), \
+                mock.patch.object(app_voces.carga, "poca_memoria", return_value=False), \
+                mock.patch.object(app_voces.threading, "Thread",
+                                  side_effect=lambda **kw: types.SimpleNamespace(start=lambda: lanzados.append(kw))), \
+                mock.patch.object(app_voces, "log"):
+            self.assertTrue(a.rehacer_si_toca())
+        self.assertFalse(a._rehacer_tanda.get("rendida"))
+        self.assertEqual(len(lanzados), 1)
+
+    def test_sin_tanda_rendida_nada(self):
+        a = self.app()
+        self.assertFalse(a.rehacer_si_toca())
+        a._rehacer_tanda = {"cpu": 0.0, "cpu_vencida": False, "mem": 0.0}
+        self.assertFalse(a.rehacer_si_toca())
+
+
+if __name__ == "__main__":
+    unittest.main()
