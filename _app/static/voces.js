@@ -45,7 +45,8 @@ function renderVoicesBar(a) {
   } else if (s && s.exists) {
     // B8 (punto 21 del review): el bloque «Quién habla» se despliega aquí mismo, en la página, sin diálogo ni
     // ventana; plegado es esta línea
-    const sinNombre = qhFilas(s).filter(f => !f.nombre).length;
+    const filas = qhFilas(s), sinNombre = filas.filter(f => !f.nombre && !f.poca).length;
+    const pocas = filas.filter(f => f.poca).length, relevantes = filas.length - pocas;
     if (S.irQuien === a.path) { S.qhAbierto = a.path; S.irQuien = null; S.qhIr = true; }
     const abierto = S.qhAbierto === a.path;
     // mientras se graba con el directo en la nube (punto 56): identificadas por bloques de 30 min; si la grabación ya
@@ -53,7 +54,7 @@ function renderVoicesBar(a) {
     const grabando = isLive(a) || !!jobFor(a.path);  // (o el repaso final)
     const parcial = !s.parcial ? '' : grabando ? ` · hasta el min ${Math.round(s.parcial / 60)} (el resto, al terminar)`
       : ` · solo hasta el min ${Math.round(s.parcial / 60)}${on ? ': «Volver a identificar» hace el resto' : ''}`;
-    html = `<span class="vz-st">${I.voice}Voces: ${s.n} ${s.n === 1 ? 'persona' : 'personas'} · ${s.known} reconocida${s.known === 1 ? '' : 's'}${Object.values(s.hablantes || {}).some(x => x.usuario && !x.provisional) ? ' · Tú' : ''}${parcial}</span>
+    html = `<span class="vz-st">${I.voice}Voces: ${relevantes} ${relevantes === 1 ? 'persona' : 'personas'}${pocas ? ` (y ${pocas} que ${pocas === 1 ? 'habla' : 'hablan'} poco)` : ''} · ${s.known} reconocida${s.known === 1 ? '' : 's'}${Object.values(s.hablantes || {}).some(x => x.usuario && !x.provisional) ? ' · Tú' : ''}${parcial}</span>
       <button class="btn sm${sinNombre && !abierto ? ' primary' : ''}" type="button" data-act="qh-abrir" aria-expanded="${abierto}" aria-controls="qhBloque">${abierto ? 'Plegar' : sinNombre ? `Ponles nombre (${sinNombre})` : 'Quién habla'}</button>
       <span class="sp"></span>
       ${S.tx && S.tx.kind === 'srt' ? `<button class="btn ghost sm" data-act="voz-export" title="Guarda <reunión>.hablantes.txt junto al audio">${I.text}Exportar con hablantes</button>` : ''}
@@ -78,7 +79,7 @@ function renderVoicesBar(a) {
     S.qhIr = false;
     const b = $('#qhBloque', el);
     $('.voz-bar', el).scrollIntoView({ block: 'start' });
-    ($('[data-qh-nombre]:not([value]), [data-qh-nombre][value=""]', b) || $('[data-qh-nombre]', b))?.focus({ preventScroll: true });
+    ($('.qh-principal [data-qh-nombre]:not([value]), .qh-principal [data-qh-nombre][value=""]', b) || $('.qh-principal [data-qh-nombre]', b))?.focus({ preventScroll: true });
   }
 }
 
@@ -105,18 +106,27 @@ function qhReponer(b, d) {
   $('[data-qh-unir]', b).disabled = $$('[data-qh-sel]', b).filter(x => x.checked).length < 2;
   if (d.guardada) {  // tras guardar una, el foco a la siguiente sin nombre
     S.qhGuardada = null;
-    ($$('[data-qh-nombre]', b).find(x => !x.value.trim()) || $('[data-qh-unir]', b))?.focus({ preventScroll: true });
+    ($$('.qh-principal [data-qh-nombre]', b).find(x => !x.value.trim()) || $('[data-qh-unir]', b))?.focus({ preventScroll: true });
   }
 }
-/* todas las voces, de la que más habla a la que menos, cada una con su nombre (si lo tiene) */
+/* todas las voces, de la que más habla a la que menos, cada una con su nombre (si lo tiene), su parte del tiempo de voz
+   y si habla poco (punto 10 de la ronda del 29-nov: «ordene por % de participación para nombrar a los relevantes
+   solamente»). Habla poco: `poca` del servidor si lo da; si no, `breve` (menos de 10 s) o menos del 3 % del tiempo de
+   voz de la reunión. Esas se quedan sin nombre y plegadas, salvo que ya lo tengan o seas tú */
+const QH_POCA_PCT = 3;
 function qhFilas(s) {
   const personas = s.personas || [];
-  return Object.entries(s.hablantes || {}).filter(([h]) => h !== 'varios')
-    .sort((x, y) => (y[1].segundos || 0) - (x[1].segundos || 0)).map(([h, i]) => {
-      const p = i.persona ? personas.find(x => x.id === i.persona) : null;
-      return { h, i, persona: p, tu: !!(i.usuario && !i.provisional), nombre: i.usuario && !i.provisional ? 'Tú' : p && !i.provisional ? p.nombre : '' };
-    });
+  const voces = Object.entries(s.hablantes || {}).filter(([h]) => h !== 'varios');
+  const total = voces.reduce((n, [, i]) => n + (i.segundos || 0), 0);
+  return voces.sort((x, y) => (y[1].segundos || 0) - (x[1].segundos || 0)).map(([h, i]) => {
+    const p = i.persona ? personas.find(x => x.id === i.persona) : null;
+    const tu = !!(i.usuario && !i.provisional), nombre = tu ? 'Tú' : p && !i.provisional ? p.nombre : '';
+    const pct = total ? (i.segundos || 0) * 100 / total : 0;
+    const poca = !tu && !nombre && (typeof i.poca === 'boolean' ? i.poca : !!i.breve || pct < QH_POCA_PCT);
+    return { h, i, persona: p, tu, nombre, pct, poca };
+  });
 }
+const qhPct = f => f.pct < 1 ? 'menos del 1 %' : `${Math.round(f.pct)} %`;
 /* nombres para sugerir: los participantes de la reunión (los de la cita de Outlook se guardan ahí, como sugeridos)
    y las personas ya guardadas, sin los que ya tienen voz en esta reunión */
 function qhSugerencias(a, s, filas) {
@@ -130,20 +140,26 @@ function qhSugerencias(a, s, filas) {
   }
   return { todas: out, citas: part.filter(n => !usados.has(fold(n))), origen: (a.props || {}).participantes_origen };
 }
+function qhFilaHtml(f) {
+  return `<div class="qh-fila${f.poca ? ' poca' : ''}" role="listitem" data-h="${esc(f.h)}">
+      <input type="checkbox" data-qh-sel aria-label="Elegir ${esc(spkLabel(f.h))} para juntarla con otras">
+      <span class="qh-quien">${spkChip(f.h)}<span class="qh-t muted">${fmtSecs(f.i.segundos || 0)} · ${qhPct(f)}</span></span>
+      <button type="button" class="btn sm ghost qh-oir" data-qh-oir aria-label="Oír 5 segundos de ${esc(spkLabel(f.h))}" title="Oír unos 5 segundos de esta voz (la página no se mueve)">${I.play}Oír</button>
+      ${f.tu ? `<span class="qh-yo muted">Tú <small>(para cambiarlo, clic en la etiqueta)</small></span>`
+        : `<input class="input qh-nombre" data-qh-nombre value="${esc(f.nombre)}" placeholder="${f.poca ? 'Sin nombre (habla poco)' : '¿Quién es?'}" list="qhSugs" autocomplete="off" spellcheck="false" aria-label="Nombre de ${esc(spkLabel(f.h))}">
+      <label class="chk qh-rec"><input type="checkbox" data-qh-rec> Recordar</label>
+      <button type="button" class="btn sm" data-qh-guardar>Guardar</button>`}
+    </div>`;
+}
 function qhBloqueHtml(a, s) {
   const filas = qhFilas(s), sug = qhSugerencias(a, s, filas);
+  const principal = filas.filter(f => !f.poca), pocas = filas.filter(f => f.poca);
   const de = sug.origen === 'outlook' ? 'de la cita de Outlook' : sug.origen === 'teams' ? 'de Teams' : 'de la reunión';
   return `<div class="qh" id="qhBloque" role="group" aria-label="Quién habla" data-creado="${esc(String(s.creado ?? ''))}">
     ${sug.citas.length ? `<div class="qh-sug"><span class="muted">Asistentes ${de}:</span>${sug.citas.map(n => `<button type="button" class="tag-chip qh-chip" data-qh-sug="${esc(n)}" title="Ponerlo en la voz que estás nombrando">${esc(n)}</button>`).join('')}</div>` : ''}
-    <div class="qh-lista" role="list">${filas.map(f => `<div class="qh-fila" role="listitem" data-h="${esc(f.h)}">
-      <input type="checkbox" data-qh-sel aria-label="Elegir ${esc(spkLabel(f.h))} para juntarla con otras">
-      <span class="qh-quien">${spkChip(f.h)}<span class="qh-t muted">${fmtSecs(f.i.segundos || 0)}${f.i.breve ? ' · habla poco' : ''}</span></span>
-      <button type="button" class="btn sm ghost qh-oir" data-qh-oir aria-label="Oír 5 segundos de ${esc(spkLabel(f.h))}" title="Oír unos 5 segundos de esta voz">${I.play}Oír</button>
-      ${f.tu ? `<span class="qh-yo muted">Tú <small>(para cambiarlo, clic en la etiqueta)</small></span>`
-        : `<input class="input qh-nombre" data-qh-nombre value="${esc(f.nombre)}" placeholder="¿Quién es?" list="qhSugs" autocomplete="off" spellcheck="false" aria-label="Nombre de ${esc(spkLabel(f.h))}">
-      <label class="chk qh-rec"><input type="checkbox" data-qh-rec> Recordar</label>
-      <button type="button" class="btn sm" data-qh-guardar>Guardar</button>`}
-    </div>`).join('')}</div>
+    <div class="qh-lista qh-principal" role="list" aria-label="De la que más habla a la que menos">${principal.map(qhFilaHtml).join('')}</div>
+    ${pocas.length ? `<details class="qh-pocas"${S.qhPocas === a.path ? ' open' : ''}><summary>${pocas.length === 1 ? '1 voz habla' : `${pocas.length} voces hablan`} poco <span class="muted">(menos del ${QH_POCA_PCT} % del tiempo): se quedan sin nombre</span></summary>
+      <div class="qh-lista" role="list">${pocas.map(qhFilaHtml).join('')}</div></details>` : ''}
     <datalist id="qhSugs">${sug.todas.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <label class="chk sub qh-consent hidden"><input type="checkbox" id="qhConsent"> Tengo el consentimiento de las personas que marco con «Recordar» para guardar su huella de voz en este PC</label>
     <div class="qh-pie"><button type="button" class="btn sm" data-qh-unir disabled>Son la misma persona</button>
@@ -166,14 +182,17 @@ function qhMuestra(h) {
 /* la parada de «Oír»: al llegar al final de la muestra; se olvida si el audio cambia de reunión o de sitio (revisión 1,
    P1-4: un temporizador de 5 s pausaba lo que se pusiera a sonar después) */
 let qhOyendo = null;
+/* mientras suena la muestra, la transcripción no sigue al audio (S.qhMuestra, syncHighlight de app.js): antes la página
+   bajaba hasta esa frase y había que volver a subir al bloque (punto 5 de la ronda del 29-nov) */
+function qhSinMuestra() { qhOyendo = null; S.qhMuestra = false; }
 audio.addEventListener('timeupdate', () => {
   const o = qhOyendo;
   if (!o) return;
-  if (S.playing !== o.path || audio.currentTime < o.t - 1 || audio.currentTime > o.fin + 1.5) { qhOyendo = null; return; }
-  if (audio.currentTime >= o.fin) { qhOyendo = null; audio.pause(); }
+  if (S.playing !== o.path || audio.currentTime < o.t - 1 || audio.currentTime > o.fin + 1.5) return qhSinMuestra();
+  if (audio.currentTime >= o.fin) { qhSinMuestra(); audio.pause(); }
 });
 // un salto a otro sitio (otra frase, el reproductor) mientras suena la muestra: ya no es la muestra (revisión 2, N5)
-audio.addEventListener('seeking', () => { if (qhOyendo && Math.abs(audio.currentTime - qhOyendo.t) > 0.25) qhOyendo = null; });
+audio.addEventListener('seeking', () => { if (qhOyendo && Math.abs(audio.currentTime - qhOyendo.t) > 0.25) qhSinMuestra(); });
 async function qhGuardarFila(a, fila, bloque) {
   const h = fila.dataset.h, s = S.spk, i = spkInfo(h) || {};
   const nombre = $('[data-qh-nombre]', fila).value.trim();
@@ -196,7 +215,7 @@ async function qhAccion(e) {
   const fin = async msg => { delete bloque.dataset.busy; delete bloque.dataset.sucio; if (bloque.contains(document.activeElement)) document.activeElement.blur(); S.spk = null; await loadSpeakers(a); if (msg) toast(msg); };
   const sug = e.target.closest('[data-qh-sug]');
   if (sug) {
-    const campo = S.qhCampo && bloque.contains(S.qhCampo) ? S.qhCampo : $$('[data-qh-nombre]', bloque).find(x => !x.value.trim());
+    const campo = S.qhCampo && bloque.contains(S.qhCampo) ? S.qhCampo : $$('.qh-principal [data-qh-nombre]', bloque).find(x => !x.value.trim());
     if (!campo) return toast('Todas las voces tienen ya un nombre');
     campo.value = sug.dataset.qhSug; bloque.dataset.sucio = '1'; campo.focus();
     return;
@@ -213,8 +232,9 @@ async function qhAccion(e) {
     if (!m && (!S.tx || S.tx.path !== a.path)) return toast('Un momento: aún se está cargando la transcripción');
     m ||= qhMuestra(fila.dataset.h);
     if (!m) return toast('No sé en qué minuto habla esta voz: hace falta la transcripción con tiempos (.srt)');
-    loadAudio(a, m.t, true);
+    S.qhMuestra = true;  // antes de loadAudio: su syncHighlight ya podría mover la página
     qhOyendo = { path: a.path, t: m.t, fin: m.t + Math.min(5, Math.max(1, m.d)) };
+    loadAudio(a, m.t, true);
     return;
   }
   if (e.target.closest('[data-qh-guardar]') && fila) {
@@ -246,6 +266,10 @@ async function qhAccion(e) {
 }
 main.addEventListener('click', e => { if (e.target.closest('#qhBloque')) qhAccion(e); });
 main.addEventListener('focusin', e => { if (e.target.matches && e.target.matches('#qhBloque [data-qh-nombre]')) S.qhCampo = e.target; });
+main.addEventListener('toggle', e => {
+  if (!e.target.matches || !e.target.matches('#qhBloque .qh-pocas')) return;
+  S.qhPocas = e.target.open ? curAudio()?.path || null : null;
+}, true);
 main.addEventListener('input', e => { const b = e.target.closest && e.target.closest('#qhBloque'); if (b && e.target.matches('[data-qh-nombre]')) b.dataset.sucio = '1'; });
 main.addEventListener('change', e => {
   const b = e.target.closest && e.target.closest('#qhBloque');

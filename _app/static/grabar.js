@@ -13,7 +13,7 @@ import {
 import { CONSENT_TEXT, loadVocab, openVocabEditor, vocabFit } from './notas.js';
 import { vocabConectar } from './perfil.js';
 import { abrirMovilCard, mvMontar, mvMostrar } from './recibir.js';
-import { AUDIO_POL_AYUDA } from './conservar.js';
+import { AUDIO_POL, AUDIO_POL_AYUDA } from './conservar.js';
 import { sbDesdeArchivo } from './nombres-audio.js';
 
 const GR_FILAS = [['carpeta', 'folder'], ['idioma', 'globe'], ['vocab', 'book'], ['contexto', 'text'],
@@ -318,10 +318,11 @@ function grPanelHtml(k) {
       <label class="gr-l" for="grSelSys">Audio del ordenador</label><select data-gr="sys" id="grSelSys">${outs}</select>
       <div class="help">Con las opciones de arriba da igual que conectes o quites los cascos: la grabación sigue con el dispositivo nuevo. Pon algo a sonar para ver que la barra se mueve.</div>${pie()}`;
   }
-  if (k === 'conservar') {  // punto 17: por reunión, sin ajuste fijo (conservar.js tiene los textos)
-    const ayuda = AUDIO_POL_AYUDA;
-    return `<div class="gr-conservar" role="radiogroup" aria-label="Qué pasa con el audio al terminar">${[['guardar', 'Guardar'], ['15-dias', 'Guardar 15 días'], ['borrar', 'Borrar al terminar']].map(([v, t]) =>
-      `<label class="${v === l.politica ? 'on' : ''}"><input type="radio" name="grConservar" data-gr="conservar" value="${v}"${v === l.politica ? ' checked' : ''}><b>${t}</b><span>${esc(ayuda[v] || '')}</span></label>`).join('')}</div>${pie(false)}`;
+  if (k === 'conservar') {  // puntos 17 y 13: sale con el de Ajustes y se cambia para esta reunión (textos: conservar.js)
+    const pol = AUDIO_POL.some(([v]) => v === l.politica) ? l.politica : 'guardar';
+    return `<div class="gr-conservar" role="radiogroup" aria-label="Qué pasa con el audio al terminar">${AUDIO_POL.map(([v, t]) =>
+      `<label class="${v === pol ? 'on' : ''}"><input type="radio" name="grConservar" data-gr="conservar" value="${v}"${v === pol ? ' checked' : ''}><b>${t}</b></label>`).join('')}</div>
+      <div class="help gr-conservar-ayuda" aria-live="polite">${esc(AUDIO_POL_AYUDA[pol] || '')}</div>${pie(false)}`;
   }
   if (k === 'vocab') {
     const v = (S.vocab || []).find(x => x.id === p.proyecto.vocab);
@@ -451,7 +452,11 @@ async function grCambio(e) {
   } else {
     c[k] = x.value;
   }
-  if (k === 'conservar') G.d.querySelectorAll('.gr-conservar label').forEach(lb => lb.classList.toggle('on', lb.querySelector('input').checked));
+  if (k === 'conservar') {
+    G.d.querySelectorAll('.gr-conservar label').forEach(lb => lb.classList.toggle('on', lb.querySelector('input').checked));
+    const ay = G.d.querySelector('.gr-conservar-ayuda'), v = G.d.querySelector('.gr-conservar input:checked')?.value;
+    if (ay && v) ay.textContent = AUDIO_POL_AYUDA[v] || '';
+  }
   if (k === 'mic' || k === 'sys') grMonitor();
   grPedir();
 }

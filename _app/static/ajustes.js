@@ -11,6 +11,7 @@ import {
   PERFIL_AUTO, perfilCarpetaTxt, perfilGroups, perfilLangLabel, perfilReglasHtml, perfilVocabOpts,
 } from './perfil.js';
 import { GR_FILAS, grDevsAviso } from './grabar.js';
+import { bindConservarAjustes, conservarReglaHtml } from './conservar.js';
 
 /* ---------------------------------------------------------------- Al grabar */
 function ajAlGrabarHtml() {
@@ -24,6 +25,7 @@ function ajAlGrabarHtml() {
       ${perfilReglasHtml()}
       ${'carpeta_por_reunion' in c ? `<div class="ag-regla"><label for="agPorReunion">Una carpeta por reunión</label><div><label class="ag-sw"><input type="checkbox" id="agPorReunion"${c.carpeta_por_reunion !== false ? ' checked' : ''}>fecha y nombre, dentro de la carpeta del proyecto</label></div></div>` : ''}
       <div class="ag-regla"><label for="agMic">Micrófono · audio del PC</label><div class="ag-dos"><select id="agMic" aria-label="Micrófono">${ajDispositivos(null)[0]}</select><select id="agSys" aria-label="Audio del PC">${ajDispositivos(null)[1]}</select><span id="agDevsAviso" class="hidden"></span></div></div>
+      ${conservarReglaHtml()}
       <div class="ag-regla"><label for="agDirecto">Texto en directo</label><div><label class="ag-sw"><input type="checkbox" id="agDirecto"${c.rec_directo !== false ? ' checked' : ''}>si el portátil va lento, quítalo: transcribe al terminar</label></div></div>
       <div class="ag-regla"><label for="lMeet">Llamada detectada</label><div><label class="ag-sw"><input type="checkbox" id="lMeet"${c.meeting_detect !== false ? ' checked' : ''}>avisarme si estoy en una llamada y no estoy grabando</label></div></div>
     </div>`;
@@ -113,6 +115,7 @@ function ajAlGrabarValores(d) {
   return out;
 }
 function bindAjAlGrabar(d) {
+  bindConservarAjustes(d);  // Audios: lo de las reuniones de antes (conservar.js)
   const proy = $('#agProy', d), box = $('#agFilas', d);
   if (!proy || !box) return;
   let seq = 0, t = null, elegido = false;
@@ -181,7 +184,7 @@ function bindAjAlGrabar(d) {
   });
   // las reglas de abajo cambian el plan de arriba al momento, aunque no se hayan guardado
   ['sLang', 'agMic', 'agSys', 'agDirecto', 'pfFolder', 'pfVocab', 'pfContext', 'agPorReunion', 'lPreset', 'pfPreset',
-    'sAuto', 'sAutoAg', 'sAutoLocal', 'sPrompt'].forEach(id => {
+    'sAuto', 'sAutoAg', 'sAutoLocal', 'sPrompt', 'agAudio'].forEach(id => {
     const el = $('#' + id, d);
     if (el) { el.addEventListener('change', luego); el.addEventListener('input', luego); }
   });

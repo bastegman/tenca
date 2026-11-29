@@ -1607,7 +1607,8 @@ function syncHighlight() {
   S.curEl = i >= 0 ? $(`#txBody .s[data-i="${i}"]`) : null;
   if (S.curEl) {
     S.curEl.classList.add('cur');
-    if (S.follow && !audio.paused && Date.now() - S.userScroll > 4000) scrollToEl(S.curEl);
+    // no con la muestra de una voz sonando («Oír» en Quién habla, voces.js): se escucha sin perder el bloque
+    if (S.follow && !audio.paused && !S.qhMuestra && Date.now() - S.userScroll > 4000) scrollToEl(S.curEl);
   }
 }
 
@@ -2439,6 +2440,7 @@ const AJ_GUARDA = {
   agMic: el => ({ rec_mic: el.value }),
   agSys: el => ({ rec_sys: el.value }),
   agDirecto: el => ({ rec_directo: el.checked }),
+  agAudio: el => ({ audio_defecto: el.value }),  // punto 13: el de serie de las reuniones nuevas
   lMeet: el => ({ meeting_detect: el.checked }),
   sPrompt: el => ({ prompt: el.value.trim() }),
   agModelo: el => ({ agente: { tipo: S.config.agente?.tipo || 'claude', modelo: el.value } }),

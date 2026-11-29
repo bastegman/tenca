@@ -70,10 +70,15 @@ class ConservarTests(Base):
         pg.click("[data-gr-cambiar='conservar']")
         pg.wait_for_selector("[data-panel='conservar'] .gr-conservar", timeout=5000)
         panel = pg.inner_text("[data-panel='conservar']")
-        for t in ("Guardar", "Guardar 15 días", "Borrar al terminar", "papelera de Windows", "se quedan"):
+        # ronda del 29/11/2026, punto 13: las cinco de Ajustes, y debajo la ayuda de la elegida
+        for t in ("Borrar al terminar", "Borrar a los 3 días", "Borrar a los 15 días", "Borrar a los 60 días",
+                  "No borrar"):
             self.assertIn(t, panel)
         with pg.expect_response(lambda r: "/api/grabar/plan" in r.url):
             pg.click("[data-panel='conservar'] label:has-text('Borrar al terminar')")
+        panel = pg.inner_text("[data-panel='conservar']")
+        for t in ("papelera de Windows", "se quedan", "nombres de quién habla"):
+            self.assertIn(t, panel)
         pg.click("[data-gr-listo='conservar']")
         pg.wait_for_function("document.querySelector('[data-fila=conservar]').textContent.includes('al terminar')",
                              timeout=5000)
