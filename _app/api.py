@@ -191,6 +191,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/notes": a.notes_get, "/api/tags": a.tags, "/api/summary": a.summary_get,
                   "/api/vocab": a.vocab, "/api/voces": a.voices_state, "/api/hablantes": a.speakers_get,
                   "/api/hablantes/muestra": a.speaker_sample,
+                  "/api/ruta": a.ruta,
                   "/api/reunion/actual": a.reunion_actual, "/api/calendario/estado": a.calendario_estado,
                   "/api/hoy": a.hoy, "/api/pendientes": a.pendientes_lista,
                   "/api/perfil": a.perfil_get,

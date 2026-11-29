@@ -864,3 +864,12 @@ class Carpetas:
         else:
             subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", p])
         return {"ok": True}
+
+    def ruta(self, q):
+        """GET /api/ruta?path=<reunión>: la ruta completa en este PC de su transcripción (.txt; si no hay, .srt) y la
+        de su resumen (.resumen.md), o None si no existen. Para «Copiar ruta» del menú «⋯» de la reunión: se pega en
+        otro programa (Claude Code, el Explorador) tal cual."""
+        base = os.path.splitext(safe(q.get("path"), "reunion"))[0]
+        tx = next((base + e for e in (".txt", ".srt") if os.path.isfile(base + e)), None)
+        res = base + ".resumen.md"
+        return {"transcripcion": tx, "resumen": res if os.path.isfile(res) else None}

@@ -2,7 +2,7 @@
 import {
   applyTab, closePop, closeSlash, curAudio, favHtml, fIcon, fillTagList, flushNotes, iconOf, isFav, loadVocab,
   onSummaryJobs, openPalette, openVocabEditor, pageTitle, propsHtml, pushRecent, renderMeetChip, renderSideNav,
-  tabsHtml, tblProyTxt, titleOf, titleRowHtml, viewCalendar, viewTable, vocabFit, wsSelect,
+  tabsHtml, tblProyTxt, titleOf, titleRowHtml, viewCalendar, viewTable, vocabCaben, vocabFit, wsSelect,
 } from './notas.js';
 import {
   bindVocesSettings, loadSpeakers, onVoicesJobs, renderVoicesBar, spkChip, spkLabel, spkPopCerrar, vocesFieldsetHtml,
@@ -1079,6 +1079,9 @@ function renderAudioHead(a, force) {
     `<button type="button" role="menuitem" data-act="move" data-path="${esc(a.path)}">${I.move}Mover / renombrar</button>`,
     `<button type="button" role="menuitem" data-act="reveal" data-path="${esc(a.path)}">${I.ext}Mostrar en carpeta</button>`,
     a.txt ? `<button type="button" role="menuitem" data-act="open-txt" data-path="${esc(a.path)}">${I.text}Abrir .txt</button>` : '',
+    // la ruta entera, entre comillas, para pegarla en otro programa (Claude Code, el Explorador)
+    has ? `<button type="button" role="menuitem" data-act="copy-ruta" data-path="${esc(a.path)}" title="La ruta de la transcripción en este PC, entre comillas">${I.clipboard}Copiar ruta</button>` : '',
+    a.has_summary ? `<button type="button" role="menuitem" data-act="copy-ruta-sum" data-path="${esc(a.path)}" title="La ruta del resumen en este PC, entre comillas">${I.clipboard}Copiar ruta del resumen</button>` : '',
     `<button type="button" role="menuitem" class="danger" data-act="delete" data-path="${esc(a.path)}" title="A la papelera de Windows">${I.trash}Eliminar</button>`].join('');
   const sinConfirmar = p.participantes && p.participantes_origen;
   el.innerHTML = `${crumbs(a.folder)}${destinoPendienteHtml(a)}
@@ -1884,6 +1887,7 @@ main.addEventListener('click', async e => {
     else if (a === 'move') openMove(p);
     else if (a === 'reveal') api('/api/reveal', { path: p }).catch(err => toast(esc(err.message), 'err'));
     else if (a === 'open-txt') api('/api/open', { path: p, ext: '.txt' }).catch(err => toast(esc(err.message), 'err'));
+    else if (a === 'copy-ruta' || a === 'copy-ruta-sum') copiarRuta(p, a === 'copy-ruta-sum');
     else if (a === 'open-doc') api('/api/open', { path: p }).catch(err => toast(esc(err.message), 'err'));
     else if (a === 'new-folder') openNewFolder(p);
     else if (a === 'rename-folder') openRenameFolder(p);
@@ -1976,6 +1980,15 @@ async function copyRich(html, text, msg) {
 }
 async function copy(text, msg) {
   try { await navigator.clipboard.writeText(text); toast(msg); } catch { toast('No se pudo copiar', 'err'); }
+}
+/* «Copiar ruta» y «Copiar ruta del resumen» del menú «⋯» (punto 15 de la ronda del 29-nov): la ruta completa en este PC,
+   entre comillas como el «Copiar como ruta» del Explorador, para que una carpeta con espacios llegue entera */
+async function copiarRuta(path, resumen) {
+  let r;
+  try { r = await api('/api/ruta?path=' + enc(path)); } catch (err) { return toast(esc(err.message), 'err'); }
+  const ruta = resumen ? r.resumen : r.transcripcion;
+  if (!ruta) return toast(resumen ? 'Esta reunión aún no tiene resumen' : 'Esta reunión aún no tiene transcripción', 'err');
+  return copy(`"${ruta}"`, 'Ruta copiada');
 }
 
 /* ---------------------------------------------------------------- teclado */
@@ -2494,6 +2507,7 @@ function openSettings(opts) {
       <div id="sVocab" class="help" style="margin-top:0">Cargando…</div>
       <label for="sPrompt">Vocabulario de las reuniones sin proyecto</label>
       <textarea id="sPrompt" placeholder="Nombres propios, empresas, siglas, productos…">${esc(S.config.prompt)}</textarea>
+      <div class="help" id="sPromptFit" aria-live="polite"></div>
       <div class="help">Se le pasa a Whisper como contexto para que escriba bien nombres propios y siglas. Opcional: si notas frases raras o repetidas, déjalo vacío.</div>
       <div id="sAprendido"></div>
     </fieldset>
@@ -2910,11 +2924,24 @@ function openSettings(opts) {
           <td><button class="btn ghost sm" type="button" data-vedit="${esc(v.id)}">editar</button></td></tr>`).join('')}</table>`).join('')}
         ${!S.vocab.length ? perfilVocabEmptyHtml() : ''}
         <div class="row" style="margin-top:10px"><button class="btn sm" type="button" data-vnew="">${I.plus}Nuevo proyecto</button><button class="btn sm" type="button" id="sVocabConectar" title="Elige la carpeta donde tienes tus listas: se leen al grabar, sin copiarlas">${I.folder}Usar las listas de una carpeta…</button>${`<button class="btn ghost sm" type="button" id="sVocabImport" title="${esc(VOCAB_COPIAR_TITLE)}">Copiar listas de otra carpeta…</button>`}</div>
-        <div class="help">Cada workstream es una lista de nombres y siglas, separados por comas y <b>los más importantes primero</b>: Whisper lee como mucho ${S.vocab[0]?.limit || 223} tokens (unos 45 términos) y lo que no cabe se queda fuera por el final.</div>
+        <div class="help">Cada workstream es una lista de nombres y siglas, separados por comas y <b>los más importantes primero</b>: en cada lista caben unos ${vocabCaben({ terms: 0, tokens: 0, style_tokens: S.vocab[0]?.style_tokens || 0, limit: S.vocab[0]?.limit || 223 }).mas} términos cortos (más si son de una palabra) y lo que no cabe se queda fuera por el final.</div>
         <label>Carpetas con tus listas <span class="muted" style="font-weight:400">· se leen en vivo al grabar: nada se copia</span></label><div id="sVocabCarpetas">${vocabCarpetasHtml(S.vocabCarpetas)}</div>`;
     };
     d.ajPintarListas = drawVocab;
     loadVocab(S.config.language ?? 'es-en').then(drawVocab);
+    // cuánto cabe en el vocabulario de las reuniones sin proyecto, desde que se abre y al escribir (punto 11)
+    const genTxt = $('#sPrompt', d), genFit = $('#sPromptFit', d);
+    if (genTxt && genFit) {
+      let espera = null;
+      const medir = async () => {
+        try {
+          const r = await api('/api/vocab/check', { terms: genTxt.value, language: S.config.language ?? 'es-en' });
+          if (document.body.contains(genFit)) genFit.innerHTML = vocabFit(r);
+        } catch { /* sin respuesta: se queda lo de antes */ }
+      };
+      genTxt.addEventListener('input', () => { clearTimeout(espera); espera = setTimeout(medir, 400); });
+      medir();
+    }
     aprAjustes(d);  // lo que Tenca corrige solo (aprender.js)
     const redrawVocab = () => loadVocab(S.config.language ?? 'es-en').then(drawVocab);
     d.addEventListener('click', e => {

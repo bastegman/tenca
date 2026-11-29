@@ -22,6 +22,10 @@ import { conservarPropHtml } from './conservar.js';
 /* ---------------------------------------------------------------- titulos, iconos */
 const ESTADOS = [['', 'Sin estado'], ['Por revisar', 'Por revisar'], ['Revisada', 'Revisada'], ['Enviada', 'Enviada'], ['Archivada', 'Archivada']];
 const ESTADO_CLS = { 'Por revisar': 'pending', 'Revisada': 'ok', 'Enviada': 'cloud', 'Archivada': '' };
+/* «Estado» (Por revisar, Revisada…) fuera de la vista (punto 2 de la ronda del 29-nov: «lo de estado no me sirve»):
+   ni columna, ni filtro, ni agrupar en Reuniones, ni fila en Detalles. Lo guardado en la cabecera de cada reunión no
+   se toca: con `true` vuelve todo como estaba */
+const ESTADO_VISIBLE = false;
 const EMOJIS = '📝 📊 💼 🤝 📞 🎯 🧭 🗂 📁 📌 ⭐ 🔥 💡 ✅ ⚠️ 🔒 🛡️ 🌐 🖥️ ☁️ 🧾 💶 📈 📉 🗓️ ⏱️ 👥 👤 🏢 🏬 🚀 🧩 🔧 ⚙️ 🧪 📣 🗣️ 🎙️ 🎧 📚 🇪🇸 🇵🇹 🇬🇧'.split(' ');
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const CONSENT_TEXT = 'Aviso: voy a grabar y transcribir esta reunión para tomar notas. Si alguien prefiere que no, decídmelo.\n'
@@ -182,14 +186,31 @@ function vocabOptions(sel, none = 'Ninguno · vocabulario general de Ajustes') {
   return `<option value="">${esc(none)}</option>` + Object.entries(groups).map(([p, vs]) => `<optgroup label="${esc(p)}">${vs.map(v =>
     `<option value="${esc(v.id)}"${v.id === sel ? ' selected' : ''}>${esc(v.name)}${v.desc ? ' · ' + esc(v.desc) : ''}</option>`).join('')}</optgroup>`).join('');
 }
-/* cuanto ocupa y si le cabe entero a Whisper (lee como mucho 223 tokens, frase de estilo incluida) */
+/* cuánto cabe, en términos y no en tokens (punto 11 de la ronda del 29-nov: «no veo cuánto es»). Whisper lee como mucho
+   `limit` tokens (223) con la frase de estilo; lo que no cabe se quita por el final. Lo que cuesta un término sale de la
+   propia lista (sus tokens entre sus términos, con su coma) y, sin términos, de uno corto («KPI», «Proyecto Alfa»): ~5.
+   Es una estimación: los de una palabra caben más, los nombres largos menos. `v`: lo de /api/vocab/check o la lista. */
+const VOCAB_TOKENS_TERMINO = 5;
+function vocabCaben(v) {
+  const n = v.terms || 0, limite = v.limit || 223, estilo = v.style_tokens || 0;
+  const porTermino = n ? Math.max(2, ((v.tokens || 0) + 1) / n) : VOCAB_TOKENS_TERMINO;
+  const libre = limite - estilo - (v.tokens || 0) - 1;  // 1: el espacio entre la frase de estilo y la lista
+  const dentro = n - ((v.dropped || []).length);
+  return { n, dentro, mas: Math.max(0, Math.floor(libre / porTermino)), total: dentro + Math.max(0, Math.floor(libre / porTermino)) };
+}
+const vocabTerminos = n => `${n} ${n === 1 ? 'término' : 'términos'}`;
 function vocabFit(v) {
   if (!v) return S.config.prompt ? 'Se usa el vocabulario general de ⚙ Ajustes.' : 'Sin vocabulario: Whisper no recibe nombres ni siglas.';
-  if (!v.terms) return 'Escribe los términos separados por comas.';
-  const used = v.tokens + v.style_tokens;
-  return `${v.terms} términos · ${Math.min(used, v.limit)}/${v.limit} tokens` + (v.dropped.length
-    ? ` · <span class="warn-txt">⚠ no caben los últimos ${v.dropped.length}: ${esc(v.dropped.join(', '))}</span> <span class="muted">(Whisper no lee más; pon antes los importantes)</span>`
-    : ' · <span class="ok-txt">✓ cabe entero</span>');
+  const c = vocabCaben(v), tokens = `${Math.min((v.tokens || 0) + (v.style_tokens || 0), v.limit || 223)}/${v.limit || 223} tokens`;
+  const tip = ` title="${esc(tokens)} · Whisper lee como mucho ${v.limit || 223} tokens, la frase de estilo incluida"`;
+  if (!c.n) return `<span class="vfit"${tip}>Caben unos ${c.mas} términos cortos, los más importantes primero (lo que no cabe se queda fuera por el final).</span>`;
+  if ((v.dropped || []).length) {
+    const d = v.dropped.length;
+    return `<span class="vfit"${tip}>${vocabTerminos(c.n)} · <span class="warn-txt">⚠ ${d === 1 ? 'sobra 1' : `sobran ${d}`}: Whisper solo lee los ${c.dentro} primeros</span> <span class="muted">(no entra${d === 1 ? '' : 'n'}: ${esc(v.dropped.join(', '))}; pon antes los importantes)</span></span>`;
+  }
+  return `<span class="vfit"${tip}>${vocabTerminos(c.n)} · ` + (c.mas
+    ? `<span class="ok-txt">✓ caben unos ${c.mas} más</span>`
+    : '<span class="warn-txt">lleno: uno más ya no entraría</span>') + '</span>';
 }
 /* crear / editar un workstream (y con el, un proyecto nuevo). after: a donde volver al terminar */
 function openVocabEditor(v, after = openSettings, project = '') {
@@ -204,7 +225,7 @@ function openVocabEditor(v, after = openSettings, project = '') {
     <input class="input" id="veDesc" value="${esc(v ? v.desc || '' : '')}" placeholder="p. ej. Reunión semanal del equipo">
     <label>Términos <span class="muted" style="font-weight:400">· separados por comas, los más importantes primero</span></label>
     <textarea id="veTerms" rows="9" placeholder="Nombre del proyecto, siglas, sistemas, nombres y apellidos de los participantes…">${esc(v ? v.text || '' : '')}</textarea>
-    <div class="help" id="veFit">&nbsp;</div>
+    <div class="help" id="veFit" aria-live="polite">${vocabFit(v || { terms: 0, tokens: 0, style_tokens: (S.vocab[0] || {}).style_tokens || 0, limit: (S.vocab[0] || {}).limit || 223, dropped: [] })}</div>
     ${v && v.conectada ? `<div class="help">${I.folder}Está en tu carpeta conectada «${esc(((S.vocabCarpetas || []).find(c => c.rel === v.conectada) || {}).name || v.project)}»: al guardar se cambia ese archivo (y «Borrar» lo manda a la papelera).</div>` : ''}
     <div class="btns">${v ? '<button class="btn danger" data-m="del" style="margin-right:auto">Borrar</button>' : ''}<button class="btn" data-m="no">Cancelar</button><button class="btn primary" data-m="ok">Guardar</button></div>`, d => {
     let t = null;
@@ -287,7 +308,7 @@ function propsHtml(a) {
       <button class="btn ghost sm" data-act="move" data-path="${esc(a.path)}">cambiar</button></span></div>
     <div class="prow"><span class="pk">${I.topic}Proyecto</span><span class="pv">${wsSelect(a)}</span></div>
     ${perfilPropsHtml(a)}
-    <div class="prow"><span class="pk">${I.state}Estado</span><span class="pv"><select class="pstate ${ESTADO_CLS[st] || ''}" data-prop="estado">${ESTADOS.map(([v, l]) => `<option value="${esc(v)}"${v === st ? ' selected' : ''}>${l}</option>`).join('')}</select></span></div>
+    ${ESTADO_VISIBLE ? `<div class="prow"><span class="pk">${I.state}Estado</span><span class="pv"><select class="pstate ${ESTADO_CLS[st] || ''}" data-prop="estado">${ESTADOS.map(([v, l]) => `<option value="${esc(v)}"${v === st ? ' selected' : ''}>${l}</option>`).join('')}</select></span></div>` : ''}
     <div class="prow"><span class="pk">${I.tag}Etiquetas</span><span class="pv tags">${tags}<input class="tag-add" data-tag-add list="tagList" placeholder="+ añadir" autocomplete="off" spellcheck="false"></span></div>
     <div class="prow"><span class="pk">${I.users}Participantes</span><span class="pv"><input class="pinput" data-prop="participantes" value="${esc(p.participantes || '')}" placeholder="Vacío" autocomplete="off"></span></div>
     ${reunionParticipantesHtml(a)}
@@ -894,7 +915,7 @@ function tblProyTxt(a) { const pr = tblProy(a), ws = (a.props || {}).workstream;
 function tblCols() {
   const as = allAudios();
   const proy = (S.vocab || []).length > 0 || as.some(a => tblProy(a));
-  return { proy, carpeta: !proy, tags: as.some(a => ((a.props || {}).etiquetas || []).length > 0), estado: as.some(a => !!(a.props || {}).estado) };
+  return { proy, carpeta: !proy, tags: as.some(a => ((a.props || {}).etiquetas || []).length > 0), estado: ESTADO_VISIBLE && as.some(a => !!(a.props || {}).estado) };
 }
 function tblProyectos() {
   const s = new Map();
@@ -1176,5 +1197,5 @@ export {
   applyTab, closePop, closeSlash, CONSENT_TEXT, curAudio, favHtml, fIcon, fillTagList, flushNotes, iconOf,
   importFiles, isFav, loadVocab, onSummaryJobs, openPalette, openVocabEditor, pageTitle, propsHtml, pushRecent,
   renderMeetChip, renderSideNav, saveProps, tabsHtml, tblProyTxt, titleOf, titleRowHtml, viewCalendar, viewTable,
-  vocabFit, vocabOf, vocabOptions, welcomeCard, wsPatch, wsSelect,
+  vocabCaben, vocabFit, vocabOf, vocabOptions, welcomeCard, wsPatch, wsSelect,
 };
