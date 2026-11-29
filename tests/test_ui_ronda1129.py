@@ -785,12 +785,15 @@ class Ronda1129Tests(unittest.TestCase):
     def test_aplicar_manda_el_corte_del_servidor(self):
         """«Aplicarles también»: el `corte` que dio /api/conservar/anteriores (el motor de verdad) va en /aplicar.
         Aplicar se intercepta: borrar audios de los tests no es lo que se prueba."""
-        antes, mandado = {}, []
+        antes, mandado, cortes = {}, [], []
         self.api("/api/settings", {"audio_defecto": "3-dias"})  # lo de serie (otro test puede haberlo cambiado)
 
         def anteriores(route):
+            # la interfaz puede pedirlo más de una vez (al abrir y al repintar): vale el de la respuesta que enseña, y
+            # en Windows pueden llegar en otro orden (CI del 29/11/2026: dos cortes con 1 s de diferencia)
             r = route.fetch()
             antes.update(r.json())
+            cortes.append(r.json()["corte"])
             route.fulfill(response=r)
 
         def aplicar(route):
@@ -808,7 +811,9 @@ class Ronda1129Tests(unittest.TestCase):
         pg.click("#agAudioAntes [data-aud-aplicar]")
         pg.click(f"text=Sí, a las {antes['n']}")
         self.toast_con(pg, "reuniones anteriores")
-        self.assertEqual(mandado, [{"pol": "3-dias", "n": antes["n"], "corte": antes["corte"]}])
+        self.assertEqual(len(mandado), 1)
+        self.assertEqual({k: mandado[0][k] for k in ("pol", "n")}, {"pol": "3-dias", "n": antes["n"]})
+        self.assertIn(mandado[0].get("corte"), cortes)  # el que dio el servidor, no uno de la interfaz
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     def buscar(self, arbol, path):
