@@ -66,7 +66,8 @@ class Ajustes:
                 d["summary_extra"] = (s["extra"] or "").strip()[:500]
             if "meeting_detect" in b:
                 d["meeting_detect"] = bool(b["meeting_detect"])
-            for k in ("outlook_on", "rec_aviso"):  # reuniones: calendario de Outlook y aviso flotante
+            # reuniones: calendario de Outlook, aviso flotante y parar al colgar (petición 1 de la ronda del 29/11)
+            for k in ("outlook_on", "rec_aviso", "parar_al_colgar"):
                 if k in b:
                     d[k] = bool(b[k])
             if "live_auto" in b:

@@ -94,7 +94,7 @@ from paquete import (  # noqa: F401 (fachada: server.X sigue valiendo)
     build_package, de_un_nombre_anterior, desktop_dir, DONAR_URL, export_code, EXPORT_DIR, license_name, open_dir,
     package_version, PKG_ROOT, REPO_URL, TENCA_URL)
 from app_grabar import (  # noqa: F401 (fachada: server.X sigue valiendo)
-    Grabar, REC_ARRANQUE_S, teams_estado)
+    Grabar, REC_ARRANQUE_S, llamada_estado, teams_estado)
 from app_reuniones import (  # noqa: F401 (fachada: server.X sigue valiendo)
     Reuniones)
 from app_listas import (  # noqa: F401 (fachada: server.X sigue valiendo)
@@ -142,7 +142,7 @@ import salidas  # noqa: F401,E402
 import window as window_mod  # noqa: F401,E402
 from bandeja import Bandeja  # noqa: F401,E402
 from common import local_opener, read_token  # noqa: F401,E402
-from recording import disco_al_empezar, teams_mic_estado  # noqa: F401,E402
+from recording import disco_al_empezar, llamada_mic_estado, teams_mic_estado  # noqa: F401,E402
 
 
 SERVER, WINDOW = None, None  # los pone main(): el servidor HTTP y la ventana propia (None si se abre en Edge)

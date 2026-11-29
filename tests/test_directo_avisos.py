@@ -406,6 +406,144 @@ class FinTests(unittest.TestCase):
         self.assertEqual(set(acciones), {None})
 
 
+class LlamadaMicTests(unittest.TestCase):
+    """Ronda del 29/11/2026, petición 1: el fin de la llamada con cualquier app que use el micro."""
+    now = 1_800_000_000.0
+
+    def ft(self, hace_s):
+        return int((self.now - hace_s + 11644473600) * 10_000_000)
+
+    def test_cualquier_app_menos_tenca_y_las_de_siempre(self):
+        zoom = ("C:#Users#u#AppData#Roaming#Zoom#bin#Zoom.exe", self.ft(600), 0)
+        chrome = ("C:#Program Files#Google#Chrome#Application#chrome.exe", self.ft(300), 0)
+        wa = ("5319275A.WhatsAppDesktop_cv1g1gvanyjgm", self.ft(200), 0)  # empaquetada sin .exe conocido
+        tenca = ("C:#Users#u#Tenca#python#pythonw.exe", self.ft(100), 0)
+        krisp = ("C:#Program Files#Krisp#krisp.exe", self.ft(5 * 3600), 0)  # lo tiene abierto desde el arranque
+        imgs = {"zoom.exe", "chrome.exe", "pythonw.exe", "krisp.exe"}
+        desde = self.now - 3600 - 600  # empezó a grabar hace 10 min
+        self.assertEqual(recording.llamada_mic([zoom, tenca, krisp], self.now, imgs, desde), ("uso", {zoom[0]}))
+        self.assertEqual(recording.llamada_mic([chrome], self.now, imgs, desde), ("uso", {chrome[0]}))
+        self.assertEqual(recording.llamada_mic([wa], self.now, imgs, desde), ("uso", {wa[0]}))
+        # solo Tenca y lo de siempre: libre (sin ellos, el micro nunca quedaría libre)
+        self.assertEqual(recording.llamada_mic([tenca, krisp], self.now, imgs, desde), ("libre", set()))
+        # sin `desde` (sin saber cuándo empezó a grabar), lo de siempre sí cuenta
+        self.assertEqual(recording.llamada_mic([krisp], self.now, imgs), ("uso", {krisp[0]}))
+        # cerrada la app (su proceso ya no está) o colgada (con su hora de fin)
+        self.assertEqual(recording.llamada_mic([zoom], self.now, {"explorer.exe"}, desde), ("libre", set()))
+        self.assertEqual(recording.llamada_mic([(zoom[0], zoom[1], self.ft(3))], self.now, imgs, desde),
+                         ("libre", set()))
+        # no se sabe qué procesos hay: duda (pero la empaquetada sin .exe conocido no lo necesita)
+        with mock.patch.object(recording, "running_images", lambda: None):
+            self.assertEqual(recording.llamada_mic([zoom], self.now, None, desde), ("duda", set()))
+            self.assertEqual(recording.llamada_mic([zoom, wa], self.now, None, desde), ("uso", {wa[0]}))
+
+    def test_nombres(self):
+        self.assertEqual(recording.nombre_app("MSTeams_8wekyb3d8bbwe"), "Teams")
+        self.assertEqual(recording.nombre_app("C:#Program Files#Google#Chrome#Application#chrome.exe"), "Chrome")
+        self.assertEqual(recording.nombre_app("5319275A.WhatsAppDesktop_cv1g1gvanyjgm"), "WhatsApp")
+        self.assertEqual(recording.nombre_app("C:#Apps#Raro#llamadas.exe"), "llamadas")
+        self.assertEqual(recording.nombre_app("Contoso.Llamadas_abc123"), "Llamadas")
+        self.assertTrue(recording.es_teams("MSTeams_8wekyb3d8bbwe"))
+        self.assertTrue(recording.es_teams("C:#Users#u#AppData#Local#Microsoft#Teams#current#Teams.exe"))
+        self.assertFalse(recording.es_teams("C:#Apps#steams.exe".replace("steams", "zoom")))
+        self.assertTrue(recording.es_tenca("C:#Python312#python.exe"))
+        self.assertFalse(recording.es_tenca("MSTeams_8wekyb3d8bbwe"))
+
+    def test_fuera_de_windows_duda(self):
+        with mock.patch.object(recording, "WINDOWS", False):
+            self.assertEqual(recording.llamada_mic_estado(0.0), ("duda", set()))
+
+
+class FinDeLlamadaAppsTests(unittest.TestCase):
+    ZOOM = "C:#Users#u#AppData#Roaming#Zoom#bin#Zoom.exe"
+    TEAMS = "MSTeams_8wekyb3d8bbwe"
+
+    def setUp(self):
+        self.f, self.t = da.FinDeLlamada(), 0.0
+
+    def tic(self, mic, apps, dt=8.0, ventana=None, voz=None):
+        self.t += dt
+        return self.f.tic("a.wav", self.t, mic, lambda: set() if ventana is None else ventana, apps=apps, voz_s=voz)
+
+    def test_zoom_con_una_ventana_de_teams_abierta_propone(self):
+        for _ in range(int(20 * 60 / 8)):
+            self.tic("uso", {self.ZOOM}, ventana={"Otra reunión"})
+        acciones = [self.tic("libre", set(), dt=1.0, ventana={"Otra reunión"}) for _ in range(8)]
+        self.assertIn("propone", acciones)
+        self.assertEqual(self.f.nombre(), "Zoom")
+
+    def test_teams_con_su_ventana_abierta_sigue_sin_proponer(self):
+        for _ in range(int(20 * 60 / 8)):
+            self.tic("uso", {self.TEAMS}, ventana={"Comité"})
+        acciones = [self.tic("libre", set(), dt=1.0, ventana={"Comité"}) for _ in range(60)]
+        self.assertEqual(set(acciones), {None})
+
+    def test_otra_app_en_la_cuenta_atras_es_la_siguiente(self):
+        # cuelgas Zoom y entras en Teams antes de que acabe la cuenta: sigue y para
+        for _ in range(int(20 * 60 / 8)):
+            self.tic("uso", {self.ZOOM})
+        for _ in range(8):
+            self.tic("libre", set(), dt=1.0)
+        self.assertIsNotNone(self.f.quedan(self.t))
+        acciones = [self.tic("uso", {self.TEAMS}, dt=1.0, ventana={"Seguimiento"}) for _ in range(31)]
+        self.assertIn("para", acciones)
+        self.assertNotIn("cancela", acciones)
+        # la misma app que vuelve: cancela
+        self.setUp()
+        for _ in range(int(20 * 60 / 8)):
+            self.tic("uso", {self.ZOOM})
+        for _ in range(8):
+            self.tic("libre", set(), dt=1.0)
+        self.assertEqual(self.tic("uso", {self.ZOOM}, dt=1.0), "cancela")
+
+    def test_grabar_con_tiempo_antes_de_la_llamada(self):
+        # pulsas Grabar 10 min antes y esperas callado: la llamada es la de esta grabación (antes, con 2 min, no)
+        for _ in range(int(600 / 8)):
+            self.tic("libre", set(), voz=5.0)
+        for i in range(int(30 * 60 / 8)):  # la voz cuenta desde que se graba: en la llamada sigue subiendo
+            self.tic("uso", {self.ZOOM}, voz=5.0 + 4.0 * i)
+        acciones = [self.tic("libre", set(), dt=1.0) for _ in range(8)]
+        self.assertIn("propone", acciones)
+
+    def test_reunion_presencial_con_voz_antes_no(self):
+        # 10 min de reunión en la sala (voz en el micro) y una llamada de 30 min: no es la de esta grabación
+        for i in range(int(600 / 8)):
+            self.tic("libre", set(), voz=3.0 * i)
+        for i in range(int(30 * 60 / 8)):
+            self.tic("uso", {self.ZOOM}, voz=225.0 + 4.0 * i)
+        acciones = [self.tic("libre", set(), dt=1.0) for _ in range(60)]
+        self.assertEqual(set(acciones), {None})
+
+    def test_sin_voz_pero_mas_de_media_hora_despues_no(self):
+        for _ in range(int(40 * 60 / 8)):
+            self.tic("libre", set(), voz=0.0)
+        for _ in range(int(60 * 60 / 8)):
+            self.tic("uso", {self.ZOOM}, voz=0.0)
+        acciones = [self.tic("libre", set(), dt=1.0) for _ in range(60)]
+        self.assertEqual(set(acciones), {None})
+
+    def test_no_terminar_y_otra_llamada_de_otra_app(self):
+        for _ in range(int(20 * 60 / 8)):
+            self.tic("uso", {self.ZOOM})
+        for _ in range(8):
+            self.tic("libre", set(), dt=1.0)
+        self.assertTrue(self.f.seguir_grabando())
+        self.assertIsNone(self.f.nombre())
+        for _ in range(int(20 * 60 / 8)):
+            self.tic("uso", {self.TEAMS}, ventana={"Seguimiento"})
+        self.assertEqual(self.f.nombre(), "Teams")
+        acciones = [self.tic("libre", set(), dt=1.0) for _ in range(8)]
+        self.assertIn("propone", acciones)
+
+
+class CalladaVozTests(unittest.TestCase):
+    def test_cuenta_la_voz_del_micro(self):
+        c = da.Callada()
+        t = alimentar(c, 30, mic=-20.0)  # hablando
+        t = alimentar(c, 60, mic=-58.0, t0=t)  # ruido de la sala
+        self.assertAlmostEqual(c.voz_s, 30.0 - 0.25, delta=0.3)  # la primera lectura no tiene intervalo
+
+
 class TeamsMicTests(unittest.TestCase):
     now = 1_800_000_000.0
 
@@ -792,19 +930,31 @@ class ServidorTests(unittest.TestCase):
         self.reloj = [1000.0]
         self.mic = ["uso"]
         self.ventana = [set()]
+        self.apps = [None]  # None: sin saber qué app (como antes, Teams)
+        self.avisos = []  # los aviso.py --fin-llamada que se abren
         self.patches = contextlib.ExitStack()
         self.addCleanup(self.patches.close)
         for target, attr, val in ((server, "notify", lambda t, b: self.notas.append((t, b))),
                                   (server, "cue", lambda k: None), (server, "log", self.logs.append),
                                   (server, "rel_of", lambda p: os.path.basename(p)),
-                                  (server, "teams_estado", lambda: (self.mic[0], lambda: self.ventana[0])),
+                                  (server, "llamada_estado",
+                                   lambda empezo=None: (self.mic[0], lambda: self.ventana[0], self.apps[0])),
+                                  (server.subprocess, "Popen", self._popen),
                                   (server.time, "monotonic", lambda: self.reloj[0])):
             self.patches.enter_context(mock.patch.object(target, attr, val))
 
-    def tic(self, mic, dt=8.0):
+    def _popen(self, cmd, **kw):
+        p = types.SimpleNamespace(cmd=cmd, kw=kw, vivo=True)
+        p.poll = lambda: None if p.vivo else 0
+        p.terminate = lambda: setattr(p, "vivo", False)
+        self.avisos.append(p)
+        return p
+
+    def tic(self, mic, dt=8.0, apps=None, ventana=None):
         self.reloj[0] += dt
         self.mic[0] = mic
-        self.ventana[0] = {"Comité"} if mic == "uso" else set()
+        self.ventana[0] = ({"Comité"} if mic == "uso" else set()) if ventana is None else ventana
+        self.apps[0] = apps
         self.app._fin_llamada_tic()
 
     def test_estado_lleva_los_avisos(self):
@@ -820,8 +970,14 @@ class ServidorTests(unittest.TestCase):
             self.tic("uso")
         for _ in range(12):
             self.tic("libre", dt=1.0)
-        self.assertEqual(self.app.rec_status({})["fin_llamada"]["app"], "Teams")
+        self.assertIsNone(self.app.rec_status({})["fin_llamada"]["app"])  # sin saber qué app
         self.assertTrue(any("La llamada ha terminado" == t for t, _ in self.notas), self.notas)
+        # el aviso flotante de Tenca, siempre visible, con la cuenta atrás (petición 1 de la ronda del 29/11/2026)
+        self.assertEqual(len(self.avisos), 1)
+        cmd = self.avisos[0].cmd
+        self.assertTrue(cmd[1].endswith("aviso.py") and "--fin-llamada" in cmd, cmd)
+        self.assertEqual(cmd[cmd.index("--titulo") + 1], "La llamada ha terminado")
+        self.assertEqual(cmd[cmd.index("--quedan") + 1], "30")
         rec = self.app.rec
         self.app.vigia.avisado = "Teams"
         visto = []
@@ -854,14 +1010,63 @@ class ServidorTests(unittest.TestCase):
         self.assertEqual(self.app.rec.stopped, 0)
         self.assertIsNone(self.app.rec_status({})["fin_llamada"])
 
-    def test_con_la_deteccion_de_llamadas_apagada_no(self):
-        self.ajustes["meeting_detect"] = False
+    def test_con_parar_al_colgar_apagado_no(self):
+        self.ajustes["parar_al_colgar"] = False
         for _ in range(int(20 * 60 / 8)):
             self.tic("uso")
         for _ in range(60):
             self.tic("libre", dt=1.0)
         self.assertEqual(self.app.rec.stopped, 0)
         self.assertIsNone(self.app.rec_status({})["fin_llamada"])
+        self.assertEqual(self.avisos, [])
+
+    def test_con_la_deteccion_de_llamadas_apagada_si(self):
+        # hasta el 29/11/2026 «Avisarme si estoy en una llamada» apagado apagaba también esto; ahora va aparte
+        self.ajustes["meeting_detect"] = False
+        rec = self.app.rec
+        for _ in range(int(20 * 60 / 8)):
+            self.tic("uso")
+        for _ in range(40):
+            self.tic("libre", dt=1.0)
+        self.assertEqual(rec.stopped, 1)
+
+    def test_una_llamada_de_zoom_con_una_ventana_de_teams_abierta(self):
+        # cualquier app que use el micro (petición 1): una de Zoom, con la ventana de otra reunión de Teams abierta
+        zoom = {"C:#Users#u#AppData#Roaming#Zoom#bin#Zoom.exe"}
+        rec = self.app.rec
+        for _ in range(int(20 * 60 / 8)):
+            self.tic("uso", apps=zoom, ventana={"Seguimiento semanal"})
+        self.assertEqual(self.app.fin_llamada.nombre(), "Zoom")
+        for _ in range(8):
+            self.tic("libre", dt=1.0, apps=set(), ventana={"Seguimiento semanal"})
+        s = self.app.rec_status({})
+        self.assertEqual(s["fin_llamada"]["app"], "Zoom")
+        self.assertEqual(self.avisos[-1].cmd[self.avisos[-1].cmd.index("--titulo") + 1],
+                         "La llamada de Zoom ha terminado")
+        self.assertTrue(any("llamada en curso con Zoom" in x for x in self.logs), self.logs)
+        for _ in range(31):
+            self.tic("libre", dt=1.0, apps=set(), ventana={"Seguimiento semanal"})
+        self.assertEqual(rec.stopped, 1)
+
+    def test_si_la_llamada_sigue_se_cierra_el_aviso(self):
+        for _ in range(int(20 * 60 / 8)):
+            self.tic("uso")
+        for _ in range(8):
+            self.tic("libre", dt=1.0)
+        self.assertEqual(len(self.avisos), 1)
+        self.tic("uso", dt=1.0)
+        self.assertFalse(self.avisos[0].vivo)
+        self.assertEqual(self.app.rec.stopped, 0)
+
+    def test_no_terminar_desde_la_app_cierra_el_aviso_y_desde_el_aviso_no(self):
+        for _ in range(int(20 * 60 / 8)):
+            self.tic("uso")
+        for _ in range(8):
+            self.tic("libre", dt=1.0)
+        self.app.rec_seguir({"origen": "aviso"})  # el propio aviso lo dice y se cierra solo
+        self.assertTrue(self.avisos[0].vivo)
+        self.app.rec_seguir({})
+        self.assertFalse(self.avisos[0].vivo)
 
     def test_si_ya_se_paro_a_mano_no_hace_nada(self):
         for _ in range(int(20 * 60 / 8)):
@@ -877,7 +1082,7 @@ class ServidorTests(unittest.TestCase):
         # «Parar» a mano y otra grabación nueva justo entre la decisión de parar y la parada: la nueva no se toca
         nueva = FakeRec(os.path.join(self.tree, "nueva.wav"))
 
-        def tic(grabacion, now, mic, ventana_fn=None):
+        def tic(grabacion, now, mic, ventana_fn=None, apps=None, voz_s=None):
             self.app.rec = nueva
             return "para"
         self.app.fin_llamada.tic = tic
@@ -885,6 +1090,21 @@ class ServidorTests(unittest.TestCase):
         self.assertIs(self.app.rec, nueva)
         self.assertEqual(nueva.stopped, 0)
         self.assertIsNone(self.app.parada_auto)
+
+    def test_llamada_estado_de_prueba(self):
+        self.patches.close()
+        tmp = os.path.join(self.tree, "teams.json")
+        with mock.patch.dict(os.environ, {"CHULETA_PRUEBAS_TEAMS": tmp}):
+            self.assertEqual(server.llamada_estado(1000.0)[::2], ("duda", None))
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write('{"mic": "libre", "ventanas": [], "apps": []}')
+            mic, v, apps = server.llamada_estado(1000.0)
+            self.assertEqual((mic, v(), apps), ("libre", set(), set()))
+        # de verdad: el registro de este PC, desde una hora antes de empezar a grabar
+        visto = []
+        with mock.patch.object(server, "llamada_mic_estado", lambda desde=None: visto.append(desde) or ("uso", {"x"})):
+            self.assertEqual(server.llamada_estado(10000.0)[::2], ("uso", {"x"}))
+        self.assertEqual(visto, [10000.0 - recording.LLAMADA_ANTES_S])
 
     def test_teams_estado_de_prueba(self):
         self.patches.close()

@@ -651,6 +651,83 @@ def teams_mic(entries, now=None, images=None):
     return estado
 
 
+# --- fin de la llamada que se graba, con cualquier app (ronda del 29/11/2026, petición 1: «que funcione con cualquier
+# app que use el micro, no solo con Teams»). La llamada es cualquier programa con el micro abierto salvo Tenca (su
+# grabadora es un Python) y los que ya lo tenían abierto mucho antes de grabar: Krisp, NVIDIA Broadcast o un asistente
+# de voz lo tienen siempre, y con ellos el micro nunca quedaría «libre».
+LLAMADA_ANTES_S = 3600.0
+NOMBRES_APP = (("msteams", "Teams"), ("teams.exe", "Teams"), ("zoom", "Zoom"), ("webex", "Webex"),
+               ("ciscocollab", "Webex"), ("slack", "Slack"), ("skype", "Skype"), ("whatsapp", "WhatsApp"),
+               ("discord", "Discord"), ("chrome.exe", "Chrome"), ("msedge.exe", "Edge"), ("firefox.exe", "Firefox"),
+               ("brave.exe", "Brave"), ("opera.exe", "Opera"), ("telegram", "Telegram"), ("signal", "Signal"),
+               ("gotomeeting", "GoTo"), ("goto.exe", "GoTo"), ("ringcentral", "RingCentral"))
+
+
+def es_tenca(name):
+    """La entrada es de un Python: la grabadora de Tenca abre el micro para grabar y nunca es «la llamada»."""
+    exe = name.rsplit("#", 1)[-1].lower() if "#" in name else ""
+    return exe.startswith("python")
+
+
+def es_teams(name):
+    low = str(name or "").lower()
+    return "msteams" in low or low.endswith("teams.exe") or "#teams.exe" in low
+
+
+def nombre_app(name):
+    """Cómo se llama la app de una entrada del registro, para el aviso («La llamada de Zoom ha terminado»)."""
+    low = str(name or "").lower()
+    hit = next((label for k, label in NOMBRES_APP if k in low), None)
+    if hit:
+        return hit
+    if "#" in low:  # NonPackaged: el nombre del .exe
+        exe = name.rsplit("#", 1)[-1]
+        return exe[:-4] if exe.lower().endswith(".exe") else exe
+    return name.split("_", 1)[0].split(".")[-1] or name  # empaquetada: «5319275A.WhatsAppDesktop_cv1g…» -> la app
+
+
+def llamada_mic(entries, now=None, images=None, desde=None):
+    """El micro de la llamada que se graba, con cualquier app, según las entradas del registro (nombre,
+    LastUsedTimeStart, LastUsedTimeStop): (estado, apps), con apps las entradas que lo tienen abierto.
+      "uso"   alguna app (no Tenca) lo tiene abierto: empezó hace menos de MIC_MAX_AGE_S, no antes de `desde` (epoch;
+              lo abierto desde antes es de un programa que lo tiene siempre, ver LLAMADA_ANTES_S) y, si se sabe qué
+              .exe es, ese proceso sigue en marcha;
+      "libre" ninguna: lo soltaron, o figuraba abierto pero su proceso ya no está (cerrar la app también es colgar);
+      "duda"  una entrada lo tiene abierto y no se sabe qué procesos hay (tasklist falló)."""
+    estado, apps = "libre", set()
+    desde_ft = None if desde is None else int((float(desde) + 11644473600) * 10_000_000)
+    for name, start, stop in entries:
+        if es_tenca(name) or not mic_in_use(start, stop, now):
+            continue
+        try:
+            if desde_ft is not None and int(start) < desde_ft:
+                continue
+        except (TypeError, ValueError):
+            continue
+        exes = entry_exes(name)
+        if exes:
+            if images is None:
+                images = running_images()
+            if images is None:
+                estado = "duda"
+                continue
+            if not any(e in images for e in exes):
+                continue
+        apps.add(name)
+    return ("uso" if apps else estado), apps
+
+
+def llamada_mic_estado(desde=None):
+    """llamada_mic con el registro de este PC: ("duda", set()) si no se puede leer (o fuera de Windows: nunca se para
+    nada)."""
+    if not WINDOWS:
+        return "duda", set()
+    try:
+        return llamada_mic(mic_entries(), desde=desde)
+    except Exception:
+        return "duda", set()
+
+
 def teams_mic_estado():
     """teams_mic con el registro de este PC; "duda" si no se puede leer (o fuera de Windows: nunca se para nada)."""
     if not WINDOWS:

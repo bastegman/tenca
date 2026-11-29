@@ -182,7 +182,9 @@ class AvisosDirectoE2E(unittest.TestCase):
         """El micro de Teams y los títulos de sus ventanas de reunión, como los leería la app."""
         tmp = cls.teams + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"mic": mic, "ventanas": list(ventanas)}, f)
+            # y qué app tiene el micro (llamada_estado, ronda del 29/11/2026): Teams mientras dura la llamada
+            json.dump({"mic": mic, "ventanas": list(ventanas),
+                       "apps": ["MSTeams_8wekyb3d8bbwe"] if mic == "uso" else []}, f)
         os.replace(tmp, cls.teams)
 
     def api(self, path, body=None):
@@ -299,7 +301,10 @@ class AvisosDirectoE2E(unittest.TestCase):
                              timeout=10000)
         # el log se escribe después de parar (y en Windows, del pitido, que suena sin hilo aparte): la interfaz puede
         # verlo parado antes; en la CI de dos-pistas (Windows) faltó así 2 veces de 6
-        self.esperar(lambda: "parada al terminar la llamada de Teams" in self.log(), 10, "la línea del log")
+        self.esperar(lambda: "parada al terminar la llamada" in self.log(), 10, "la línea del log")
+        log = self.log()
+        self.assertIn("llamada en curso con Teams", log)
+        self.assertIn("La llamada de Teams ha terminado: se para la grabación", log)
         self.esperar(lambda: not any(j.get("live") and j["status"] == "running" for j in self.api("/api/jobs")["jobs"]),
                      60, "el directo termina")
         with open(os.path.join(self.root, *rel.split("/")), "rb") as f:

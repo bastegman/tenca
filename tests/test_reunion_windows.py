@@ -65,6 +65,7 @@ class FakeNotas(ThreadingHTTPServer):
     """Lo que el aviso necesita del servidor: /api/rec/status y /api/rec/toggle."""
     daemon_threads = True
     recording, fail = False, False
+    fin = None  # fin_llamada de /api/rec/status (aviso.py --fin-llamada)
 
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
@@ -85,7 +86,7 @@ class FakeHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/api/rec/status"):
-            return self._json({"recording": self.server.recording})
+            return self._json({"recording": self.server.recording, "fin_llamada": self.server.fin})
         self._json({"error": "no"}, 404)
 
     def do_POST(self):
@@ -101,6 +102,9 @@ class FakeHandler(BaseHTTPRequestHandler):
                 return self._json({"error": "Esa reunión ya no está en curso: graba desde «Grabar» si sigues en ella."},
                                   400)
             return self._json({"recording": True, "path": "Reuniones/y.wav", "workstream": None})
+        if self.path == "/api/rec/seguir":  # «No terminar» del aviso de fin de llamada
+            self.server.fin = None
+            return self._json({"ok": True, "seguia": True, "grabando": True})
         if self.path == "/api/rec/elegir":  # «Cambiar»: la tarjeta de Grabar de la app
             return self._json({"ok": True, "tarjeta": 1})
         if self.path == "/api/rec/toggle":
@@ -246,6 +250,59 @@ class AvisoTests(unittest.TestCase):
                     return list(self.srv.posts)
             time.sleep(0.1)
         return []
+
+    def abrir_fin(self, nombre, *extra, segundos=20):
+        est = os.path.join(ART, f"estado-{nombre}.json")
+        if os.path.exists(est):
+            os.remove(est)
+        cmd = [sys.executable, AVISO, "--puerto", str(self.port), "--fin-llamada", "--titulo",
+               "La llamada de Zoom ha terminado", "--quedan", "30", "--segundos", str(segundos), "--estado", est,
+               *extra]
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        self.procs.append(p)
+        return p, est
+
+    def test_fin_de_llamada_cuenta_atras_encima_y_no_terminar(self):
+        """Ronda del 29/11/2026, petición 1: al colgar, un aviso de Tenca siempre visible (encima de las demás
+        ventanas, sin quitar el foco) con la cuenta atrás del servidor y «No terminar» (POST /api/rec/seguir)."""
+        trabajo = VentanaDeTrabajo()
+        self.srv.recording, self.srv.fin = True, {"app": "Zoom", "quedan_s": 25}
+        p, est = self.abrir_fin("fin-llamada", "--auto-grabar-ms", "3500")
+        e = self.estado(est)
+        x, y, w, h = e["geometry"]
+        png = captura(os.path.join(ART, "aviso-fin-llamada.png"), (x, y, w, h))
+        trabajo.cerrar()
+        self.assertTrue(os.path.isfile(png))
+        self.assertEqual(e["titulo"], "La llamada de Zoom ha terminado")
+        self.assertRegex(e["sub"], r"^Paro la grabación en \d+ s$")
+        self.assertIn("no_terminar", e["botones"], e)
+        self.assertTrue(e.get("exstyle", 0) & 0x8, e)  # WS_EX_TOPMOST: encima de las demás ventanas
+        self.assertTrue(e.get("exstyle", 0) & 0x08000000, e)  # WS_EX_NOACTIVATE: no le quita el foco a la llamada
+        l, t, r, b = e["area_trabajo"]
+        self.assertTrue(l <= x and x + w <= r and t <= y and y + h <= b, e)  # entera a la vista
+        res = self.resultado(p)
+        self.assertEqual(res["resultado"], "seguir", res)
+        self.assertEqual([(q["path"], q["body"]) for q in self.srv.posts], [("/api/rec/seguir", {"origen": "aviso"})])
+
+    def test_fin_de_llamada_se_para_y_lo_dice(self):
+        self.srv.recording, self.srv.fin = True, {"app": "Zoom", "quedan_s": 2}
+        p, est = self.abrir_fin("fin-parada")
+        self.estado(est)
+        time.sleep(2.5)
+        self.srv.recording, self.srv.fin = False, None
+        res = self.resultado(p)
+        self.assertEqual(res["resultado"], "parada", res)
+        self.assertEqual(self.srv.posts, [])
+
+    def test_fin_de_llamada_la_llamada_sigue(self):
+        self.srv.recording, self.srv.fin = True, {"app": "Zoom", "quedan_s": 20}
+        p, est = self.abrir_fin("fin-sigue")
+        self.estado(est)
+        time.sleep(2.5)
+        self.srv.fin = None  # el servidor quitó su aviso: la llamada sigue
+        res = self.resultado(p)
+        self.assertEqual(res["resultado"], "cancelada", res)
+        self.assertEqual(self.srv.posts, [])
 
     def test_con_ocultar_captura_no_sale_al_compartir_pantalla(self):
         """«Al compartir pantalla» (ítem 18): el aviso, que sale justo al empezar una llamada con el nombre de la

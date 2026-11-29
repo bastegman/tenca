@@ -105,7 +105,7 @@ class AjustesRarosTests(unittest.TestCase):
     def test_ningun_valor_de_otro_tipo_impide_arrancar_ni_rompe_la_interfaz(self):
         """El fuzz del review (583 casos): antes, 21 sin arrancar y 58 con alguna lectura rota."""
         casos = list(casos_de_tipo())
-        self.assertEqual(len(casos), 583)  # si cambia DEFAULT_SETTINGS, el fuzz crece con él
+        self.assertEqual(len(casos), 592)  # si cambia DEFAULT_SETTINGS, el fuzz crece con él (+9: parar_al_colgar)
         malos = []
         for keys, malo in casos:
             fallos, _ = self.probar(keys, malo)

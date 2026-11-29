@@ -242,6 +242,9 @@ DEFAULT_SETTINGS = {
     # «Probar») o no deja ("deniega"); "" = sin comprobar. Lo apunta calendario.py (Object Model Guard)
     "outlook_asistentes": "",
     "rec_aviso": True,        # aviso flotante «Grabar / ✕» al detectar una llamada (calendario.py + aviso.py)
+    # al colgar la llamada que se graba (cualquier app que use el micro), «paro en 30 s · No terminar» y se para sola
+    # (directo_avisos.FinDeLlamada; ronda del 29/11/2026, petición 1). Hasta entonces dependía de meeting_detect
+    "parar_al_colgar": True,
     "summary_auto": True,     # resumen con IA al terminar de transcribir una reunion reciente
     # ...tambien si se transcribio en local (consentimiento: el resumen manda el texto al proveedor de la nube). Sin
     # el, lo transcrito en local no sale del PC por el resumen automatico (Jobs.auto_summary)

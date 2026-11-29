@@ -31,7 +31,8 @@ from listas import (LIVE_PRESETS, SIN_AUDIO, _con_o_sin, _norm_dir, _project_dir
                     find_vocab, list_vocab, perfil_de, perfil_folder, read_vocab, update_perfil)
 import pistas
 from paquete import desktop_dir
-from recording import Cortes, RecorderProcess, cue, disco_al_empezar, notify, teams_mic_estado
+from recording import (LLAMADA_ANTES_S, Cortes, RecorderProcess, cue, disco_al_empezar, llamada_mic_estado, notify,
+                       teams_mic_estado)
 from rutas import APP_DIR, BUILD, DATA_DIR, LINKS, alias_of, in_app_dir, rel_of, root_name, safe
 
 
@@ -56,6 +57,26 @@ def teams_estado():
         v = d.get("ventanas")
         return str(d.get("mic") or "duda"), lambda: None if v is None else set(v)
     return teams_mic_estado(), calendario.teams_reuniones
+
+
+def llamada_estado(empezo=None):
+    """(micro de la llamada, títulos de las ventanas de reunión de Teams, apps con el micro abierto) para
+    directo_avisos.FinDeLlamada, con cualquier app que use el micro (ronda del 29/11/2026, petición 1; hasta entonces
+    solo Teams: teams_estado). empezo: cuándo empezó la grabación (epoch): lo que ya tenía el micro abierto desde más
+    de LLAMADA_ANTES_S antes no es la llamada. CHULETA_PRUEBAS_TEAMS (solo los E2E): el JSON de teams_estado, con
+    "apps": [...] opcional (sin ella, None: como antes, solo Teams)."""
+    fake = os.environ.get("CHULETA_PRUEBAS_TEAMS")
+    if fake:
+        mic, ventana_fn = teams_estado()
+        try:
+            with open(fake, encoding="utf-8") as f:
+                apps = json.load(f).get("apps")
+        except (OSError, ValueError, AttributeError):
+            apps = None
+        return mic, ventana_fn, (set(apps) if isinstance(apps, list) else None)
+    desde = None if empezo is None else float(empezo) - LLAMADA_ANTES_S
+    mic, apps = llamada_mic_estado(desde)
+    return mic, calendario.teams_reuniones, apps
 
 
 class Grabar:
@@ -400,7 +421,8 @@ class Grabar:
             # avisos de la franja del directo (B6): fuente callada y «paro en 30 s»
             out["callada"] = r.callada.estado(time.monotonic()) if getattr(r, "callada", None) else {}
             quedan = self.fin_llamada.quedan(time.monotonic())
-            out["fin_llamada"] = {"app": "Teams", "quedan_s": quedan} if quedan is not None else None
+            nombre = getattr(self.fin_llamada, "nombre", lambda: None)()  # «Zoom», «Teams o Chrome»… o None
+            out["fin_llamada"] = {"app": nombre, "quedan_s": quedan} if quedan is not None else None
         elif m and m.alive():
             out.update(m.status)
         p = self.parada_auto

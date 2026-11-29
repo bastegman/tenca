@@ -6,8 +6,9 @@ alimentan lecturas que la app ya hace (el estado de la grabadora cada 0,25 s, el
 
 1. Callada: el micro o el sonido del ordenador llevan más de un minuto sin recibir nada («El micro no recibe sonido
    desde hace 1 min»). Ver la clase para el criterio y por qué no salta en los silencios normales de una reunión.
-2. FinDeLlamada: la llamada de Teams que se estaba grabando ha terminado (o se ha cerrado Teams): «paro en 30 s · No
-   terminar». Nunca para si la llamada sigue o si la lectura duda.
+2. FinDeLlamada: la llamada que se estaba grabando ha terminado (o se ha cerrado su app), con cualquier app que use el
+   micro (hasta el 29/11/2026, solo Teams): «paro en 30 s · No terminar». Nunca para si la llamada sigue o si la lectura
+   duda.
 3. Propuesta: con un idioma fijo, lo último suena a otro: «Lo último suena a portugués · Cambiar». Varios bloques
    seguidos, nunca uno suelto, y nunca lo ya rechazado en esa grabación.
 """
@@ -33,6 +34,11 @@ PASO_MAX_S = 2.0    # entre dos lecturas de 0,25 s: un hueco mayor (el PC se dur
 CONFIRMA_S = 5.0    # el micro de Teams suelto y sin sus ventanas al menos esto antes de proponer (las dos señales a la
 #                     vez ya son fuertes; menos espera = menos reuniones seguidas que se cuelan)
 VINCULO_S = 120.0   # la llamada empezó como mucho 2 min después de empezar a grabar: es la de esta grabación
+# ...o más tarde, hasta VINCULO_SIN_VOZ_S, si antes de la llamada el micro casi no oyó voz (VOZ_PREVIA_S): has pulsado
+# Grabar y esperas a que empiece (29/11/2026: «no termina automáticamente después de cortar una call»; con 2 min, una
+# grabación empezada con tiempo nunca se paraba). Una reunión presencial con una llamada en medio sí tiene voz antes
+VINCULO_SIN_VOZ_S = 1800.0
+VOZ_PREVIA_S = 60.0
 PARA_EN_S = 30.0    # «paro en 30 s»
 CUBRE = 0.6         # la llamada cubre al menos el 60 % de lo grabado hasta que terminó (no una llamada corta
 CUBRE_MIN_S = 120.0  # en medio de una reunión presencial) y ha durado al menos 2 min
@@ -59,7 +65,8 @@ def _pruebas():
     except ValueError:
         return
     for k, v in cambios.items():
-        if k in ("AVISO_S", "CONFIRMA_S", "PARA_EN_S", "CUBRE", "CUBRE_MIN_S", "VINCULO_S", "SEGUIDOS_VOZ_S") \
+        if k in ("AVISO_S", "CONFIRMA_S", "PARA_EN_S", "CUBRE", "CUBRE_MIN_S", "VINCULO_S", "SEGUIDOS_VOZ_S",
+                 "VINCULO_SIN_VOZ_S", "VOZ_PREVIA_S") \
                 and isinstance(v, (int, float)):
             globals()[k] = float(v)
 
@@ -103,6 +110,7 @@ class Callada:
         self.llamada_desde = None  # desde cuándo hay una app de reuniones con el micro abierto (lo dice el servidor)
         self.llamada_activa = False  # en esta llamada ya ha sonado algo o has hablado
         self.avisado = set()       # fuentes con el aviso puesto (para el log: una línea al empezar y otra al acabar)
+        self.voz_s = 0.0           # segundos con voz en el micro en esta grabación (FinDeLlamada: ¿había voz antes?)
 
     def feed(self, st, now, en_llamada=False):
         if not isinstance(st, dict) or st.get("t") is None:
@@ -132,6 +140,7 @@ class Callada:
                 self.mic_muerto = None
                 if db > VOZ_DB:
                     self.mic_voz = now
+                    self.voz_s += dt
                     if en_llamada:
                         self.llamada_activa = True
         hablando = self.mic_voz is not None and now - self.mic_voz < HABLA_S
@@ -167,9 +176,13 @@ class Callada:
 
 
 class FinDeLlamada:
-    """¿Ha terminado la llamada de Teams que se estaba grabando? Se llama con cada lectura (tic) y devuelve lo que toca
-    hacer: None, "propone" (enseñar «paro en 30 s»), "cancela" (la llamada sigue o ya no se sabe: se quita el aviso) o
-    "para" (pasados los 30 s sin «No terminar»: parar como un «Parar» normal).
+    """¿Ha terminado la llamada que se estaba grabando? Con cualquier app que use el micro (recording.llamada_mic; hasta
+    el 29/11/2026, solo Teams). Se llama con cada lectura (tic) y devuelve lo que toca hacer: None, "propone" (enseñar
+    «paro en 30 s»), "cancela" (la llamada sigue o ya no se sabe: se quita el aviso) o "para" (pasados los 30 s sin «No
+    terminar»: parar como un «Parar» normal).
+
+    Las ventanas de reunión solo cuentan si la llamada es de Teams (alguna de sus apps): en una de Zoom o del navegador,
+    una ventana de Teams abierta no es la llamada.
 
     Señales: el micro de Teams en el registro de privacidad («uso»: lo tiene abierto; «libre»: lo soltó, con su hora
     de fin, o Teams se ha cerrado; «duda»: no se sabe qué procesos hay) y los títulos de las ventanas de reunión de
@@ -180,10 +193,11 @@ class FinDeLlamada:
     en la misma grabación (revisión del 10/11/2026). Con su misma ventana (has vuelto a entrar) o sin poder leerlas,
     cancela.
 
-    Y la llamada tiene que ser la de esta grabación: empezó como mucho VINCULO_S después de empezar a grabar, cubre al
-    menos CUBRE de lo grabado hasta que terminó y dura CUBRE_MIN_S. Así una llamada en medio de una reunión presencial
-    no para nada (si llega en sus 2 primeros minutos y cubre lo grabado, sí lo propone: la cuenta atrás y el aviso de
-    Windows lo dicen). Tras «No terminar», no se vuelve a proponer hasta que haya otra llamada y termine."""
+    Y la llamada tiene que ser la de esta grabación: empezó como mucho VINCULO_S después de empezar a grabar (o hasta
+    VINCULO_SIN_VOZ_S si hasta entonces el micro oyó menos de VOZ_PREVIA_S de voz: grabar antes de que empiece), cubre
+    al menos CUBRE de lo grabado hasta que terminó y dura CUBRE_MIN_S. Así una llamada en medio de una reunión
+    presencial no para nada (si llega en sus 2 primeros minutos y cubre lo grabado, sí lo propone: la cuenta atrás y
+    el aviso flotante lo dicen). Tras «No terminar», no se vuelve a proponer hasta que haya otra llamada y termine."""
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -193,10 +207,15 @@ class FinDeLlamada:
         self.grabacion, self.inicio, self.ultimo, self.ultimo_uso, self.primer_uso = grabacion, now, now, None, None
         self.en_llamada_s, self.libre_desde, self.para_en, self.seguir = 0.0, None, None, False
         self.titulos, self.parando = set(), False
+        self.apps, self.voz_antes = None, None  # las apps de la llamada (None: no se sabe; las de siempre, Teams)
 
     def _vinculada(self):
         """La llamada es la de esta grabación (ver la clase)."""
-        if self.primer_uso is None or self.primer_uso - self.inicio > VINCULO_S or self.en_llamada_s < CUBRE_MIN_S:
+        if self.primer_uso is None or self.en_llamada_s < CUBRE_MIN_S:
+            return False
+        tarde = self.primer_uso - self.inicio
+        if tarde > VINCULO_S and not (self.voz_antes is not None and self.voz_antes < VOZ_PREVIA_S
+                                      and tarde <= VINCULO_SIN_VOZ_S):
             return False
         # lo grabado hasta la última lectura con la llamada en marcha (las dos cuentas, con las mismas lecturas)
         return self.en_llamada_s >= CUBRE * max(0.0, self.ultimo_uso - self.inicio)
@@ -207,9 +226,12 @@ class FinDeLlamada:
             return None
         return not (t & self.titulos) if self.titulos else not t
 
-    def tic(self, grabacion, now, mic, titulos_fn=lambda: None):
+    def tic(self, grabacion, now, mic, titulos_fn=lambda: None, apps=None, voz_s=None):
         """grabacion: la que se está grabando (su ruta) o None; mic: "uso" | "libre" | "duda"; titulos_fn: los títulos
-        de las ventanas de reunión de Teams (set, o None si no se pueden leer)."""
+        de las ventanas de reunión de Teams (set, o None si no se pueden leer); apps: las entradas del registro con el
+        micro abierto (recording.llamada_mic; None, sin saberlo: como si todo fuera Teams); voz_s: segundos con voz en
+        el micro desde que se graba (Callada.voz_s; None, sin saberlo)."""
+        import recording  # aquí: directo_avisos no depende de la grabadora al importarse
         with self.lock:
             if grabacion is None:
                 if self.grabacion is not None:
@@ -219,19 +241,28 @@ class FinDeLlamada:
                 self._reset(grabacion, now)
             dt = min(TIC_MAX_S, max(0.0, now - (self.ultimo if self.ultimo is not None else now)))
             self.ultimo = now
+            ahora = set(apps) if apps is not None else None
+            if ahora is not None:
+                # las ventanas de reunión solo cuentan si la llamada (o lo que tiene el micro ahora) es Teams
+                if not any(recording.es_teams(a) for a in (self.apps or set()) | ahora):
+                    titulos_fn = lambda: set()  # noqa: E731
             if mic == "uso":
                 t = titulos_fn()
                 if self.para_en is not None:
                     if t and self.titulos and not (t & self.titulos):  # solo ventanas de otra reunión: sigue
+                        return self._vence(now)
+                    if ahora and self.apps and not (ahora & self.apps):  # solo otra app (la siguiente): sigue
                         return self._vence(now)
                     self.libre_desde = None
                     return self._cancelar()
                 self.en_llamada_s += dt
                 self.libre_desde, self.seguir, self.ultimo_uso = None, False, now
                 if self.primer_uso is None:
-                    self.primer_uso = now
+                    self.primer_uso, self.voz_antes = now, voz_s
                 if t:
                     self.titulos |= t
+                if ahora:
+                    self.apps = (self.apps or set()) | ahora
                 return None
             if mic != "libre" or self.seguir or not self._vinculada() or not self._sin_sus_ventanas(titulos_fn()):
                 self.libre_desde = None  # la llamada sigue, no se sabe o no era la de esta grabación
@@ -244,6 +275,13 @@ class FinDeLlamada:
                 self.para_en = now + PARA_EN_S
                 return "propone"
             return self._vence(now)
+
+    def nombre(self):
+        """La app de la llamada para el aviso («Teams», «Zoom»…; None si no se sabe)."""
+        import recording
+        with self.lock:
+            nombres = sorted({recording.nombre_app(a) for a in (self.apps or ())})
+        return " o ".join(nombres) if nombres else None
 
     def _vence(self, now):
         if now >= self.para_en:
@@ -272,6 +310,7 @@ class FinDeLlamada:
         with self.lock:
             habia = self.para_en is not None
             self.para_en, self.libre_desde, self.seguir, self.titulos = None, None, True, set()
+            self.apps = None
             return habia
 
 

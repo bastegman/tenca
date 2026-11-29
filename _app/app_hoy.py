@@ -5,6 +5,8 @@ reuniones, con pendientes.py).
 
 Salio tal cual de server.py al partirlo (15/11/2026): App hereda de esta clase y server.py la reexporta."""
 import os
+import subprocess
+import sys
 import time
 from datetime import datetime, timedelta
 
@@ -14,7 +16,7 @@ import engines
 import pendientes
 import plan as grabar_plan
 from api import PORT
-from app_grabar import teams_estado
+from app_grabar import llamada_estado
 from biblioteca import IDIOMA_RE
 from common import APP_NAME, ApiError, log, log_exc, read_text
 from listas import find_vocab, list_vocab, read_vocab
@@ -83,19 +85,33 @@ class Hoy:
         return notified
 
     def _fin_llamada_tic(self):
-        """Una lectura del fin de la llamada de Teams que se graba (directo_avisos.FinDeLlamada) y lo que toque."""
+        """Una lectura del fin de la llamada que se graba, con cualquier app que use el micro
+        (directo_avisos.FinDeLlamada), y lo que toque. «Parar al colgar» (parar_al_colgar, de serie encendido) apagado:
+        no se vigila (hasta el 29/11/2026 lo apagaba también «Avisarme si estoy en una llamada»)."""
         r = self.rec
         grabando = rel_of(r.path) if r and r.alive() and r.path else None
-        # con «Avisarme si estoy en una llamada» apagado no se vigilan las llamadas: tampoco para proponer parar
-        vigila = grabando and self.settings.get().get("meeting_detect", True) is not False
-        mic, ventana_fn = teams_estado() if vigila else ("duda", lambda: None)
-        accion = self.fin_llamada.tic(grabando, time.monotonic(), mic, ventana_fn)
+        vigila = grabando and self.settings.get().get("parar_al_colgar", True) is not False
+        empezo = getattr(r, "started", None) if vigila else None
+        mic, ventana_fn, apps = llamada_estado(empezo) if vigila else ("duda", lambda: None, None)
+        callada = getattr(r, "callada", None) if vigila else None
+        voz = getattr(callada, "voz_s", None)
+        antes = set(getattr(self.fin_llamada, "apps", None) or ())
+        accion = self.fin_llamada.tic(grabando, time.monotonic(), mic, ventana_fn, apps=apps,
+                                      voz_s=voz if isinstance(voz, (int, float)) else None)
+        nuevas = set(getattr(self.fin_llamada, "apps", None) or ()) - antes
+        if nuevas:  # en el log, qué app tiene la llamada (para diagnosticar un fin que no salta)
+            import recording
+            log(f"   llamada en curso con {', '.join(sorted(recording.nombre_app(a) for a in nuevas))}: al colgar, "
+                f"se para la grabación en {directo_avisos.PARA_EN_S:.0f} s si no se pide seguir")
         if accion == "propone":
-            log(f"   la llamada de Teams ha terminado: se para la grabación en {directo_avisos.PARA_EN_S:.0f} s si no "
-                "se pide seguir")
-            notify("La llamada ha terminado", f"{APP_NAME} para la grabación en {directo_avisos.PARA_EN_S:.0f} s. "
-                   f"Abre {APP_NAME} y pulsa «No terminar» si no ha acabado.")
+            app = self.fin_llamada.nombre()
+            titulo = f"La llamada de {app} ha terminado" if app else "La llamada ha terminado"
+            log(f"   {titulo}: se para la grabación en {directo_avisos.PARA_EN_S:.0f} s si no se pide seguir")
+            self._aviso_fin_abrir(titulo)
+            notify(titulo, f"{APP_NAME} para la grabación en {directo_avisos.PARA_EN_S:.0f} s. Pulsa «No terminar» "
+                   "en el aviso si no ha acabado.")
         elif accion == "cancela":
+            self._aviso_fin_cerrar()
             log("   la llamada sigue (o no se puede saber): no se para la grabación")
         elif accion == "para":
             with self.toggle_lock:
@@ -113,15 +129,41 @@ class Hoy:
             # la reunión siguiente (ya empezada, o la que empiece) puede volver a ofrecer el aviso flotante «● Grabar»
             self.vigia.avisado = None
             cue("stop")
-            log(f"■ {res['path']}: parada al terminar la llamada de Teams (sin «No terminar» en "
+            log(f"■ {res['path']}: parada al terminar la llamada (sin «No terminar» en "
                 f"{directo_avisos.PARA_EN_S:.0f} s)")
             notify("■ Grabación parada", "La llamada ha terminado · la transcripción termina sola")
+
+    def _aviso_fin_abrir(self, titulo):
+        """El aviso flotante de Tenca (aviso.py --fin-llamada): siempre visible, encima de las demás ventanas y sin
+        quitar el foco, con la cuenta atrás del servidor y «No terminar». Se cierra solo (lee /api/rec/status)."""
+        self._aviso_fin_cerrar()
+        st = self.settings.get()
+        cmd = [sys.executable, os.path.join(APP_DIR, "aviso.py"), "--puerto", str(PORT), "--fin-llamada",
+               "--titulo", titulo, "--quedan", str(int(directo_avisos.PARA_EN_S)),
+               "--segundos", str(int(directo_avisos.PARA_EN_S) + 20)] + (
+                   ["--ocultar-captura"] if st.get("ocultar_al_compartir", True) is not False else [])
+        try:
+            self.__dict__["_aviso_fin"] = subprocess.Popen(cmd, cwd=APP_DIR, stdin=subprocess.DEVNULL,
+                                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                                           creationflags=engines.NO_WINDOW)
+        except OSError:
+            log_exc()
+
+    def _aviso_fin_cerrar(self):
+        p = self.__dict__.pop("_aviso_fin", None)
+        if p is not None and p.poll() is None:
+            try:
+                p.terminate()
+            except OSError:
+                pass
 
     def rec_seguir(self, b):
         """«No terminar» del aviso «La llamada ha terminado: paro en 30 s»: no se para (hasta otra llamada)."""
         habia = self.fin_llamada.seguir_grabando()
         if habia:
             log("   «No terminar»: la grabación sigue aunque la llamada haya terminado")
+        if str((b or {}).get("origen") or "") != "aviso":  # «No terminar» desde la app: el aviso flotante sobra
+            self._aviso_fin_cerrar()
         # grabando: si el clic llegó tarde (ya se había parado o se está parando), la interfaz lo dice
         parando = self.fin_llamada.parando
         return {"ok": True, "seguia": habia, "grabando": bool(self.rec and self.rec.alive()) and not parando}

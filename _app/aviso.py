@@ -23,6 +23,12 @@ ven los demás al compartir pantalla: aparece justo al empezar una llamada, con 
 --siguiente: el aviso de «Ya ha empezado «X»» al parar una grabación (server._siguiente_aviso). «Grabar» hace POST a
 /api/rec/siguiente {"grabar": X, "origen": "aviso"}: el servidor graba esa reunión con su plan solo si sigue siendo la
 que propone. --sub cambia la segunda línea.
+
+--fin-llamada: «La llamada ha terminado · Paro la grabación en 30 s» con «No terminar» (ronda del 29/11/2026, petición
+1: «que salga un desplegable o algo en mi pantalla»). La cuenta atrás es la del servidor (/api/rec/status →
+fin_llamada.quedan_s, leída cada segundo): si se para, dice «Grabación parada» y se cierra; si la llamada sigue (el
+servidor quita su aviso), se cierra sin más. «No terminar» hace POST /api/rec/seguir. La ✕ solo quita el aviso: la
+grabación se para igual a los 30 s, que es lo que pasa si no se hace nada.
 """
 import argparse
 import json
@@ -37,6 +43,8 @@ from common import APP_NAME, TOKEN_HEADER, local_opener, read_token
 WINDOWS = sys.platform == "win32"
 # px a 96 ppp; se escala con el monitor. 380 de ancho (antes 340) para que quepan el proyecto y «Cambiar» (16/11/2026)
 ANCHO, ALTO = 380, 64
+ANCHO_FIN = 430  # --fin-llamada: «No terminar» es más ancho que «Grabar» y el título lleva la app
+BOTON_FIN = 110  # lo que ocupa «No terminar» (en «Grabar», 92)
 # la paleta oscura de la marca (hoja 01b): panel grafito y el botón principal en Boldo claro con texto oscuro (9:1); el
 # punto rojo dice «grabar», como en la app
 C = {"fondo": "#18201c", "texto": "#e8ede9", "suave": "#a2aca5", "boton": "#7cc7a6", "boton_hover": "#a3dcc2",
@@ -190,21 +198,30 @@ class Aviso:
         f_sub, f_x = tkfont.Font(family=fam, size=8), tkfont.Font(family=fam, size=11)
         self.f_sub = f_sub  # para recortar los mensajes de estado (cget('font') solo da el nombre)
         f_btn, f_dot = tkfont.Font(family=semi, size=10), tkfont.Font(family=fam, size=12)
+        self.fin = bool(getattr(args, "fin_llamada", False))
+        self.quedan, self.visto_fin = None, False  # --fin-llamada: segundos que dijo el servidor y si ya lo dijo
         px = int(14 * s)
         cont = tk.Frame(root, bg=C["fondo"], padx=px, pady=int(9 * s))
         cont.pack(fill="both", expand=True)
-        tk.Label(cont, text="●", fg=C["rojo"], bg=C["fondo"], font=f_dot).pack(side="left", padx=(0, int(9 * s)))
+        tk.Label(cont, text="■" if self.fin else "●", fg=C["rojo"], bg=C["fondo"], font=f_dot).pack(
+            side="left", padx=(0, int(9 * s)))
         # botones a la derecha (antes que los textos, para que el título se recorte y no los empuje)
         self.cerrar_btn = tk.Label(cont, text="✕", fg=C["suave"], bg=C["fondo"], font=f_x, padx=int(6 * s),
                                    cursor="hand2")
         self.cerrar_btn.pack(side="right")
         self.grabar_btn = tk.Frame(cont, bg=C["boton"], padx=int(12 * s), pady=int(5 * s), cursor="hand2")
         self.grabar_btn.pack(side="right", padx=(int(8 * s), int(4 * s)))
-        partes = [tk.Label(self.grabar_btn, text="●", fg=C["boton_texto"], bg=C["boton"], font=f_sub, cursor="hand2"),
-                  tk.Label(self.grabar_btn, text="Grabar", fg=C["boton_texto"], bg=C["boton"], font=f_btn,
-                           cursor="hand2")]
-        partes[0].pack(side="left", padx=(0, int(5 * s)))
-        partes[1].pack(side="left")
+        if self.fin:  # el botón principal es «No terminar»; sin el punto de grabar
+            partes = [tk.Label(self.grabar_btn, text="No terminar", fg=C["boton_texto"], bg=C["boton"], font=f_btn,
+                               cursor="hand2")]
+            partes[0].pack(side="left")
+        else:
+            partes = [tk.Label(self.grabar_btn, text="●", fg=C["boton_texto"], bg=C["boton"], font=f_sub,
+                               cursor="hand2"),
+                      tk.Label(self.grabar_btn, text="Grabar", fg=C["boton_texto"], bg=C["boton"], font=f_btn,
+                               cursor="hand2")]
+            partes[0].pack(side="left", padx=(0, int(5 * s)))
+            partes[1].pack(side="left")
         textos = tk.Frame(cont, bg=C["fondo"])
         textos.pack(side="left", fill="both", expand=True)
         self.l_tit = tk.Label(textos, fg=C["texto"], bg=C["fondo"], font=f_tit, anchor="w")
@@ -213,13 +230,14 @@ class Aviso:
         fila.pack(fill="x")
         self.l_sub = tk.Label(fila, fg=C["suave"], bg=C["fondo"], font=f_sub, anchor="w")
         self.l_sub.pack(side="left")
-        ancho_txt = int((ANCHO - 14 * 2 - 12 - 9 - 92 - 8 - 4 - 28) * s)  # lo que queda para el texto
+        ancho = ANCHO_FIN if self.fin else ANCHO
+        ancho_txt = int((ancho - 14 * 2 - 12 - 9 - (BOTON_FIN if self.fin else 92) - 8 - 4 - 28) * s)  # para el texto
         # «Cambiar» junto al proyecto (16/11/2026): «Grabar» graba al momento con el de la línea de abajo;
         # para elegir otro al empezar, la tarjeta de Grabar de la app (POST /api/rec/elegir). En «Ya ha empezado
         # «X»» no: esa reunión se graba con su plan
         self.cambiar_btn, ancho_sub = None, ancho_txt
         titulo, tema = limpiar_texto(args.titulo), limpiar_texto(args.tema)
-        if not getattr(args, "siguiente", ""):
+        if not getattr(args, "siguiente", "") and not self.fin:
             f_link = tkfont.Font(family=fam, size=8, underline=True)
             enlace = "Cambiar" if tema else "Elegir"  # sin proyecto: «Sin proyecto · Elegir» (cabe entero)
             self.cambiar_btn = tk.Label(fila, text=enlace, fg=C["boton"], bg=C["fondo"], font=f_link,
@@ -229,26 +247,104 @@ class Aviso:
             self.cambiar_btn.bind("<Enter>", lambda e: self.cambiar_btn.configure(fg=C["boton_hover"]))
             self.cambiar_btn.bind("<Leave>", lambda e: self.cambiar_btn.configure(fg=C["boton"]))
             ancho_sub = max(int(60 * s), ancho_txt - f_link.measure(enlace) - int(6 * s))
-        self.l_tit.configure(text=self._encajar(f_tit, titulo or "Llamada en curso", ancho_txt))
+        defecto = "La llamada ha terminado" if self.fin else "Llamada en curso"
+        self.l_tit.configure(text=self._encajar(f_tit, titulo or defecto, ancho_txt))
         # con «Cambiar» al lado, el proyecto › lista sin «Tema:» delante: así cabe entero más a menudo
-        if self.cambiar_btn is not None:
+        if self.fin:
+            sub = self.texto_cuenta(int(round(getattr(args, "quedan", 30) or 30)))
+        elif self.cambiar_btn is not None:
             sub = limpiar_texto(getattr(args, "sub", "")) or tema or "Sin proyecto"
         else:
             sub = limpiar_texto(getattr(args, "sub", "")) or (
                 ("Tema: " + tema) if tema else "Pulsa Grabar para tomar notas")
         self.sub(self._encajar(f_sub, sub, ancho_sub))
         for w in [self.grabar_btn] + partes:
-            w.bind("<Button-1>", lambda e: self.grabar())
+            w.bind("<Button-1>", lambda e: self.no_terminar() if self.fin else self.grabar())
             w.bind("<Enter>", lambda e: self._hover(True))
             w.bind("<Leave>", lambda e: self._hover(False))
         self.cerrar_btn.bind("<Button-1>", lambda e: self.cerrar_x())
         self.cerrar_btn.bind("<Enter>", lambda e: self.cerrar_btn.configure(fg=C["texto"]))
         self.cerrar_btn.bind("<Leave>", lambda e: self.cerrar_btn.configure(fg=C["suave"]))
-        self.w, self.h = int(ANCHO * s), int(ALTO * s)
+        self.w, self.h = int(ancho * s), int(ALTO * s)
         l, t, r, b = area_trabajo(root)
         self.x, self.y = l + (r - l - self.w) // 2, b - self.h - int(24 * s)
         self.area = [l, t, r, b]
         root.geometry(f"{self.w}x{self.h}+{self.x}+{self.y}")
+
+    @staticmethod
+    def texto_cuenta(quedan):
+        return f"Paro la grabación en {max(0, int(quedan))} s"
+
+    # --- --fin-llamada
+    def no_terminar(self):
+        if self.enviando or self.resultado:
+            return
+        self.enviando = True
+        self.sub("Seguimos grabando…")
+        threading.Thread(target=self._seguir, daemon=True).start()
+
+    def _seguir(self):
+        try:
+            r = self._pedir("/api/rec/seguir", {"origen": "aviso"})
+        except Exception as e:
+            msg = f"No se pudo hablar con la app ({e.__class__.__name__})"
+            return self.root.after(0, lambda m=msg: self._error(m))
+        if r.get("grabando"):
+            self.resultado, self.datos = "seguir", {"seguia": bool(r.get("seguia"))}
+            self.root.after(0, lambda: self.sub("Sigue grabando", C["ok"]))
+            return self.root.after(1200, lambda: self.cerrar("seguir"))
+        # el clic llegó tarde: ya se estaba parando
+        self.resultado, self.datos = "parada", {"tarde": True}
+        self.root.after(0, lambda: self.sub("Ya se ha parado · la transcripción termina sola", C["suave"]))
+        self.root.after(2500, lambda: self.cerrar("parada"))
+
+    def tic_fin(self):
+        """Cada segundo: la cuenta atrás con lo último que dijo el servidor (se lee en otro hilo)."""
+        if self.resultado:
+            return
+        if self.quedan is not None and not self.enviando:
+            self.sub(self.texto_cuenta(self.quedan))
+            self.quedan = max(0, self.quedan - 1)
+        self.root.after(1000, self.tic_fin)
+
+    def sondear_fin(self):
+        """En un hilo, cada segundo, el estado de la grabación: la cuenta atrás del servidor, o que ya se ha parado
+        (se dice y se cierra) o que la llamada sigue (el servidor quitó su aviso: se cierra). Un hilo para todo el
+        aviso, no uno por lectura (con uno por segundo, la memoria del proceso crecía ~0,6 MB/s)."""
+        import time
+        while not self.resultado:
+            if self._lectura_fin():
+                return
+            time.sleep(1.0)
+
+    def _lectura_fin(self):
+        """Una lectura de /api/rec/status. True si ya no hay que leer más."""
+        try:
+            st = self._pedir("/api/rec/status", timeout=2)
+            self.fallos = 0
+        except Exception:
+            self.fallos += 1
+            if self.fallos >= 3:
+                self.root.after(0, lambda: self.cerrar("sin-servidor"))
+                return True
+            return False
+        fin = st.get("fin_llamada") if isinstance(st.get("fin_llamada"), dict) else None
+        if not st.get("recording"):
+            if not self.enviando:
+                self.resultado = "parada"
+                self.root.after(0, lambda: self.sub("Grabación parada · la transcripción termina sola", C["ok"]))
+                self.root.after(2500, lambda: self.cerrar("parada"))
+            return True
+        if fin and fin.get("quedan_s") is not None:
+            self.visto_fin = True
+            try:
+                self.quedan = int(round(float(fin["quedan_s"])))
+            except (TypeError, ValueError):
+                pass
+        elif self.visto_fin and not self.enviando:  # la llamada sigue (o «No terminar» desde la app)
+            self.root.after(0, lambda: self.cerrar("cancelada"))
+            return True
+        return False
 
     def _encajar(self, font, text, max_px):
         text = " ".join(str(text or "").split())
@@ -381,7 +477,7 @@ class Aviso:
 
     def sondear(self):
         """Cada 2 s: si ya se graba (Ctrl+Alt+R) o la app se ha cerrado, el aviso sobra."""
-        if self.resultado or self.enviando:
+        if self.resultado or self.enviando or self.fin:
             return
 
         def go():
@@ -416,7 +512,9 @@ class Aviso:
         est = {"geometry": [r.winfo_rootx(), r.winfo_rooty(), r.winfo_width(), r.winfo_height()],
                "pedido": [self.x, self.y, self.w, self.h], "area_trabajo": self.area, "escala": self.s,
                "botones": dict({"grabar": centro(self.grabar_btn), "cerrar": centro(self.cerrar_btn)},
-                               **({"cambiar": centro(self.cambiar_btn)} if self.cambiar_btn is not None else {})),
+                               **({"cambiar": centro(self.cambiar_btn)} if self.cambiar_btn is not None else {}),
+                               **({"no_terminar": centro(self.grabar_btn)} if self.fin else {})),
+               "titulo": self.l_tit.cget("text"),
                "activa_antes": self.activa_antes, "activa_despues": ventana_activa(),
                "sub": self.l_sub.cget("text"), **self.info}
         with open(self.args.estado, "w", encoding="utf-8") as f:
@@ -434,9 +532,14 @@ class Aviso:
         self.info = estilo_windows(root, self.x, self.y, ocultar) or self.info  # por si Tk rehízo el marco al mostrarla
         self.info["foco_devuelto"] = devolver_foco(self.activa_antes, self.info.get("hwnd"))
         root.after(max(1, int(a.segundos * 1000)), lambda: self.cerrar("tiempo"))
-        root.after(2000, self.sondear)
+        if self.fin:
+            self.quedan = int(round(getattr(a, "quedan", 30) or 30))
+            root.after(1000, self.tic_fin)
+            threading.Thread(target=self.sondear_fin, daemon=True).start()
+        else:
+            root.after(2000, self.sondear)
         if a.auto_grabar_ms:
-            root.after(a.auto_grabar_ms, self.grabar)
+            root.after(a.auto_grabar_ms, self.no_terminar if self.fin else self.grabar)
         if getattr(a, "auto_elegir_ms", 0):
             root.after(a.auto_elegir_ms, self.elegir)
         if a.estado:
@@ -459,6 +562,8 @@ def main(argv=None):
     p.add_argument("--ocultar-captura", dest="ocultar_captura", action="store_true")
     p.add_argument("--siguiente", default="")
     p.add_argument("--sub", default="")
+    p.add_argument("--fin-llamada", dest="fin_llamada", action="store_true")
+    p.add_argument("--quedan", type=float, default=30)
     args = p.parse_args(argv)
     dpi_aware()
     activa = ventana_activa()  # antes de que exista nuestra ventana
