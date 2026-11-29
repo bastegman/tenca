@@ -207,6 +207,7 @@ class Reuniones:
                 "outlook_aviso": {"pendiente": bool(st.get("aviso_outlook")) and bool(st.get("outlook_on")),
                                   "asistentes": st.get("outlook_asistentes") or ""},
                 "parar_al_colgar": st.get("parar_al_colgar", True) is not False,
+                "tema": st.get("tema") if st.get("tema") in ("windows", "claro", "oscuro") else "windows",
                 "audio_defecto": conservar.de_ajustes(st), "audio_politicas": list(conservar.POLITICAS),
                 "summary": {"auto": bool(st.get("summary_auto", True)), "local": bool(st.get("summary_auto_local")),
                             "aviso_local": bool(st.get("aviso_resumen_local")),  # una vez, tras actualizar

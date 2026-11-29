@@ -142,7 +142,9 @@ import salidas  # noqa: F401,E402
 import window as window_mod  # noqa: F401,E402
 from bandeja import Bandeja  # noqa: F401,E402
 from common import local_opener, read_token  # noqa: F401,E402
-from recording import disco_al_empezar, llamada_mic_estado, teams_mic_estado  # noqa: F401,E402
+from recording import disco_al_empezar, llamada_mic_estado, teams_mic_estado, tk_disponible  # noqa: F401,E402
+import recording as recording_mod  # noqa: E402
+from ajustes import tema_avisos  # noqa: E402
 
 
 SERVER, WINDOW = None, None  # los pone main(): el servidor HTTP y la ventana propia (None si se abre en Edge)
@@ -266,6 +268,7 @@ class App(Grabar, Reuniones, Listas, Carpetas, Hoy, Textos, Directo, Ajustes, Vo
         self._reparar_proveedor()
         self._aviso_resumen_local()
         self._outlook_de_serie()  # punto 14 de la ronda del 29/11/2026 (app_hoy)
+        recording_mod.AVISO_ASPECTO[0] = tema_avisos(self.settings.get())  # el tema de los avisos de notify
         self._load_links()
         if not self.settings.get().get("carpetas_v"):  # la carpeta por reunion (07/11/2026): una vez
             cambios = []

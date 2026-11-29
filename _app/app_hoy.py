@@ -7,6 +7,7 @@ Salio tal cual de server.py al partirlo (15/11/2026): App hereda de esta clase y
 import os
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta
 
@@ -20,7 +21,8 @@ from app_grabar import llamada_estado
 from biblioteca import IDIOMA_RE
 from common import APP_NAME, ApiError, log, log_exc, read_text
 from listas import find_vocab, list_vocab, read_vocab
-from recording import cue, mic_meeting_app, notify
+from ajustes import tema_avisos
+from recording import cue, mic_meeting_app, notify, tk_disponible
 from rutas import APP_DIR, AUDIO_EXT, alias_of, rel_of, safe
 
 
@@ -107,9 +109,11 @@ class Hoy:
             app = self.fin_llamada.nombre()
             titulo = f"La llamada de {app} ha terminado" if app else "La llamada ha terminado"
             log(f"   {titulo}: se para la grabación en {directo_avisos.PARA_EN_S:.0f} s si no se pide seguir")
-            self._aviso_fin_abrir(titulo)
-            notify(titulo, f"{APP_NAME} para la grabación en {directo_avisos.PARA_EN_S:.0f} s. Pulsa «No terminar» "
-                   "en el aviso si no ha acabado.")
+            # siempre el aviso flotante de Tenca, nunca una notificación de Windows ni de PowerShell: «Era una
+            # notificación fea, no formato Tenca» (ronda del 29/11/2026, petición 2). Si no se puede abrir, la ventana
+            # de Tenca, con la misma cuenta atrás y «No terminar» en su franja
+            if not self._aviso_fin_abrir(titulo):
+                self._aviso_fin_respaldo("no se ha podido abrir")
         elif accion == "cancela":
             self._aviso_fin_cerrar()
             log("   la llamada sigue (o no se puede saber): no se para la grabación")
@@ -131,22 +135,51 @@ class Hoy:
             cue("stop")
             log(f"■ {res['path']}: parada al terminar la llamada (sin «No terminar» en "
                 f"{directo_avisos.PARA_EN_S:.0f} s)")
-            notify("■ Grabación parada", "La llamada ha terminado · la transcripción termina sola")
+            # «Grabación parada» lo dice el propio aviso de fin de llamada (y la franja de la ventana): sin notificación
+
+    AVISO_FIN_VIGILA_S = 4.0  # si el aviso flotante se cierra con error antes de esto, no ha llegado a verse
 
     def _aviso_fin_abrir(self, titulo):
         """El aviso flotante de Tenca (aviso.py --fin-llamada): siempre visible, encima de las demás ventanas y sin
-        quitar el foco, con la cuenta atrás del servidor y «No terminar». Se cierra solo (lee /api/rec/status)."""
+        quitar el foco, con la cuenta atrás del servidor y «No terminar». Se cierra solo (lee /api/rec/status). False si
+        no se ha podido lanzar (sin tkinter, o el proceso no arranca); si se cae al abrirse, el respaldo."""
         self._aviso_fin_cerrar()
+        if not tk_disponible():
+            return False
         st = self.settings.get()
         cmd = [sys.executable, os.path.join(APP_DIR, "aviso.py"), "--puerto", str(PORT), "--fin-llamada",
                f"--titulo={titulo}", "--quedan", str(int(directo_avisos.PARA_EN_S)),
-               "--segundos", str(int(directo_avisos.PARA_EN_S) + 20)] + (
+               "--segundos", str(int(directo_avisos.PARA_EN_S) + 20), f"--aspecto={tema_avisos(st)}"] + (
                    ["--ocultar-captura"] if st.get("ocultar_al_compartir", True) is not False else [])
         try:
-            self.__dict__["_aviso_fin"] = subprocess.Popen(cmd, cwd=APP_DIR, stdin=subprocess.DEVNULL,
-                                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                                           creationflags=engines.NO_WINDOW)
+            p = self.__dict__["_aviso_fin"] = subprocess.Popen(cmd, cwd=APP_DIR, stdin=subprocess.DEVNULL,
+                                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                                               creationflags=engines.NO_WINDOW)
         except OSError:
+            log_exc()
+            return False
+        self._lanzar_vigia_fin(p)
+        return True
+
+    def _lanzar_vigia_fin(self, p):
+        threading.Thread(target=self._aviso_fin_vigilar, args=(p,), daemon=True, name="aviso-fin").start()
+
+    def _aviso_fin_vigilar(self, p, espera=None):
+        """Si el aviso flotante se cierra con error nada más abrirse (Tk que no arranca, sin escritorio): el
+        respaldo."""
+        fin = time.monotonic() + (self.AVISO_FIN_VIGILA_S if espera is None else espera)
+        while time.monotonic() < fin and p.poll() is None:
+            time.sleep(0.2)
+        if p.poll() not in (None, 0) and self.__dict__.get("_aviso_fin") is p:
+            self._aviso_fin_respaldo(f"se ha cerrado al abrirse (código {p.poll()})")
+
+    def _aviso_fin_respaldo(self, motivo):
+        """El aviso flotante no está: la ventana de Tenca al frente, con la cuenta atrás y «No terminar» en su franja
+        (directo.js). Nunca una notificación de Windows."""
+        log(f"   aviso de fin de llamada: el flotante {motivo}; se trae la ventana de {APP_NAME}")
+        try:
+            self.mostrar({})
+        except Exception:
             log_exc()
 
     def _aviso_fin_cerrar(self):
@@ -383,7 +416,7 @@ class Hoy:
         if not self.vigia.abrir_aviso(PORT, APP_DIR, creationflags=engines.NO_WINDOW,
                                       ocultar=st.get("ocultar_al_compartir", True) is not False,
                                       siguiente=pub["titulo"], titulo=f"Ya ha empezado «{pub['titulo']}»",
-                                      sub=horas + "Pulsa Grabar para tomar notas"):
+                                      sub=horas + "Pulsa Grabar para tomar notas", aspecto=tema_avisos(st)):
             return False
         if app:
             self.vigia.avisado = app

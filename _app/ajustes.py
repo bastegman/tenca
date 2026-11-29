@@ -250,6 +250,10 @@ DEFAULT_SETTINGS = {
     # al colgar la llamada que se graba (cualquier app que use el micro), «paro en 30 s · No terminar» y se para sola
     # (directo_avisos.FinDeLlamada; ronda del 29/11/2026, petición 1). Hasta entonces dependía de meeting_detect
     "parar_al_colgar": True,
+    # el tema de Tenca (ronda del 29/11/2026, petición 2: «todos con fondo negro o blanco dependiendo de las
+    # preferencias de configuración»): «windows» (como Windows, de serie), «claro» u «oscuro». Lo siguen la ventana y
+    # los tres avisos flotantes (llamada, fin de llamada y los demás: aviso.py --aspecto, tema_avisos)
+    "tema": "windows",
     # qué pasa con el audio de las reuniones nuevas (conservar.py; ronda del 29/11/2026, punto 13): «borrar» (al
     # terminar), «3-dias», «15-dias», «60-dias» o «guardar» (no borrar). Se sella en cada reunión al crearla
     "audio_defecto": "3-dias",
@@ -402,7 +406,18 @@ VALIDOS = {
     ("cloud", "extra_keys_custom"): _lista_de(_es_texto),
     ("speed",): _mapa_de(_velocidad),
     ("audio_defecto",): lambda v: v if v in ("guardar", "3-dias", "15-dias", "60-dias", "borrar") else _MAL,
+    ("tema",): lambda v: v if v in TEMAS else _MAL,
 }
+
+
+TEMAS = ("windows", "claro", "oscuro")
+
+
+def tema_avisos(st):
+    """El tema que reciben los avisos flotantes (aviso.py --aspecto): el elegido en Ajustes, o «windows» (el de las
+    aplicaciones de Windows, que es también el de la ventana con «Como Windows»)."""
+    v = (st or {}).get("tema")
+    return v if v in TEMAS else "windows"
 
 
 def _por_tipo(defecto):

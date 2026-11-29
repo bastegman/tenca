@@ -236,6 +236,8 @@ DIAG_LINES = (
     "   llamada en curso con {a}: al colgar, se para la grabación en {n} s si no se pide seguir",
     "   La llamada de {a} ha terminado: se para la grabación en {n} s si no se pide seguir",
     "   La llamada ha terminado: se para la grabación en {n} s si no se pide seguir",
+    "   aviso de fin de llamada: el flotante no se ha podido abrir; se trae la ventana de " + APP_NAME,
+    "   aviso de fin de llamada: el flotante se ha cerrado al abrirse (código {n}); se trae la ventana de " + APP_NAME,
     "■ {t}: parada al terminar la llamada (sin «No terminar» en {n} s)",
     # lo que se paró por falta de memoria (punto 6), el resumen que espera a los nombres (12), Outlook de serie (14),
     # el modelo de huellas comprobado (0) y el audio de las reuniones de antes (13)

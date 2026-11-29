@@ -113,16 +113,24 @@ def toast_command(title, body):
 
 
 _MENSAJE = [None]  # el aviso.py --mensaje en pantalla: uno a la vez (el nuevo sustituye al de antes)
+# el tema de los avisos (ajustes.tema_avisos): lo pone la app al arrancar y al guardar Ajustes (App._tema_avisos),
+# para que el de notify sea el mismo que el de la llamada y el del fin de la llamada
+AVISO_ASPECTO = ["windows"]
 _TK = []  # si este Python tiene tkinter (se mira una vez)
+
+
+def tk_disponible():
+    """Este Python tiene tkinter (aviso.py lo necesita). Se mira una vez."""
+    if not _TK:
+        import importlib.util
+        _TK.append(importlib.util.find_spec("tkinter") is not None)
+    return _TK[0]
 
 
 def _aviso_de_tenca(title, body):
     """El aviso flotante de Tenca (aviso.py --mensaje: la cabecera con el pájaro, el tema de Windows, encima y sin
     quitar el foco), que dice de quién es (ronda del 29/11/2026, petición 2). True si se ha lanzado."""
-    if not _TK:
-        import importlib.util
-        _TK.append(importlib.util.find_spec("tkinter") is not None)
-    if not _TK[0]:
+    if not tk_disponible():
         return False
     viejo = _MENSAJE[0]
     if viejo is not None and viejo.poll() is None:
@@ -135,7 +143,8 @@ def _aviso_de_tenca(title, body):
         _MENSAJE[0] = subprocess.Popen(
             # «--x=valor»: un texto que empiece por «-» no se toma por otra opción
             [sys.executable, os.path.join(app_dir, "aviso.py"), "--mensaje", f"--titulo={toast_text(title, 200)}",
-             f"--sub={toast_text(body, 300)}", "--segundos", "8"], cwd=app_dir, stdin=subprocess.DEVNULL,
+             f"--sub={toast_text(body, 300)}", "--segundos", "8", f"--aspecto={AVISO_ASPECTO[0]}"], cwd=app_dir,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=engines.NO_WINDOW)
         return True
     except (OSError, ValueError):

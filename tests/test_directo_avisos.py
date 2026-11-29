@@ -932,6 +932,9 @@ class ServidorTests(unittest.TestCase):
         self.ventana = [set()]
         self.apps = [None]  # None: sin saber qué app (como antes, Teams)
         self.avisos = []  # los aviso.py --fin-llamada que se abren
+        self.tk, self.popen_falla, self.hilos, self.mostradas = [True], [None], [], []
+        self.app.mostrar = lambda b: self.mostradas.append(b) or {"ok": True}
+        self.app._lanzar_vigia_fin = lambda p: self.hilos.append(p)  # el vigilante del aviso, a mano
         self.patches = contextlib.ExitStack()
         self.addCleanup(self.patches.close)
         for target, attr, val in ((server, "notify", lambda t, b: self.notas.append((t, b))),
@@ -940,12 +943,15 @@ class ServidorTests(unittest.TestCase):
                                   (server, "llamada_estado",
                                    lambda empezo=None: (self.mic[0], lambda: self.ventana[0], self.apps[0])),
                                   (server.subprocess, "Popen", self._popen),
+                                  (server, "tk_disponible", lambda: self.tk[0]),
                                   (server.time, "monotonic", lambda: self.reloj[0])):
             self.patches.enter_context(mock.patch.object(target, attr, val))
 
     def _popen(self, cmd, **kw):
-        p = types.SimpleNamespace(cmd=cmd, kw=kw, vivo=True)
-        p.poll = lambda: None if p.vivo else 0
+        if self.popen_falla[0]:
+            raise self.popen_falla[0]
+        p = types.SimpleNamespace(cmd=cmd, kw=kw, vivo=True, codigo=0)
+        p.poll = lambda: None if p.vivo else p.codigo
         p.terminate = lambda: setattr(p, "vivo", False)
         self.avisos.append(p)
         return p
@@ -971,7 +977,9 @@ class ServidorTests(unittest.TestCase):
         for _ in range(12):
             self.tic("libre", dt=1.0)
         self.assertIsNone(self.app.rec_status({})["fin_llamada"]["app"])  # sin saber qué app
-        self.assertTrue(any("La llamada ha terminado" == t for t, _ in self.notas), self.notas)
+        # el aviso de fin de llamada es SIEMPRE el flotante de Tenca, nunca una notificación de Windows (29/11/2026:
+        # «Era una notificación fea, no formato Tenca»)
+        self.assertEqual(self.notas, [])
         # el aviso flotante de Tenca, siempre visible, con la cuenta atrás (petición 1 de la ronda del 29/11/2026)
         self.assertEqual(len(self.avisos), 1)
         cmd = self.avisos[0].cmd
@@ -998,6 +1006,8 @@ class ServidorTests(unittest.TestCase):
         self.assertEqual(s["parada"]["motivo"], "llamada")
         self.assertEqual(self.app.rec_seguir({}), {"ok": True, "seguia": False, "grabando": False})  # clic tarde
         self.assertTrue(any("parada al terminar la llamada" in x for x in self.logs), self.logs)
+        self.assertEqual(self.notas, [])  # tampoco al parar: «Grabación parada» lo dice el propio aviso
+        self.assertEqual(self.mostradas, [])
 
     def test_seguir_grabando(self):
         for _ in range(int(20 * 60 / 8)):
@@ -1046,6 +1056,44 @@ class ServidorTests(unittest.TestCase):
         for _ in range(31):
             self.tic("libre", dt=1.0, apps=set(), ventana={"Seguimiento semanal"})
         self.assertEqual(rec.stopped, 1)
+
+    def _colgar(self, apps=None):
+        for _ in range(int(20 * 60 / 8)):
+            self.tic("uso", apps=apps)
+        for _ in range(8):
+            self.tic("libre", dt=1.0, apps=set() if apps is not None else None)
+
+    def test_el_aviso_de_fin_nunca_es_la_notificacion_de_windows(self):
+        # Teams (sin saber las apps), cualquier app (Zoom) y los tres respaldos: ninguno llama a notify
+        zoom = {"C:#Users#u#AppData#Roaming#Zoom#bin#Zoom.exe"}
+        casos = (("teams", None, True, None), ("zoom", zoom, True, None), ("sin tkinter", zoom, False, None),
+                 ("no arranca", zoom, True, OSError("sin python")))
+        for nombre, apps, tk, falla in casos:
+            self.setUp()
+            self.tk[0], self.popen_falla[0] = tk, falla
+            self._colgar(apps)
+            self.assertIsNotNone(self.app.rec_status({})["fin_llamada"], nombre)
+            self.assertEqual(self.notas, [], nombre)
+            if tk and not falla:
+                self.assertEqual(len(self.avisos), 1, nombre)
+                self.assertIn("--fin-llamada", self.avisos[0].cmd)
+                self.assertEqual(self.mostradas, [], nombre)
+            else:  # respaldo: la ventana de Tenca, con su cuenta atrás y «No terminar» en la franja
+                self.assertEqual((self.avisos, len(self.mostradas)), ([], 1), nombre)
+                self.assertTrue(any("se trae la ventana de Tenca" in x for x in self.logs), nombre)
+
+    def test_si_el_aviso_se_cae_al_abrirse_se_trae_la_ventana(self):
+        self._colgar()
+        p, = self.hilos
+        p.vivo, p.codigo = False, 2  # Tk no arranca: aviso.py sale con 2
+        self.app._aviso_fin_vigilar(p, espera=0)
+        self.assertEqual(len(self.mostradas), 1)
+        self.assertEqual(self.notas, [])
+        self.setUp()
+        self._colgar()
+        p, = self.hilos
+        self.app._aviso_fin_vigilar(p, espera=0)  # sigue abierto: nada que hacer
+        self.assertEqual(self.mostradas, [])
 
     def test_si_la_llamada_sigue_se_cierra_el_aviso(self):
         for _ in range(int(20 * 60 / 8)):

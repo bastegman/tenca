@@ -1571,7 +1571,7 @@ class Vigia:
         self.proc = None
 
     def abrir_aviso(self, puerto, app_dir, python=None, creationflags=0, segundos=20, ocultar=False, siguiente=None,
-                    titulo=None, sub=None, tema=None, tema_plan=None):
+                    titulo=None, sub=None, tema=None, tema_plan=None, aspecto="windows"):
         """Lanza aviso.py (proceso aparte, como el selector de carpetas) con lo que se sabe de la reunión. ocultar: el
         ajuste «Al compartir pantalla» (que el aviso no salga en lo que ven los demás). `siguiente`: el aviso de «Ya
         ha empezado «X»» al parar una grabación, con sus textos; su «Grabar» graba esa reunión (/api/rec/siguiente).
@@ -1592,8 +1592,10 @@ class Vigia:
                     log_exc()
             cmd_reunion = ["--titulo", titulo, "--nombre", sug.get("name") or "", "--vocab", sug.get("vocab") or "",
                            "--tema", etiqueta]
+        # aspecto: el tema de Tenca (ajustes.tema_avisos), el mismo para los tres avisos flotantes (petición 2)
         cmd = [python or sys.executable, os.path.join(app_dir, "aviso.py"), "--puerto", str(puerto), *cmd_reunion,
-               "--segundos", str(segundos)] + (["--ocultar-captura"] if ocultar else [])
+               "--segundos", str(segundos), f"--aspecto={aspecto or 'windows'}"] + (
+                   ["--ocultar-captura"] if ocultar else [])
         try:
             self.proc = subprocess.Popen(cmd, cwd=app_dir, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.DEVNULL, creationflags=creationflags)
@@ -1616,7 +1618,9 @@ class Vigia:
         if abrir:
             return self.abrir_aviso(puerto, app_dir, creationflags=creationflags,
                                     ocultar=settings.get("ocultar_al_compartir", True) is not False,
-                                    tema_plan=tema_plan)
+                                    tema_plan=tema_plan,  # el tema de Tenca (ajustes.tema_avisos, sin importarlo)
+                                    aspecto=settings.get("tema") if settings.get("tema") in ("claro", "oscuro")
+                                    else "windows")
         # sin llamada, el de la llamada sobra; el de «Ya ha empezado «X»» no depende de ella: solo se cierra al grabar
         if (recording or (not app and self.tipo != "siguiente")) and self.abierto():
             self.cerrar_aviso()

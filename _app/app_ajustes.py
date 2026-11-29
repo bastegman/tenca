@@ -14,7 +14,7 @@ import conservar
 import engines
 import explicar
 import probar
-from ajustes import PROCESADOS, PRUEBA_VOZ_DB, agente_de, procesado_de, proveedor_elegido
+from ajustes import PROCESADOS, PRUEBA_VOZ_DB, TEMAS, agente_de, procesado_de, proveedor_elegido, tema_avisos
 from common import APP_NAME, WINDOWS, ApiError, default_threads, log
 from diagnostico import masked
 from listas import (AJUSTES_CAMBIADOS, LIVE_PRESETS, SIN_AUDIO, _decode_list, check_perfil, list_vocab, perfil_de,
@@ -77,6 +77,10 @@ class Ajustes:
                 d["live_auto"] = bool(b["live_auto"])
             if b.get("audio_defecto") in conservar.POLITICAS:  # punto 13 de la ronda del 29/11/2026
                 d["audio_defecto"] = b["audio_defecto"]
+            if b.get("tema") in TEMAS:  # Como Windows / Claro / Oscuro (petición 2 de la ronda del 29/11/2026)
+                d["tema"] = b["tema"]
+                import recording  # el de los avisos de notify (los otros dos lo leen de los ajustes al abrirse)
+                recording.AVISO_ASPECTO[0] = tema_avisos({"tema": b["tema"]})
             if "carpeta_por_reunion" in b:  # una carpeta por reunion (encendida por defecto)
                 d["carpeta_por_reunion"] = b["carpeta_por_reunion"] is not False
             if "rec_directo" in b:  # Ajustes › Al grabar: texto en directo (la tarjeta lo cambia por reunion)
