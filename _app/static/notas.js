@@ -13,7 +13,7 @@ import {
   shortTitle, statusOf, statusPill, toast, toggleRec,
 } from './app.js';
 import { reunionParticipantesGuardados, reunionParticipantesHtml } from './reunion.js';
-import { hoyCalDia, PEND } from './hoy.js';
+import { hoyCalDia, hoyCitasProximas, PEND } from './hoy.js';
 import { perfilPropsHtml, perfilSavedText } from './perfil.js';
 import { abrirSubir, esAudio, sbNoSePuedeSoltar } from './grabar.js';
 import { cerrarSubirMenu, subirMenu } from './recibir.js';
@@ -22,6 +22,10 @@ import { conservarPropHtml } from './conservar.js';
 /* ---------------------------------------------------------------- titulos, iconos */
 const ESTADOS = [['', 'Sin estado'], ['Por revisar', 'Por revisar'], ['Revisada', 'Revisada'], ['Enviada', 'Enviada'], ['Archivada', 'Archivada']];
 const ESTADO_CLS = { 'Por revisar': 'pending', 'Revisada': 'ok', 'Enviada': 'cloud', 'Archivada': '' };
+/* «Estado» (Por revisar, Revisada…) fuera de la vista (punto 2 de la ronda del 29-nov: no se usaba y ocupaba sitio):
+   ni columna, ni filtro, ni agrupar en Reuniones, ni fila en Detalles. Lo guardado en la cabecera de cada reunión no
+   se toca: con `true` vuelve todo como estaba */
+const ESTADO_VISIBLE = false;
 const EMOJIS = '📝 📊 💼 🤝 📞 🎯 🧭 🗂 📁 📌 ⭐ 🔥 💡 ✅ ⚠️ 🔒 🛡️ 🌐 🖥️ ☁️ 🧾 💶 📈 📉 🗓️ ⏱️ 👥 👤 🏢 🏬 🚀 🧩 🔧 ⚙️ 🧪 📣 🗣️ 🎙️ 🎧 📚 🇪🇸 🇵🇹 🇬🇧'.split(' ');
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const CONSENT_TEXT = 'Aviso: voy a grabar y transcribir esta reunión para tomar notas. Si alguien prefiere que no, decídmelo.\n'
@@ -182,14 +186,31 @@ function vocabOptions(sel, none = 'Ninguno · vocabulario general de Ajustes') {
   return `<option value="">${esc(none)}</option>` + Object.entries(groups).map(([p, vs]) => `<optgroup label="${esc(p)}">${vs.map(v =>
     `<option value="${esc(v.id)}"${v.id === sel ? ' selected' : ''}>${esc(v.name)}${v.desc ? ' · ' + esc(v.desc) : ''}</option>`).join('')}</optgroup>`).join('');
 }
-/* cuanto ocupa y si le cabe entero a Whisper (lee como mucho 223 tokens, frase de estilo incluida) */
+/* cuánto cabe, en términos y no en tokens (punto 11 de la ronda del 29-nov: el límite no se veía). Whisper lee como mucho
+   `limit` tokens (223) con la frase de estilo; lo que no cabe se quita por el final. Lo que cuesta un término sale de la
+   propia lista (sus tokens entre sus términos, con su coma) y, sin términos, de uno corto («KPI», «Proyecto Alfa»): ~5.
+   Es una estimación: los de una palabra caben más, los nombres largos menos. `v`: lo de /api/vocab/check o la lista. */
+const VOCAB_TOKENS_TERMINO = 5;
+function vocabCaben(v) {
+  const n = v.terms || 0, limite = v.limit || 223, estilo = v.style_tokens || 0;
+  const porTermino = n ? Math.max(2, ((v.tokens || 0) + 1) / n) : VOCAB_TOKENS_TERMINO;
+  const libre = limite - estilo - (v.tokens || 0) - 1;  // 1: el espacio entre la frase de estilo y la lista
+  const dentro = n - ((v.dropped || []).length);
+  return { n, dentro, mas: Math.max(0, Math.floor(libre / porTermino)), total: dentro + Math.max(0, Math.floor(libre / porTermino)) };
+}
+const vocabTerminos = n => `${n} ${n === 1 ? 'término' : 'términos'}`;
 function vocabFit(v) {
   if (!v) return S.config.prompt ? 'Se usa el vocabulario general de ⚙ Ajustes.' : 'Sin vocabulario: Whisper no recibe nombres ni siglas.';
-  if (!v.terms) return 'Escribe los términos separados por comas.';
-  const used = v.tokens + v.style_tokens;
-  return `${v.terms} términos · ${Math.min(used, v.limit)}/${v.limit} tokens` + (v.dropped.length
-    ? ` · <span class="warn-txt">⚠ no caben los últimos ${v.dropped.length}: ${esc(v.dropped.join(', '))}</span> <span class="muted">(Whisper no lee más; pon antes los importantes)</span>`
-    : ' · <span class="ok-txt">✓ cabe entero</span>');
+  const c = vocabCaben(v), tokens = `${Math.min((v.tokens || 0) + (v.style_tokens || 0), v.limit || 223)}/${v.limit || 223} tokens`;
+  const tip = ` title="${esc(tokens)} · Whisper lee como mucho ${v.limit || 223} tokens, la frase de estilo incluida"`;
+  if (!c.n) return `<span class="vfit"${tip}>Caben unos ${c.mas} términos cortos, los más importantes primero (lo que no cabe se queda fuera por el final).</span>`;
+  if ((v.dropped || []).length) {
+    const d = v.dropped.length;
+    return `<span class="vfit"${tip}>${vocabTerminos(c.n)} · <span class="warn-txt">⚠ ${d === 1 ? 'sobra 1' : `sobran ${d}`}: Whisper solo lee los ${c.dentro} primeros</span> <span class="muted">(no entra${d === 1 ? '' : 'n'}: ${esc(v.dropped.slice(0, 6).join(', '))}${d > 6 ? ` y ${d - 6} más` : ''}; pon antes los importantes)</span></span>`;
+  }
+  return `<span class="vfit"${tip}>${vocabTerminos(c.n)} · ` + (c.mas
+    ? `<span class="ok-txt">✓ caben unos ${c.mas} más</span>`
+    : '<span class="warn-txt">lleno: uno más ya no entraría</span>') + '</span>';
 }
 /* crear / editar un workstream (y con el, un proyecto nuevo). after: a donde volver al terminar */
 function openVocabEditor(v, after = openSettings, project = '') {
@@ -204,7 +225,7 @@ function openVocabEditor(v, after = openSettings, project = '') {
     <input class="input" id="veDesc" value="${esc(v ? v.desc || '' : '')}" placeholder="p. ej. Reunión semanal del equipo">
     <label>Términos <span class="muted" style="font-weight:400">· separados por comas, los más importantes primero</span></label>
     <textarea id="veTerms" rows="9" placeholder="Nombre del proyecto, siglas, sistemas, nombres y apellidos de los participantes…">${esc(v ? v.text || '' : '')}</textarea>
-    <div class="help" id="veFit">&nbsp;</div>
+    <div class="help" id="veFit" aria-live="polite">${vocabFit(v || { terms: 0, tokens: 0, style_tokens: (S.vocab[0] || {}).style_tokens || 0, limit: (S.vocab[0] || {}).limit || 223, dropped: [] })}</div>
     ${v && v.conectada ? `<div class="help">${I.folder}Está en tu carpeta conectada «${esc(((S.vocabCarpetas || []).find(c => c.rel === v.conectada) || {}).name || v.project)}»: al guardar se cambia ese archivo (y «Borrar» lo manda a la papelera).</div>` : ''}
     <div class="btns">${v ? '<button class="btn danger" data-m="del" style="margin-right:auto">Borrar</button>' : ''}<button class="btn" data-m="no">Cancelar</button><button class="btn primary" data-m="ok">Guardar</button></div>`, d => {
     let t = null;
@@ -287,7 +308,7 @@ function propsHtml(a) {
       <button class="btn ghost sm" data-act="move" data-path="${esc(a.path)}">cambiar</button></span></div>
     <div class="prow"><span class="pk">${I.topic}Proyecto</span><span class="pv">${wsSelect(a)}</span></div>
     ${perfilPropsHtml(a)}
-    <div class="prow"><span class="pk">${I.state}Estado</span><span class="pv"><select class="pstate ${ESTADO_CLS[st] || ''}" data-prop="estado">${ESTADOS.map(([v, l]) => `<option value="${esc(v)}"${v === st ? ' selected' : ''}>${l}</option>`).join('')}</select></span></div>
+    ${ESTADO_VISIBLE ? `<div class="prow"><span class="pk">${I.state}Estado</span><span class="pv"><select class="pstate ${ESTADO_CLS[st] || ''}" data-prop="estado">${ESTADOS.map(([v, l]) => `<option value="${esc(v)}"${v === st ? ' selected' : ''}>${l}</option>`).join('')}</select></span></div>` : ''}
     <div class="prow"><span class="pk">${I.tag}Etiquetas</span><span class="pv tags">${tags}<input class="tag-add" data-tag-add list="tagList" placeholder="+ añadir" autocomplete="off" spellcheck="false"></span></div>
     <div class="prow"><span class="pk">${I.users}Participantes</span><span class="pv"><input class="pinput" data-prop="participantes" value="${esc(p.participantes || '')}" placeholder="Vacío" autocomplete="off"></span></div>
     ${reunionParticipantesHtml(a)}
@@ -872,7 +893,19 @@ async function addSegToNotes() {
 }
 
 /* ---------------------------------------------------------------- vista "Reuniones" (base de datos) */
-S.tbl = Object.assign({ q: '', folder: '*', proy: '*', tag: '*', estado: '*', tx: '*', group: 'month', sort: 'desc' }, JSON.parse(localStorage.getItem('tbl') || '{}'));
+const TBL_GUARDADO = (() => { try { return JSON.parse(localStorage.getItem('tbl') || '{}') || {}; } catch { return {}; } })();
+S.tbl = Object.assign({ q: '', folder: '*', proy: '*', tag: '*', estado: '*', tx: '*', group: 'day', sort: 'asc' }, TBL_GUARDADO);
+/* punto 8 de la ronda del 29-nov (abrir en las de hoy, con las otras fechas arriba y abajo, como la vista Agenda de un
+   calendario): Reuniones va por días, de lo más antiguo (arriba) a lo que viene (abajo, las citas de Outlook), y
+   abre en «Hoy». Lo de serie de antes (por mes, lo más reciente arriba) pasa una vez a lo de ahora; lo que hubieras
+   cambiado tú (agrupar por proyecto, otro orden) se queda */
+if ((TBL_GUARDADO.v || 0) < 2) {
+  if (Object.keys(TBL_GUARDADO).length) {
+    const g = TBL_GUARDADO.group ?? 'month', o = TBL_GUARDADO.sort ?? 'desc';
+    [S.tbl.group, S.tbl.sort] = g === 'month' && o === 'desc' ? ['day', 'asc'] : [g, o];
+  }
+  S.tbl.v = 2;
+}
 function dbTabs(kind) {
   return `<div class="db-tabs"><a href="#/r/" class="${kind === 'r' ? 'on' : ''}">${I.table}Tabla</a><a href="#/c/" class="${kind === 'c' ? 'on' : ''}">${I.calendar}Calendario</a></div>`;
 }
@@ -894,7 +927,7 @@ function tblProyTxt(a) { const pr = tblProy(a), ws = (a.props || {}).workstream;
 function tblCols() {
   const as = allAudios();
   const proy = (S.vocab || []).length > 0 || as.some(a => tblProy(a));
-  return { proy, carpeta: !proy, tags: as.some(a => ((a.props || {}).etiquetas || []).length > 0), estado: as.some(a => !!(a.props || {}).estado) };
+  return { proy, carpeta: !proy, tags: as.some(a => ((a.props || {}).etiquetas || []).length > 0), estado: ESTADO_VISIBLE && as.some(a => !!(a.props || {}).estado) };
 }
 function tblProyectos() {
   const s = new Map();
@@ -915,8 +948,8 @@ function tableRows() {
     if (q && !fold([titleOf(a), longTitle(a), a.name, a.folder, (p.etiquetas || []).join(' '), p.participantes || '', p.workstream || '', tblProy(a), a.label].join(' ')).includes(q)) return false;
     return true;
   });
-  const key = a => a.date || new Date(a.mtime * 1000).toISOString();
-  list.sort(t.sort === 'dur' ? (x, y) => estDuration(y) - estDuration(x) : (x, y) => (t.sort === 'asc' ? 1 : -1) * key(x).localeCompare(key(y)));
+  const key = a => tblFecha(a).getTime();
+  list.sort(t.sort === 'dur' ? (x, y) => estDuration(y) - estDuration(x) : (x, y) => (t.sort === 'asc' ? 1 : -1) * (key(x) - key(y)));
   return list;
 }
 /* la carpeta de una reunión en la tabla: con una carpeta por reunión (server.scan la marca con por_reunion), la que la
@@ -925,8 +958,21 @@ function homeFolder(a) {
   const f = S.folders.get(a.folder);
   return f && f.por_reunion ? (f.parent ? f.parent.path : '') : a.folder;
 }
+const TBL_DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const tblIniDia = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+function tblDiaTxt(d) {
+  const now = new Date(), dd = Math.round((tblIniDia(d) - tblIniDia(now)) / 864e5);
+  if (dd === 0) return 'Hoy';
+  if (dd === -1) return 'Ayer';
+  if (dd === 1) return 'Mañana';
+  const s = `${TBL_DIAS[d.getDay()]} ${d.getDate()} ${MES[d.getMonth()]}${d.getFullYear() !== now.getFullYear() ? ` ${d.getFullYear()}` : ''}`;
+  return s[0].toUpperCase() + s.slice(1);
+}
+const tblFecha = x => x.cita ? new Date(x.cita.start) : aDate(x) || new Date(x.mtime * 1000);
 function groupKey(a) {
   const g = S.tbl.group;
+  if (g === 'day') return tblDiaTxt(tblFecha(a));
+  if (a.cita) return 'De tu Outlook';
   if (g === 'month') { const d = aDate(a) || new Date(a.mtime * 1000); return `${MESES[d.getMonth()]} ${d.getFullYear()}`; }
   if (g === 'folder') return homeFolder(a) ? pathLabel(homeFolder(a)) : 'Sin clasificar';
   if (g === 'proy') return tblProy(a) || 'Sin proyecto';
@@ -945,10 +991,30 @@ function rowHtml(a, cols = { carpeta: true, tags: true, estado: true }) {
     ${cols.estado ? `<td>${p.estado ? `<span class="pill ${ESTADO_CLS[p.estado] || ''}">${esc(p.estado)}</span>` : ''}</td>` : ''}
     <td>${statusPill(a)}</td></tr>`;
 }
+function citaRowHtml(x, cols) {
+  const c = x.cita, d = new Date(c.start), e = new Date(c.end), min = Math.max(0, Math.round((e - d) / 60000));
+  const empezada = d <= new Date(), prep = !empezada && (c.subject || '').trim();
+  return `<tr class="tcita" title="${empezada ? 'De tu Outlook: ya ha empezado' : 'De tu Outlook: aún no ha empezado'}">
+    <td class="nm"><span class="ticon">${I.calendar}</span>${esc(c.subject || '(sin asunto)')}</td>
+    <td class="nw">${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}</td>
+    <td class="nw num">${min ? `${min} min` : ''}</td>
+    ${cols.proy ? '<td></td>' : ''}${cols.carpeta ? '<td></td>' : ''}${cols.tags ? '<td></td>' : ''}${cols.estado ? '<td></td>' : ''}
+    <td><span class="pill">${empezada ? 'Ahora · Outlook' : 'De tu Outlook'}</span>${prep ? ` <button class="btn ghost sm" data-act="hoy-preparar" data-asunto="${esc(c.subject)}" data-inicio="${esc(c.start)}" data-fin="${esc(c.end)}" title="Elige ya su proyecto, su idioma y su contexto: se usarán al grabarla">${c.preparada ? 'Cambiar' : 'Preparar'}</button>` : ''}</td></tr>`;
+}
+/* las citas que vienen entran en la tabla si no hay filtros que no sepan de ellas (carpeta, proyecto, etiqueta,
+   transcripción); con texto en el filtro, las que lo llevan en el asunto */
+function tblCitas() {
+  const t = S.tbl;
+  if (t.folder !== '*' || t.proy !== '*' || t.tag !== '*' || t.estado !== '*' || t.tx !== '*') return [];
+  const q = fold(t.q.trim());
+  return hoyCitasProximas().filter(c => !q || fold(c.subject || '').includes(q)).map(c => ({ cita: c }));
+}
 /* los desplegables con su nombre (punto 43 del review: los lectores de pantalla decían «cuadro combinado» a secas) */
 const TBL_NOMBRES = { folder: 'Carpeta', proy: 'Proyecto', tag: 'Etiqueta', estado: 'Estado', tx: 'Transcripción', group: 'Agrupar', sort: 'Orden' };
-function viewTable() {
+function viewTable(opts) {
   const t = S.tbl, cols = tblCols();
+  // al entrar en Reuniones (lo de antes no era esta tabla) o al cambiar el orden o la agrupación: se abre en «Hoy»
+  const anclar = (opts && opts.anclar) || !main.querySelector('.db-table');
   // un filtro que ya no se enseña no puede seguir filtrando (lo guardado de antes, o la columna que se ha quedado sin datos)
   if (!cols.carpeta) t.folder = '*';
   if (!cols.proy) t.proy = '*';
@@ -956,13 +1022,22 @@ function viewTable() {
   if (!cols.estado) t.estado = '*';
   // un proyecto guardado que ya no existe: el desplegable diría «Todos» con la tabla vacía
   if (t.proy !== '*' && t.proy !== '' && !tblProyectos().some(x => fold(x) === fold(t.proy))) t.proy = '*';
-  const grupos = [['month', 'Agrupar por mes'], ...(cols.proy ? [['proy', 'Agrupar por proyecto']] : [['folder', 'Agrupar por carpeta']]),
+  const grupos = [['day', 'Agrupar por día'], ['month', 'Agrupar por mes'], ...(cols.proy ? [['proy', 'Agrupar por proyecto']] : [['folder', 'Agrupar por carpeta']]),
     ...(cols.estado ? [['estado', 'Agrupar por estado']] : []), ['none', 'Sin agrupar']];
-  if (!grupos.some(([v]) => v === t.group)) t.group = cols.proy && t.group === 'folder' ? 'proy' : 'month';
+  if (!grupos.some(([v]) => v === t.group)) t.group = cols.proy && t.group === 'folder' ? 'proy' : 'day';
   let list = tableRows();
+  const grabadas = list.length;
+  // las citas de Outlook que vienen, en su sitio por fecha (no con «Más largas primero»)
+  if (t.sort !== 'dur') {
+    const citas = tblCitas();
+    if (citas.length) {
+      const k = x => tblFecha(x).getTime();
+      list = [...list, ...citas].sort((x, y) => (t.sort === 'asc' ? 1 : -1) * (k(x) - k(y)));
+    }
+  }
   // agrupado por proyecto, carpeta o estado: cada grupo junto, en el orden de su reunión más reciente (ordenadas solo
   // por fecha, un grupo se abría cada vez que cambiaba: «Alfa, Beta, Alfa»; revisión 1, P1-2)
-  if (['proy', 'folder', 'estado'].includes(t.group)) {
+  if (['proy', 'folder', 'estado'].includes(t.group) || (t.sort === 'dur' && t.group !== 'none')) {
     const g = new Map();
     list.forEach(a => { const k = groupKey(a); if (!g.has(k)) g.set(k, []); g.get(k).push(a); });
     list = [...g.values()].flat();
@@ -970,13 +1045,27 @@ function viewTable() {
   const ncol = 4 + (cols.proy ? 1 : 0) + (cols.carpeta ? 1 : 0) + (cols.tags ? 1 : 0) + (cols.estado ? 1 : 0);
   const sel = (k, opts) => `<select data-tbl="${k}" aria-label="${esc(TBL_NOMBRES[k])}">${opts.map(([v, l]) => `<option value="${esc(v)}"${v === t[k] ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   let body = '', g = null;
-  for (const a of list) {
-    const k = groupKey(a);
-    if (S.tbl.group !== 'none' && k !== g) { g = k; body += `<tr class="grp"><td colspan="${ncol}">${esc(k)} <span class="muted">${list.filter(x => groupKey(x) === k).length}</span></td></tr>`; }
-    body += rowHtml(a, cols);
+  // «Hoy» siempre tiene su fila en la vista por días, aunque hoy no haya nada: es donde se abre
+  const hoyIni = tblIniDia(new Date()).getTime(), finHoy = hoyIni + 864e5, porDia = t.group === 'day' && t.sort !== 'dur';
+  let hoyPuesto = false;
+  const claves = list.map(groupKey), cuantos = new Map();
+  claves.forEach(k => cuantos.set(k, (cuantos.get(k) || 0) + 1));
+  const filaHoyVacia = () => `<tr class="grp dia hoy" data-hoy><td colspan="${ncol}">Hoy <span class="muted">· ${t.q.trim() ? 'nada con este filtro' : 'nada grabado todavía'}</span></td></tr>`;
+  for (const [n, a] of list.entries()) {
+    const ts = tblFecha(a).getTime();
+    if (porDia && !hoyPuesto && (t.sort === 'asc' ? ts >= finHoy : ts < hoyIni)) { body += filaHoyVacia(); hoyPuesto = true; }
+    const k = claves[n];
+    if (S.tbl.group !== 'none' && k !== g) {
+      g = k;
+      const esHoy = ts >= hoyIni && ts < finHoy;
+      if (porDia && esHoy) hoyPuesto = true;
+      body += `<tr class="grp${porDia ? ' dia' : ''}${esHoy && porDia ? ' hoy' : ''}"${esHoy && porDia ? ' data-hoy' : ''}><td colspan="${ncol}">${esc(k)} <span class="muted">· ${cuantos.get(k)}</span></td></tr>`;
+    }
+    body += a.cita ? citaRowHtml(a, cols) : rowHtml(a, cols);
   }
+  if (porDia && !hoyPuesto && list.length) body += filaHoyVacia();
   main.innerHTML = `<div class="page wide">
-    <div class="db-head"><h1>${I.list}Reuniones <span class="sub">${list.length}</span></h1>${dbTabs('r')}</div>
+    <div class="db-head"><h1>${I.list}Reuniones <span class="sub">${grabadas}</span></h1>${dbTabs('r')}</div>
     <div class="db-tools">
       <input class="input" data-tbl="q" aria-label="Filtrar reuniones" placeholder="Filtrar por título, proyecto, participante…" value="${esc(t.q)}" autocomplete="off" spellcheck="false">
       ${cols.proy ? sel('proy', [['*', 'Todos los proyectos'], ...tblProyectos().map(x => [x, x]), ['', 'Sin proyecto']]) : ''}
@@ -989,6 +1078,19 @@ function viewTable() {
     </div>
     <div class="card db-table"><table><thead><tr><th>Nombre</th><th>Fecha</th><th>Duración</th>${cols.proy ? '<th>Proyecto</th>' : ''}${cols.carpeta ? '<th>Carpeta</th>' : ''}${cols.tags ? '<th>Etiquetas</th>' : ''}${cols.estado ? '<th>Estado</th>' : ''}<th>Transcripción</th></tr></thead>
       <tbody>${body || `<tr><td colspan="${ncol}" class="empty">Nada coincide con los filtros</td></tr>`}</tbody></table></div></div>`;
+  if (anclar) tblAnclarHoy();
+}
+/* «Hoy» arriba de la vista (con lo de antes encima, para subir, y lo que viene debajo); sin fila de hoy, la primera
+   reunión de hoy o la más cercana */
+function tblAnclarHoy() {
+  let el = $('.db-table tr[data-hoy]');
+  if (!el) {
+    const hoy = tblIniDia(new Date()).getTime();
+    el = $$('.db-table tbody tr[data-path]').find(tr => { const a = S.audios.get(tr.dataset.path); return a && tblFecha(a).getTime() >= hoy; });
+  }
+  if (!el) return;
+  const cab = $('.db-table thead')?.getBoundingClientRect().height || 0;
+  main.scrollTop += el.getBoundingClientRect().top - main.getBoundingClientRect().top - cab - 4;
 }
 main.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.tbl === 'q') tblChange(e.target); });
 main.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.tbl && e.target.dataset.tbl !== 'q') tblChange(e.target); });
@@ -996,7 +1098,7 @@ function tblChange(el) {
   S.tbl[el.dataset.tbl] = el.value;
   localStorage.setItem('tbl', JSON.stringify(S.tbl));
   const caret = el.selectionStart;
-  viewTable();
+  viewTable({ anclar: el.dataset.tbl === 'sort' || el.dataset.tbl === 'group' });
   if (el.dataset.tbl === 'q') { const q = $('[data-tbl="q"]'); q.focus(); q.setSelectionRange(caret, caret); }
 }
 
@@ -1176,5 +1278,5 @@ export {
   applyTab, closePop, closeSlash, CONSENT_TEXT, curAudio, favHtml, fIcon, fillTagList, flushNotes, iconOf,
   importFiles, isFav, loadVocab, onSummaryJobs, openPalette, openVocabEditor, pageTitle, propsHtml, pushRecent,
   renderMeetChip, renderSideNav, saveProps, tabsHtml, tblProyTxt, titleOf, titleRowHtml, viewCalendar, viewTable,
-  vocabFit, vocabOf, vocabOptions, welcomeCard, wsPatch, wsSelect,
+  vocabCaben, vocabFit, vocabOf, vocabOptions, welcomeCard, wsPatch, wsSelect,
 };

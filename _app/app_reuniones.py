@@ -188,6 +188,7 @@ class Reuniones:
                 "live_final_pass": bool(st.get("live_final_pass", True)),
                 "hotkey": {"ok": self.hotkey.ok, "error": self.hotkey.error, "keys": "Ctrl+Alt+R"},
                 "favorites": st.get("favorites") or [], "folder_icons": st.get("folder_icons") or {},
+                "carpetas_orden": st.get("carpetas_orden") or {}, "carpetas_ocultas": st.get("carpetas_ocultas") or [],
                 "links": [{"rel": LINK + k, "name": l["name"], "path": l["path"]} for k, l in LINKS.items()],
                 "vocab_links": self._vocab_links_public(),  # carpetas de listas conectadas (no son de grabaciones)
                 # carpeta principal de cada proyecto, la asignada o la suya en el arbol (rec_folder_origin); las

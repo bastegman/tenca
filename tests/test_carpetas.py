@@ -896,16 +896,20 @@ class ArbolPlegadoTests(unittest.TestCase):
     def test_la_carpeta_de_una_reunion_se_ve_como_la_reunion(self):
         import subprocess
         from test_frontend import js_defs, read
-        defs = js_defs(read("app.js"), ["subFolders", "ownAudios"])
-        code = defs + """
+        defs = js_defs(read("app.js"), ["ordenCarpetas", "subFolders", "ownAudios"])
+        # el orden que se les dio arrastrando (ronda del 29/11/2026, punto 7): primero las de la lista, luego las demás
+        code = "const S = {config: {carpetas_orden: {P: ['P/Zeta']}}};" + defs + """
 const reu = {name: '2026-11-07 Comité', por_reunion: true, folders: [],
              audios: [{name: 'b.wav', date: '2026-11-07T10:00:00'}]};
 const otra = {name: 'Anexos', folders: [], audios: []};
 const f = {folders: [otra, reu], audios: [{name: 'a.wav', date: '2026-10-01T10:00:00'}, {name: 'c.wav', date: null}]};
-console.log(JSON.stringify([subFolders(f).map(x => x.name), ownAudios(f).map(a => a.name)]));"""
+const g = {path: 'P', folders: [{name: 'Alfa', path: 'P/Alfa', folders: [], audios: []},
+                                {name: 'Zeta', path: 'P/Zeta', folders: [], audios: []}], audios: []};
+console.log(JSON.stringify([subFolders(f).map(x => x.name), ownAudios(f).map(a => a.name),
+                            subFolders(g).map(x => x.name)]));"""
         r = subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.loads(r.stdout), [["Anexos"], ["c.wav", "a.wav", "b.wav"]])
+        self.assertEqual(json.loads(r.stdout), [["Anexos"], ["c.wav", "a.wav", "b.wav"], ["Zeta", "Alfa"]])
 
     def test_los_destinos_no_ofrecen_la_carpeta_de_una_reunion(self):
         from test_frontend import read

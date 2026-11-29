@@ -1,19 +1,36 @@
-/* Qué pasa con el audio de cada reunión (punto 17 del review del 14/11/2026; en el servidor, conservar.py y
-   app_conservar.py): «Guardar» (por defecto), «Guardar 15 días» o «Borrar al terminar». Se elige al grabar (la
-   tarjeta) y se cambia aquí, en Detalles; la cabecera de la reunión dice qué pasará y cuándo. Borrar manda solo el
-   audio a la papelera de Windows, y solo cuando la reunión ya tiene transcripción y resumen. Sin audio (ya en la
-   papelera), la reunión sigue con sus textos y no se reproduce. */
+/* Qué pasa con el audio de cada reunión (punto 17 del review del 14/11/2026 y punto 13 de la ronda del 29/11/2026; en el
+   servidor, conservar.py y app_conservar.py): «Borrar al terminar», «Borrar a los 3 / 15 / 60 días» o «No borrar». El
+   valor de serie está en Ajustes › Al grabar › Audios; cada reunión nueva se queda con el que haya al crearla y se cambia
+   en la tarjeta de grabar o aquí, en Detalles. Cambiar Ajustes no toca las reuniones que ya hay: para ellas hay una
+   confirmación aparte, con cuántas son y cuánto ocupan. Borrar manda solo el audio a la papelera de Windows, y solo
+   cuando la reunión ya tiene transcripción y resumen. Sin audio (ya en la papelera), la reunión sigue con sus textos y
+   no se reproduce. */
 // orden de arranque: este fichero se evalúa justo después de ajustes.js (la cadena, en main.js)
 import './ajustes.js';
-import { $, APP_NAME, esc, I, isLive, jobFor, main, refreshTree, renderAudioHead, toast } from './app.js';
+import { $, api, APP_NAME, ask, enc, esc, fmtSize, I, isLive, jobFor, main, refreshTree, renderAudioHead, S, toast } from './app.js';
 import { curAudio, saveProps } from './notas.js';
 
-const AUDIO_POL = [['guardar', 'Guardar'], ['15-dias', 'Guardar 15 días'], ['borrar', 'Borrar al terminar']];
+// las de la cabecera `audio:` del .md y del ajuste `audio_defecto` (sin la clave, «guardar»)
+const AUDIO_POL = [['borrar', 'Borrar al terminar'], ['3-dias', 'Borrar a los 3 días'], ['15-dias', 'Borrar a los 15 días'],
+  ['60-dias', 'Borrar a los 60 días'], ['guardar', 'No borrar']];
+const AUDIO_DIAS = { '3-dias': 3, '15-dias': 15, '60-dias': 60 };
+const AUDIO_QUEDAN = 'La transcripción, el resumen y las notas se quedan.';
 const AUDIO_POL_AYUDA = {
-  guardar: 'El audio se queda junto a la transcripción, como siempre.',
-  '15-dias': 'A los 15 días de terminar la grabación, el audio va a la papelera de Windows. La transcripción, el resumen y las notas se quedan.',
-  borrar: 'En cuanto la reunión tenga la transcripción y el resumen, el audio va a la papelera de Windows. La transcripción, el resumen y las notas se quedan.',
+  guardar: 'El audio se queda junto a la transcripción.',
+  borrar: 'El audio va a la papelera de Windows cuando la reunión tenga transcripción, resumen y los nombres de quién habla (como mucho, 2 h después de terminar). Los textos se quedan.',
 };
+Object.entries(AUDIO_DIAS).forEach(([k, n]) => {
+  AUDIO_POL_AYUDA[k] = `A los ${n} días de grabarla, el audio va a la papelera de Windows, si ya tiene transcripción y resumen. Los textos se quedan.`;
+});
+const audioPolTexto = pol => (AUDIO_POL.find(([k]) => k === pol) || [, 'No borrar'])[1];
+/* las que entiende este servidor: las que diga /api/config (audio_politicas); uno de antes solo sabe «guardar»,
+   «15-dias» y «borrar», y con «3 días» elegido no borraría nunca aunque la página dijera que sí */
+const AUDIO_POL_ANTES = ['borrar', '15-dias', 'guardar'];
+function audioPoliticas() {
+  const sabe = (S.config || {}).audio_politicas;
+  const ok = Array.isArray(sabe) && sabe.length ? sabe : AUDIO_POL_ANTES;
+  return AUDIO_POL.filter(([k]) => ok.includes(k));
+}
 // por qué no se ha mandado aún (conservar.debe_borrar en el servidor: a.audio_espera; y lo que sabe la interfaz)
 const AUDIO_ESPERA = {
   grabando: 'cuando termine de grabarse', sin_texto: 'cuando esté transcrita',
@@ -21,6 +38,7 @@ const AUDIO_ESPERA = {
   huecos: 'cuando esté transcrita entera: al directo le faltan trozos («Volver a transcribir» la completa)',
   sin_resumen: 'cuando tenga resumen',
   voces: 'cuando se sepa quién habla en toda la reunión («Volver a identificar»)',
+  nombres: 'cuando pongas nombre a quién habla',
   ocupada: `cuando ${APP_NAME} termine con ella`, nube: 'cuando OneDrive la tenga en este PC (ahora está solo en línea)',
 };
 const AUDIO_NO = {
@@ -35,7 +53,8 @@ function audioFecha(iso) {  // «30 nov» (y el año si no es este)
   if (isNaN(d)) return '';
   return `${d.getDate()} ${AUDIO_MESES[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ` de ${d.getFullYear()}` : ''}`;
 }
-function audioPol(a) { return (a && a.audio_pol) || 'guardar'; }
+function audioPol(a) { const p = a && a.audio_pol; return AUDIO_POL.some(([k]) => k === p) ? p : 'guardar'; }
+const audioHora = iso => { const d = new Date(iso || ''); return isNaN(d) ? '' : `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 function audioEspera(a) {
   if (isLive(a) || a.recording) return 'grabando';
   if (jobFor(a.path)) return 'ocupada';
@@ -50,11 +69,13 @@ function audioDestinoTxt(a) {
   const pol = audioPol(a);
   if (pol === 'guardar') return null;
   if (a.audio_no && AUDIO_NO[a.audio_no]) return AUDIO_NO[a.audio_no];
-  const esp = audioEspera(a), hasta = a.audio_hasta ? new Date(a.audio_hasta) : null;
-  if (pol === '15-dias' && hasta && hasta > new Date()) {
+  const esp = audioEspera(a), hasta = a.audio_hasta ? new Date(a.audio_hasta) : null, dias = AUDIO_DIAS[pol];
+  if (dias && hasta && hasta > new Date()) {
     const falta = { sin_texto: 'la transcripción', a_medias: 'la transcripción entera', huecos: 'la transcripción entera', sin_resumen: 'resumen', voces: 'quién habla en toda la reunión' }[esp];
-    return `El audio irá a la papelera el ${audioFecha(a.audio_hasta)}, 15 días después de grabarla${falta ? ` (si para entonces ya tiene ${falta})` : ''}. Los textos se quedan.`;
+    return `El audio irá a la papelera el ${audioFecha(a.audio_hasta)}, ${dias} días después de grabarla${falta ? ` (si para entonces ya tiene ${falta})` : ''}. Los textos se quedan.`;
   }
+  // «al terminar» esperando los nombres (punto 13): hasta las 2 h después de terminar (audio_hasta), luego se borra igual
+  if (esp === 'nombres' && hasta && hasta > new Date()) return `El audio irá a la papelera cuando pongas nombre a quién habla, o a las ${audioHora(a.audio_hasta)} aunque no lo hagas. Los textos se quedan.`;
   return `El audio irá a la papelera ${(esp && AUDIO_ESPERA[esp]) || 'en unos minutos'}. Los textos se quedan.`;
 }
 function conservarLineaHtml(a) {
@@ -69,7 +90,7 @@ function conservarPropHtml(a) {
     return `<div class="prow"><span class="pk">${I.trash}Audio</span><span class="pv">En la papelera de Windows${f ? ` desde el ${esc(f)}` : ''}</span></div>`;
   }
   const pol = audioPol(a);
-  return `<div class="prow"><span class="pk">${I.trash}Audio</span><span class="pv"><select class="pstate" data-prop="audio" aria-label="Qué pasa con el audio de esta reunión">${AUDIO_POL.map(([v, l]) => `<option value="${v}"${v === pol ? ' selected' : ''}>${l}</option>`).join('')}</select>
+  return `<div class="prow"><span class="pk">${I.trash}Audio</span><span class="pv"><select class="pstate" data-prop="audio" aria-label="Qué pasa con el audio de esta reunión">${audioPoliticas().map(([v, l]) => `<option value="${v}"${v === pol ? ' selected' : ''}>${l}</option>`).join('')}</select>
     <span class="muted audio-ayuda">${esc(AUDIO_POL_AYUDA[pol])}</span></span></div>`;
 }
 /* escuchar una reunión sin audio: se dice una vez y no se intenta */
@@ -87,11 +108,11 @@ main.addEventListener('change', async e => {
   const r = await saveProps(a, { audio: v });
   if (!r) { e.target.value = antes; return; }
   a.audio_pol = (r.props || {}).audio || 'guardar';
-  if (v === '15-dias' && a.mtime) a.audio_hasta = new Date((a.mtime + 15 * 86400) * 1000).toISOString();
+  if (AUDIO_DIAS[v] && a.mtime) a.audio_hasta = new Date((a.mtime + AUDIO_DIAS[v] * 86400) * 1000).toISOString();
   const ay = e.target.closest('.pv')?.querySelector('.audio-ayuda');
   if (ay) ay.textContent = AUDIO_POL_AYUDA[a.audio_pol];
   renderAudioHead(a, true);
-  toast(v === 'guardar' ? 'El audio de esta reunión se guarda' : esc(audioDestinoTxt(a) || ''));
+  toast(v === 'guardar' ? 'El audio de esta reunión no se borra' : esc(audioDestinoTxt(a) || ''));
   refreshTree(true);
 });
 main.addEventListener('click', e => {
@@ -104,4 +125,66 @@ main.addEventListener('click', e => {
   if (sel) { sel.scrollIntoView({ block: 'center' }); sel.focus(); }
 });
 
-export { AUDIO_POL_AYUDA, audioNoSeOye, conservarLineaHtml, conservarPropHtml };
+/* ---------------------------------------------------------------- Ajustes › Al grabar › Audios (punto 13) */
+const AUDIO_AJ_NOTA = 'Cada reunión se puede cambiar en la tarjeta de grabar o en su página.';
+function conservarReglaHtml() {
+  const c = S.config || {};
+  if (!('audio_defecto' in c)) return '';  // un servidor de antes, sin el ajuste: nada que enseñar
+  const v = AUDIO_POL.some(([k]) => k === c.audio_defecto) ? c.audio_defecto : 'guardar';
+  return `<div class="ag-regla ag-arriba"><label for="agAudio">Audios<small class="ag-sub">de las reuniones nuevas</small></label><div>
+      <select id="agAudio" aria-describedby="agAudioAyuda">${audioPoliticas().map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <div class="help" id="agAudioAyuda">${esc(AUDIO_POL_AYUDA[v])} ${AUDIO_AJ_NOTA}</div>
+      <div id="agAudioAntes" aria-live="polite"></div></div></div>`;
+}
+/* Las reuniones que ya tienes no cambian solas (borrar en bloque audios viejos no es lo que se pide al elegir el valor
+   de serie): se dice cuántas son y cuánto ocupan, y solo se les aplica si lo confirmas aparte. Se pide siempre al
+   servidor (GET /api/conservar/anteriores); «aplicar» lleva el número que se enseñó y, si ya no coincide (409), se
+   vuelve a enseñar y a preguntar */
+function bindConservarAjustes(d) {
+  const sel = $('#agAudio', d), ayuda = $('#agAudioAyuda', d), box = $('#agAudioAntes', d);
+  if (!sel || !box) return;
+  let pedido = 0;
+  const pintar = async () => {
+    const pol = sel.value, yo = ++pedido;
+    ayuda.textContent = `${AUDIO_POL_AYUDA[pol] || ''} ${AUDIO_AJ_NOTA}`;
+    box.innerHTML = '';
+    if (pol === 'guardar') return;
+    let r;
+    try { r = await api('/api/conservar/anteriores?pol=' + enc(pol)); } catch { return; }  // sin el dato no se ofrece
+    if (yo !== pedido || !document.body.contains(box) || !r || !(r.n > 0)) return;
+    box._r = { ...r, pol };
+    box.innerHTML = `<div class="aud-antes">${I.info}<span>Tienes ${r.n === 1 ? '1 reunión anterior' : `${r.n} reuniones anteriores`} con su audio (${fmtSize(r.bytes || 0)}). No cambian: se guardan, como hasta ahora.</span>
+      <button type="button" class="btn sm" data-aud-aplicar>Aplicarles también «${esc(audioPolTexto(pol))}»…</button></div>`;
+  };
+  sel.addEventListener('change', pintar);
+  box.addEventListener('click', async e => {
+    if (!e.target.closest('[data-aud-aplicar]') || !box._r) return;
+    const r = box._r, t = audioPolTexto(r.pol), n = r.n;
+    const cuando = r.ya > 0
+      ? `${r.ya === n ? 'Todas cumplen ya el plazo' : `${r.ya} de ellas (${fmtSize(r.ya_bytes || 0)}) cumplen ya el plazo`}: irán a la papelera en los próximos minutos${r.ya === n ? '' : '; las demás, cuando lo cumplan'}.`
+      : 'Cada una irá a la papelera cuando cumpla el plazo.';
+    const lleno = r.papelera_bytes != null && (r.ya_bytes || 0) > r.papelera_bytes
+      ? `<div class="notice warn">En la papelera de Windows de ese disco caben ${fmtSize(r.papelera_bytes)}: al llenarse, Windows borra para siempre lo más antiguo que haya en ella.</div>` : '';
+    const ok = await ask(`¿Aplicar «${t}» a ${n === 1 ? 'la reunión anterior' : `las ${n} reuniones anteriores`}?`,
+      `<p>Sus audios ocupan ${fmtSize(r.bytes || 0)}. ${esc(cuando)} ${AUDIO_QUEDAN} Lo que va a la papelera se puede recuperar desde ella.</p>${lleno}`,
+      `Sí, a ${n === 1 ? 'esa reunión' : `las ${n}`}`);
+    if (!ok) return;
+    try {
+      const x = await api('/api/conservar/aplicar', { pol: r.pol, n });
+      const fallos = Array.isArray(x.fallos) ? x.fallos.length : (x.fallos || 0);  // las que no se pudieron cambiar
+      toast(`«${esc(t)}» en ${x.n === 1 ? '1 reunión anterior' : `${x.n} reuniones anteriores`}. ${esc(AUDIO_QUEDAN)}`
+        + (fallos ? ` <b>${fallos === 1 ? '1 no se ha podido cambiar' : `${fallos} no se han podido cambiar`}</b> (abiertas en otro programa o sin permiso): se quedan como estaban.` : ''), fallos ? 'err' : '');
+      refreshTree(true);
+      pintar();
+    } catch (err) {
+      if (err.status === 409) { toast('Ha cambiado el número de reuniones: revísalo y vuelve a confirmar', 'err'); return pintar(); }
+      toast(esc(err.message), 'err');
+    }
+  });
+  pintar();
+}
+
+export {
+  AUDIO_POL, AUDIO_POL_AYUDA, audioNoSeOye, audioPoliticas, bindConservarAjustes, conservarLineaHtml, conservarPropHtml,
+  conservarReglaHtml,
+};
