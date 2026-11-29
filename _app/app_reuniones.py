@@ -8,12 +8,14 @@ import platform
 import sys
 import time
 import webbrowser
+from datetime import datetime
 
 import carga
 import engines
 import fallos
 import informe
 import pendientes
+import resumen_voces
 import voices
 from ajustes import agente_de, procesado_de, proveedor_elegido
 from api import WINDOW, captura_estado
@@ -245,11 +247,17 @@ class Reuniones:
         abs_path = safe(q.get("path"), "reunion")
         p = os.path.splitext(abs_path)[0] + ".resumen.md"
         if not os.path.isfile(p):
-            return {"exists": False, "ready": self.jobs.summary_ready()}
+            # el automático espera a que se nombre a quien habla (punto 12): hasta cuándo («Resumir ya» no espera)
+            hasta = resumen_voces.esperas(DATA_DIR).hasta(rel_of(abs_path))
+            return {"exists": False, "ready": self.jobs.summary_ready(),
+                    "espera_nombres": datetime.fromtimestamp(hasta).isoformat(timespec="minutes") if hasta else None}
         # desde: la línea del fichero en la que empieza `text` (las casillas de la vista del resumen marcan la tarea
         # por su línea con POST /api/pendientes/hecha; «Mis pendientes», punto 28)
         meta, text, desde = pendientes.separar_cabecera(read_text(p))
-        return {"exists": True, "text": text, "meta": meta, "desde": desde, "ready": self.jobs.summary_ready()}
+        # quien habla ha cambiado de una forma que el resumen no puede decir sin rehacerse (punto 12): «Regenerar»
+        desact = meta.get(resumen_voces.CLAVE_DESACT) == "sí"
+        return {"exists": True, "text": text, "meta": meta, "desde": desde, "ready": self.jobs.summary_ready(),
+                "desactualizado": desact}
 
     def summarize(self, b):
         with self._move_lock():
@@ -412,7 +420,8 @@ class Reuniones:
                 try:
                     hits = [{"start": None, "text": "✨ " + l} for l, f in self.transcripts.doc_lines(a["_sum"])
                             if all(t in f for t in terms)
-                            and not l.startswith(("---", "modelo:", "proveedor:", "generado:"))] + hits
+                            and not l.startswith(("---", "modelo:", "proveedor:", "generado:", "voces:",
+                                                  "voces_de:", "voces_desactualizado:"))] + hits
                 except OSError:
                     pass
             if a.get("_md"):  # tambien en las notas y propiedades (titulo, etiquetas, participantes)

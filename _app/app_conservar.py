@@ -41,6 +41,12 @@ class Conservar:
             ev.clear()
             if despierto:
                 time.sleep(RESPIRO_S)
+            try:  # los resúmenes que esperaban a los nombres y ya no esperan más (punto 12 de la ronda del 29/11)
+                f = getattr(getattr(self, "jobs", None), "resumenes_vencidos", None)
+                if f:
+                    f()
+            except Exception:
+                log_exc()
             try:
                 self.audio_repaso()
             except Exception:

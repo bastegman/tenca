@@ -24,6 +24,7 @@ import explicar
 import informe
 import live
 import pendientes
+import resumen_voces
 import salidas
 import voces_directo
 import voices
@@ -35,7 +36,7 @@ from biblioteca import (CLOUD_TEXT_LOCK, COMPLETE, DATE_RE, PARTICIPANTES_ORIGEN
 from carpetas import backup_dir, save_original, to_recycle_bin
 from common import APP_NAME, ApiError, default_threads, log, log_exc, parse_srt, read_text, save_text, write_bytes
 from listas import LIVE_PRESETS, idioma_repaso, meeting_setup, perfil_de
-from rutas import APP_DIR, DATA_DIR, in_app_tree, safe
+from rutas import APP_DIR, DATA_DIR, alias_of, in_app_tree, rel_of, safe
 
 
 def _con_audio(rel):
@@ -816,6 +817,7 @@ class Jobs:
             job.stage = "En cola para resumir"
             self.list.append(job)
         self.queues["resumen"].put(job)
+        resumen_voces.esperas(DATA_DIR).quitar(rel)  # «Resumir ya» (o el automático): ya no espera a los nombres
         log(f"✨ {job.name}  resumen{' (automático)' if auto else ''} en cola")
         return job.id
 
@@ -834,12 +836,14 @@ class Jobs:
         transcripcion al escribir; sin dato, no."""
         return rel in self._cloud_text()
 
-    def auto_summary(self, rel):
+    def auto_summary(self, rel, esperar=True):
         """Al terminar de transcribir: resumen automatico si es una reunion reciente (las antiguas se
         resumen a mano, para no gastar de golpe el cupo diario del proveedor). El resumen manda el texto, las notas y el
         contexto al proveedor de la nube: si el texto no se transcribio entero en la nube (_tx_in_cloud), solo con el
         consentimiento de Ajustes (summary_auto_local). A mano, siempre. Con el agente del PC (procesado "agente") el
-        consentimiento es haber elegido esa opcion, con su aviso: todo lo transcrito en local se resume."""
+        consentimiento es haber elegido esa opcion, con su aviso: todo lo transcrito en local se resume.
+        Con voces que cuentan sin nombre, espera a que se nombren (resumen_voces, punto 12 de la ronda del 29/11/2026),
+        como mucho resumen_voces.ESPERA_S; con esperar=False (ya están, o se acabó la espera), no."""
         st = self.settings.get()
         if not st.get("summary_auto", True) or not self.summary_ready():
             return
@@ -858,10 +862,100 @@ class Jobs:
             log(f"   {os.path.basename(rel)}: transcrita en local, sin resumen automático (no sale del PC; se puede "
                 "resumir a mano)")
             return
+        if esperar and self._espera_nombres(rel):
+            return
         try:
             self.submit_summary(rel, auto=True)
         except ApiError:
             pass
+
+    def _espera_nombres(self, rel):
+        """True si el resumen automático de esa reunión espera a que se nombre a quien habla (y lo apunta)."""
+        if not self.voices_on():
+            return False
+        try:
+            data = voices.read_sidecar(voices.sidecar_path(safe(rel, "reunion")))
+        except ApiError:
+            return False
+        uid = (self.voices.user() or {}).get("id")
+        n = resumen_voces.faltan_nombres(data, uid) if data and not data.get("parcial") else 0
+        if not n:
+            return False
+        esp = resumen_voces.esperas(DATA_DIR)
+        if esp.hasta(rel) is None:
+            esp.poner(rel, time.time() + resumen_voces.ESPERA_S)
+            log(f"   {os.path.basename(rel)}: el resumen espera a que nombres {n} {'voz' if n == 1 else 'voces'} (como "
+                f"mucho {resumen_voces.ESPERA_S // 3600} h; «Resumir ya» no espera)")
+        return True
+
+    def resumenes_vencidos(self):
+        """Los resúmenes automáticos que esperaban a los nombres y ya no esperan más (el vigilante del audio lo mira
+        cada pocos minutos; también al arrancar)."""
+        esp = resumen_voces.esperas(DATA_DIR)
+        for rel in esp.vencidas():
+            esp.quitar(rel)
+            try:
+                safe(rel, "reunion")
+            except ApiError:
+                continue  # ya no está (borrada, o movida sin que se apuntara)
+            log(f"   {os.path.basename(rel)}: el resumen ya no espera a los nombres")
+            self.auto_summary(rel, esperar=False)
+
+    def resumen_nombres(self, rel):
+        """Quien habla ha cambiado en esa reunión (un nombre, otra persona, dos voces unidas): el resumen lo dice ya,
+        sin otra llamada a la IA (resumen_voces.ajustar), y, si esperaba a los nombres y ya están, se hace. Fuera de
+        los candados de las notas y del sidecar (aquí se coge el de los resúmenes, pendientes.LOCK)."""
+        try:
+            abs_path = safe(alias_of(rel), "reunion")
+        except ApiError:
+            return 0
+        rel = rel_of(abs_path)
+        data = voices.read_sidecar(voices.sidecar_path(abs_path))
+        if not data:
+            return 0
+        uid = (self.voices.user() or {}).get("id")
+        p = os.path.splitext(abs_path)[0] + ".resumen.md"
+        n = 0
+        if os.path.isfile(p):
+            with pendientes.LOCK:
+                try:
+                    texto = read_text(p)
+                except OSError:
+                    texto = None
+                if texto:
+                    nuevo, n = resumen_voces.ajustar(texto, data, self.voices.names(), uid)
+                    if nuevo is not None:
+                        save_text(p, nuevo, "utf-8")
+                        pendientes.CACHE.olvidar(p)
+                        self.library.at = 0
+                        if n:
+                            log(f"   {os.path.basename(rel)}: el resumen lleva ya los nombres de ahora ({n} cambio"
+                                f"{'s' if n != 1 else ''})")
+        esp = resumen_voces.esperas(DATA_DIR)
+        if esp.hasta(rel) is not None and not resumen_voces.faltan_nombres(data, uid):
+            esp.quitar(rel)
+            self.auto_summary(rel, esperar=False)
+        return n
+
+    def nombres_cambiados(self, pid=None):
+        """Una persona cambia de nombre (o se fusiona u olvida): los resúmenes de las reuniones donde sale, en otro
+        hilo (pueden ser muchas)."""
+        def run():
+            try:
+                self.library.refresh(max_age=5)
+                flat = list(self.library.flat)
+            except Exception:
+                return log_exc()
+            for a in flat:
+                try:
+                    data = voices.read_sidecar(a["_spk"]) if a.get("_spk") else None
+                    if data and (pid is None or any(i.get("persona") == pid
+                                                    for i in (data.get("hablantes") or {}).values())):
+                        self.resumen_nombres(a["path"])
+                except Exception:
+                    log_exc()
+        if getattr(self, "library", None) is not None:
+            threading.Thread(target=run, daemon=True, name="resumenes-nombres").start()
 
     def _run_summary(self, job):
         job.status, job.started, job.stage = "running", time.time(), "Preparando el resumen…"
@@ -887,6 +981,10 @@ class Jobs:
                     "participants": participantes_confirmados(props), "notes": notes,
                     "extra": st.get("summary_extra", ""), "about": props.get("contexto", "")}
             segments = self._with_speakers(abs_path, data["segments"], meta)
+            # con qué etiqueta iba cada hablante: al nombrarlos después, el resumen se ajusta (resumen_voces)
+            voces_cab = resumen_voces.lineas_de_cabecera(voices.read_sidecar(voices.sidecar_path(abs_path)),
+                                                         self.voices.names(), (self.voices.user() or {}).get("id")) \
+                if meta.get("speakers") else []
             cfg = dict(st["cloud"], summary_model=st.get("summary_model"), summary_lang=st.get("summary_lang"),
                        agente_modelo=agente_de(st)[1]["modelo"])
 
@@ -899,7 +997,8 @@ class Jobs:
             text, model = self._summarizer(st).summarize(segments, meta, cfg, report, lambda: job.cancel)
             prov = proveedor_resumen(st)  # el mismo st que eligió el Summarizer
             head = (f"---\nmodelo: {model}\n" + (f"proveedor: {prov}\n" if prov else "")
-                    + f"generado: {time.strftime('%Y-%m-%d %H:%M')}\n---\n\n")
+                    + f"generado: {time.strftime('%Y-%m-%d %H:%M')}\n" + "".join(l + "\n" for l in voces_cab)
+                    + "---\n\n")
             # sin perder lo marcado como hecho en el anterior (punto 28): leerlo y escribir el nuevo, con el candado
             # de «marcar» (pendientes.LOCK): una tarea marcada entretanto no se pisa
             with pendientes.LOCK:
@@ -1146,7 +1245,8 @@ class Jobs:
 
     def outputs_for_persona(self, pid=None):
         """Quien habla cambia de nombre (o se fusiona u olvida): los documentos de las reuniones donde sale (con None,
-        las de cualquier persona reconocida) se reescriben, que llevan los nombres."""
+        las de cualquier persona reconocida) se reescriben, que llevan los nombres. Y sus resúmenes (punto 12)."""
+        self.nombres_cambiados(pid)
         if not perfil_de(self.settings.get())["outputs"]:
             return 0
         self.library.refresh(max_age=5)

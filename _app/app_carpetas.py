@@ -16,6 +16,7 @@ import time
 import calendario
 import conservar
 import engines
+import resumen_voces
 from ajustes import moved_rel, settings_moved
 from biblioteca import (COMPLETE, DATE_RE, IDIOMA_RE, SIDE_EXTS, Movimientos, carpetas_reunion, dump_notes, parse_notes,
                         temas)
@@ -455,6 +456,7 @@ class Carpetas:
         self.library.at = 0
         COMPLETE.moved(old, new)
         conservar.huecos().moved(old, new)  # los huecos de su texto (punto 17) van con ella
+        resumen_voces.esperas(DATA_DIR).moved(old, new)  # y la espera de su resumen a los nombres (punto 12)
         self.jobs._cloud_text().moved(old, new)  # el origen de su texto va con ella
         vv = getattr(self.jobs, "voice_vectors", None)
         if vv is not None and old in vv:
@@ -768,6 +770,7 @@ class Carpetas:
                 if os.path.isdir(old_b) and not os.path.exists(new_b):
                     os.replace(old_b, new_b)
         conservar.huecos().moved(old, new, folder=True)
+        resumen_voces.esperas(DATA_DIR).moved(old, new, folder=True)
         for r in [r for r in list(COMPLETE.data) if moved_rel(r, old, new, folder=True)]:
             COMPLETE.moved(r, moved_rel(r, old, new, folder=True))
         vv = self.jobs.voice_vectors

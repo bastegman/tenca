@@ -448,7 +448,20 @@ class Voces:
             voices.write_sidecar(voices.sidecar_path(abs_path), data)
             self.library.at = 0
             self.jobs.schedule_outputs(rel_of(abs_path))  # destinos de salida: el documento lleva quien habla
-            return abs_path, then(abs_path) if then else None
+            out = abs_path, then(abs_path) if then else None
+        self._resumen_nombres(rel_of(abs_path))
+        return out
+
+    def _resumen_nombres(self, rel):
+        """El resumen con los nombres de ahora (punto 12 de la ronda del 29/11/2026), fuera de los candados; nunca a
+        costa de la corrección, que ya está guardada."""
+        f = getattr(self.jobs, "resumen_nombres", None)
+        if f is None:
+            return
+        try:
+            f(rel)
+        except Exception:
+            log_exc()
 
     def _persona_for_speaker(self, v, b, nombre, consent):
         """Quien es un hablante segun lo que se pide desde su etiqueta: la persona del usuario («Soy yo»; escribir
@@ -605,6 +618,8 @@ class Voces:
                 aviso += (f" {sin_deshacer} {'reunión se ha' if sin_deshacer == 1 else 'reuniones se han'} quedado con "
                           "la persona elegida (¿abiertas en otro programa?).")
             raise ApiError(aviso)
+        for rel, _ in hechas:  # sus resúmenes, con el nombre que queda (punto 12)
+            self._resumen_nombres(rel)
         log(f"🗣 personas fusionadas ({n} reuniones actualizadas)")
         return {"id": keep, "reuniones": n, "personas": v.public()}
 
@@ -681,7 +696,9 @@ class Voces:
                 (self.jobs.voice_vectors.get(rel) or {}).pop(k, None)
             self.library.at = 0
             self.jobs.schedule_outputs(rel)
-            return self.speakers_get({"path": rel})  # dentro: un movimiento que empezara ahora la dejaria a medias
+            out = self.speakers_get({"path": rel})  # dentro: un movimiento que empezara ahora la dejaria a medias
+        self._resumen_nombres(rel)
+        return out
 
     def voices_export(self, b):
         with self._voices_lock():  # escribe junto al audio: si la reunion se esta moviendo, espera y va a la nueva
