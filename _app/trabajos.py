@@ -1462,6 +1462,17 @@ class Jobs:
             meta["participants"] = ", ".join(dict.fromkeys(known))
         return out
 
+    @staticmethod
+    def proyecto_de(abs_path):
+        """El proyecto de una reunión (su .md), o "" (sin proyecto, o sin poder leerlo): con él, «Quién habla» la
+        compara solo con las personas generales y las de ese proyecto (punto 4 de la ronda del 29/11/2026)."""
+        md = os.path.splitext(abs_path)[0] + ".md"
+        try:
+            props = parse_notes(read_text(md))[0] if os.path.isfile(md) else {}
+        except (OSError, ValueError):
+            return ""
+        return " ".join(str(props.get("proyecto") or "").split())
+
     def _participant_hint(self, abs_path, old):
         """Cuantas personas nombra «Participantes» del .md: pista para no partir a una persona en varias
         (voices.consolidate). Solo si los sugirio Teams/Outlook o si aun no se habia identificado nunca: despues,
@@ -1539,7 +1550,7 @@ class Jobs:
             data = voices.read_sidecar(side)
             if not data or not data.get("tramos"):
                 raise engines.EngineError("No se ha detectado voz en la grabación.")
-            voices.identify(data, huellas, self.voices)
+            voices.identify(data, huellas, self.voices, proyecto=self.proyecto_de(abs_path))
             # lo que dijiste de sus voces; si era lo parcial de mientras se grababa, medido hasta donde llegaba
             voices.carry_manual(old, data, usuario=uid, known=self.voices.names(), hasta=hasta)
             srt = Transcripts().load(os.path.splitext(abs_path)[0])

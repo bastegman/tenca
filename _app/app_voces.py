@@ -103,7 +103,9 @@ class Voces:
                            "error": (dl or {}).get("error")},
                 "personas": self.jobs.voices.public() if on else [],
                 "usuario": (self.jobs.voices.user() or {}).get("id") if on else None,
-                "store_error": self.jobs.voices.error if on else None, "umbral": voices.UMBRAL}
+                "store_error": self.jobs.voices.error if on else None, "umbral": voices.UMBRAL,
+                "huellas_guardando": self.huellas_en_fondo()["guardando"] if on else [],
+                "huellas_errores": self.huellas_en_fondo()["errores"] if on else []}
 
     def _download_models(self):
         def run():
@@ -156,6 +158,8 @@ class Voces:
         hablantes = {h: dict(i, poca=h in poca) if isinstance(i, dict) else i for h, i in data["hablantes"].items()}
         return {"exists": True, "enabled": self.jobs.voices_on(), "job": job.public() if job else None,
                 "umbral_poca": voices.POCA_FRAC,
+                # el proyecto de la reunión: las personas de otro proyecto no se proponen aquí (punto 4)
+                "proyecto": self.jobs.proyecto_de(abs_path) if hasattr(self.jobs, "proyecto_de") else "",
                 # mientras se graba con el directo en la nube (punto 56): identificadas hasta ese segundo
                 "parcial": (data.get("parcial") or {}).get("hasta") if isinstance(data.get("parcial"), dict) else None,
                 "hablantes": hablantes, "tu": data.get("tu"), "creado": data.get("creado"),
@@ -414,6 +418,14 @@ class Voces:
         if not uid or before != uid or target == uid or not (v.find(uid) or {}).get("huellas") \
                 or not self.jobs.voices_on():
             return 0
+        if not (self.jobs.voice_vectors.get(rel) or {}).get(h):  # hay que calcularla (un subproceso): sin esperar
+            threading.Thread(target=self._quitar_de_tu_persona, args=(rel, h, uid), daemon=True,
+                             name="no-soy-yo").start()
+            return 0
+        return self._quitar_de_tu_persona(rel, h, uid)
+
+    def _quitar_de_tu_persona(self, rel, h, uid):
+        v = self.jobs.voices
         try:
             vec, _ = self.jobs.speaker_vector(rel, h)
         except Exception:
@@ -463,11 +475,12 @@ class Voces:
         except Exception:
             log_exc()
 
-    def _persona_for_speaker(self, v, b, nombre, consent):
+    def _persona_for_speaker(self, v, b, nombre, consent, proyecto=""):
         """Quien es un hablante segun lo que se pide desde su etiqueta: la persona del usuario («Soy yo»; escribir
         su nombre nunca: un compañero puede llamarse igual), una que ya se llama asi, la que tenia con el nombre
         corregido (solo con `renombrar`, y nunca la del usuario) o una nueva. Escribir un nombre distinto NO renombra
-        a nadie: dice que es otra persona."""
+        a nadie: dice que es otra persona. Una nueva es del proyecto de la reunión (proyecto; sin él, general); una
+        que ya era de otro proyecto y sale en esta pasa a general (punto 4 de la ronda del 29/11/2026)."""
         when = time.strftime("%Y-%m-%dT%H:%M:%S") if consent else None
         user = v.user()
         if b.get("es_usuario"):  # «Soy yo» no usa el cuadro (puede traer el nombre de otra persona): «Yo», y el
@@ -482,8 +495,11 @@ class Voces:
                 self.jobs.outputs_for_persona(cur["id"])
             return cur["id"]
         if same:
+            if proyecto and same.get("proyecto") and same["proyecto"] != proyecto:
+                v.set_proyecto(same["id"], None)
+                log(f"🗣 {same['nombre']} sale también en otro proyecto: pasa a ser de todas las reuniones")
             return same["id"]
-        return v.create(nombre, False, when)["id"]
+        return v.create(nombre, False, when, proyecto=proyecto or None)["id"]
 
     def voices_person(self, b):
         """Nombre, «Soy yo» y «Recordar» de un hablante (de una reunion: path + h) o de una persona ya guardada
@@ -517,7 +533,8 @@ class Voces:
             if b.get("recordar") and side.get("creado") and not b.get("creado"):  # guardar una huella: solo de la
                 raise ApiError("Vuelve a abrir la etiqueta para guardar la huella.")  # identificacion que se ve
             before = side["hablantes"][h].get("persona")
-            pid = self._persona_for_speaker(v, b, nombre, consent)
+            pid = self._persona_for_speaker(v, b, nombre, consent, self.jobs.proyecto_de(abs_path)
+                                            if hasattr(self.jobs, "proyecto_de") else "")
             uid = (v.user() or {}).get("id")
             abs_path = self._speaker_update(abs_path, h, lambda info, d: voices.assign(d, h, pid, uid),
                                             b.get("creado"))[0]
@@ -528,8 +545,10 @@ class Voces:
                 raise ApiError("Escribe un nombre.")
             when = time.strftime("%Y-%m-%dT%H:%M:%S") if consent else None
             pid = v.create(nombre or "Yo", bool(b.get("es_usuario")), when)["id"]
-        else:  # Ajustes › Voces: nombre y «Soy yo» de una persona por su id
+        else:  # Ajustes › Voces: nombre, «Soy yo» y de qué proyecto es una persona por su id
             renamed = False
+            if "proyecto" in b:  # "" o None: general; si no, solo en las reuniones de ese proyecto (punto 4)
+                v.set_proyecto(pid, b.get("proyecto"))
             if nombre and nombre != v.find(pid)["nombre"]:
                 v.rename(pid, nombre)
                 renamed = True
@@ -538,15 +557,73 @@ class Voces:
                 renamed = True
             if renamed:  # destinos de salida: el nombre sale en los documentos de todas sus reuniones
                 self.jobs.outputs_for_persona(pid)
-        remembered = None
+        remembered, guardando = None, False
         if b.get("recordar"):
             rel = alias_of(rel_of(abs_path))  # la ruta de ahora: la reunion puede haberse movido entretanto
-            vec, secs = self.jobs.speaker_vector(rel, h)
-            data = voices.read_sidecar(voices.sidecar_path(safe(rel, "reunion"))) or {}
-            secs = secs or (data.get("hablantes", {}).get(h) or {}).get("segundos") or 0
-            remembered = v.remember(pid, vec, secs, os.path.basename(abs_path), time.strftime("%Y-%m-%dT%H:%M:%S"))
-            log(f"🗣 huella guardada: {v.find(pid)['nombre']} ({remembered} huellas)")
-        return {"id": pid, "huellas": remembered, "personas": v.public()}
+            if (self.jobs.voice_vectors.get(rel) or {}).get(h):  # ya calculada (la identificación de esta sesión)
+                remembered = self._recordar(pid, rel, h)
+            else:  # en un subproceso (segundos o más en un portátil): en segundo plano, sin esperar (punto 3)
+                self._recordar_en_fondo(pid, rel, h)
+                remembered, guardando = len((v.find(pid) or {}).get("huellas") or []), True
+        return {"id": pid, "huellas": remembered, "guardando": guardando, "personas": v.public()}
+
+    # --- «Recordar» sin esperar (ronda del 29/11/2026, punto 3: «Tarda mucho en guardar»)
+    def _recordar(self, pid, rel, h):
+        """Calcula la huella de h en esa reunión y la guarda en la persona pid. Devuelve cuántas tiene."""
+        v = self.jobs.voices
+        vec, secs = self.jobs.speaker_vector(rel, h)
+        abs_path = safe(rel, "reunion")
+        data = voices.read_sidecar(voices.sidecar_path(abs_path)) or {}
+        secs = secs or (data.get("hablantes", {}).get(h) or {}).get("segundos") or 0
+        n = v.remember(pid, vec, secs, os.path.basename(abs_path), time.strftime("%Y-%m-%dT%H:%M:%S"))
+        log(f"🗣 huella guardada: {v.find(pid)['nombre']} ({n} huellas)")
+        return n
+
+    def _fondo(self):
+        st = self.__dict__.get("_recordar_estado")
+        if st is None:
+            st = self.__dict__.setdefault("_recordar_estado", {"cola": [], "errores": [], "lock": threading.Lock(),
+                                                               "hilo": None, "ahora": None})
+        return st
+
+    def _recordar_en_fondo(self, pid, rel, h):
+        st = self._fondo()
+        with st["lock"]:
+            if (pid, rel, h) not in st["cola"]:
+                st["cola"].append((pid, rel, h))
+            if st["hilo"] is None or not st["hilo"].is_alive():
+                st["hilo"] = threading.Thread(target=self._huellas_fondo, daemon=True, name="recordar-huellas")
+                st["hilo"].start()
+
+    def _huellas_fondo(self):
+        """Una a una (un subproceso de voces a la vez), las huellas de «Recordar» pedidas. Lo que falla se apunta
+        (voices_state → huellas_errores) y en el log."""
+        st = self._fondo()
+        while True:
+            with st["lock"]:
+                if not st["cola"]:
+                    st["ahora"] = None
+                    return
+                pid, rel, h = st["ahora"] = st["cola"].pop(0)
+            v = self.jobs.voices
+            nombre = (v.find(pid) or {}).get("nombre") or "?"
+            try:
+                self._recordar(pid, alias_of(rel), h)
+            except Exception as e:
+                msg = getattr(e, "msg", None) or str(e) or e.__class__.__name__
+                if not isinstance(e, (ApiError, KeyError)):
+                    log_exc()
+                log(f"✖ huella de {nombre}: {msg}")
+                with st["lock"]:
+                    st["errores"] = (st["errores"] + [{"id": pid, "nombre": nombre, "reunion": rel, "error": msg,
+                                                       "at": time.strftime("%Y-%m-%dT%H:%M:%S")}])[-5:]
+
+    def huellas_en_fondo(self):
+        """Para voices_state: las que se están guardando (personas) y los últimos fallos."""
+        st = self._fondo()
+        with st["lock"]:
+            pend = ([st["ahora"]] if st["ahora"] else []) + list(st["cola"])
+            return {"guardando": sorted({p for p, _, _ in pend}), "errores": list(st["errores"])}
 
     def voices_merge(self, b):
         """«Fusionar» dos personas (keep se queda, other desaparece). Primero se reescriben los sidecars que citan a

@@ -155,7 +155,8 @@ class VocesDirecto:
             side = voices.sidecar_path(abs_path)
             old = voices.read_sidecar(side) or {}
             uid = (jobs.voices.user() or {}).get("id")
-            voices.identify(data, res.get("huellas") or {}, jobs.voices)
+            voices.identify(data, res.get("huellas") or {}, jobs.voices,
+                            proyecto=getattr(jobs, "proyecto_de", lambda p: "")(abs_path))
             # lo que dijiste de las voces del bloque anterior (sus nombres), medido solo hasta donde llegaba
             antes = (old.get("parcial") or {}).get("hasta") if isinstance(old.get("parcial"), dict) else None
             voices.carry_manual(old, data, usuario=uid, known=jobs.voices.names(), hasta=antes)

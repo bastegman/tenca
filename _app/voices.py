@@ -1455,6 +1455,8 @@ class Voices:
                         "es_usuario": bool(p.get("es_usuario")), "consentimiento": p.get("consentimiento"),
                         "huellas": len(p.get("huellas") or []), "ultima": max(fechas) if fechas else None,
                         "mezcla": mixed(p.get("huellas")), "por_rehacer": len(p.get("rehacer") or []),
+                        # None: general (en todas las reuniones); si no, solo en las de ese proyecto (punto 4)
+                        "proyecto": None if p.get("es_usuario") else (p.get("proyecto") or None),
                         "reuniones": sorted({h.get("reunion") for h in p.get("huellas") or [] if h.get("reunion")})})
         return out
 
@@ -1484,12 +1486,17 @@ class Voices:
             return json.loads(json.dumps(hit)) if hit else None
 
     # --- escritura
-    def create(self, nombre=None, es_usuario=False, consentimiento=None):
+    def create(self, nombre=None, es_usuario=False, consentimiento=None, proyecto=None):
+        """proyecto: la persona es de las reuniones de ese proyecto (solo ahí se la reconoce y se la propone); None,
+        general (ronda del 29/11/2026, punto 4: «personas generales y por proyecto»). El usuario, siempre general."""
         with self.lock:
             self.data["contador"] = int(self.data.get("contador") or 0) + 1
             nombre = " ".join((nombre or "").split()) or f"Persona {self.data['contador']}"
             p = {"id": f"p_{time.strftime('%Y%m%d')}_{uuid.uuid4().hex[:6]}", "nombre": nombre, "creada": _now(),
                  "es_usuario": bool(es_usuario), "consentimiento": consentimiento, "huellas": []}
+            proyecto = " ".join(str(proyecto or "").split())
+            if proyecto and not es_usuario:
+                p["proyecto"] = proyecto
             if es_usuario:
                 for q in self.data["personas"]:
                     q["es_usuario"] = False
@@ -1555,6 +1562,19 @@ class Voices:
             p["es_usuario"] = bool(flag)
             self.save()
 
+    def set_proyecto(self, pid, proyecto):
+        """General (proyecto vacío o None) o de un proyecto. El usuario no: siempre general."""
+        with self.lock:
+            p = self.find(pid)
+            if not p:
+                raise KeyError(pid)
+            proyecto = " ".join(str(proyecto or "").split())
+            if proyecto and not p.get("es_usuario"):
+                p["proyecto"] = proyecto
+            else:
+                p.pop("proyecto", None)
+            self.save()
+
     def merge(self, keep, other):
         """Dos «Personas» eran la misma: las huellas de other pasan a keep (las 5 mas recientes) y other desaparece.
         Devuelve el id eliminado (para reescribir los sidecars que lo citen)."""
@@ -1573,6 +1593,8 @@ class Voices:
                 a["rehacer"] = (a.get("rehacer") or []) + (b.get("rehacer") or [])
             a["es_usuario"] = bool(a.get("es_usuario") or b.get("es_usuario"))
             a["consentimiento"] = a.get("consentimiento") or b.get("consentimiento")
+            if (a.get("proyecto") or None) != (b.get("proyecto") or None):  # de dos proyectos (o una general): general
+                a.pop("proyecto", None)
             self.data["personas"] = [p for p in self.data["personas"] if p["id"] != other]
             self.save(backup=False)
             return other
@@ -1747,13 +1769,23 @@ def write_micro(path, micro):
         return write_sidecar(path, data)
 
 
-def identify(data, huellas, voices, micro=None):
+def de_la_reunion(personas, proyecto=None):
+    """Las personas con las que se compara una reunión: las generales y las de su proyecto; en una reunión sin
+    proyecto, todas (no se sabe de cuál es). El usuario, siempre (punto 4 de la ronda del 29/11/2026)."""
+    proyecto = " ".join(str(proyecto or "").split())
+    if not proyecto:
+        return list(personas)
+    return [p for p in personas if p.get("es_usuario") or not p.get("proyecto") or p.get("proyecto") == proyecto]
+
+
+def identify(data, huellas, voices, micro=None, proyecto=None):
     """Completa hablantes{persona, score, provisional, origen} contra voces.json y «tu» por el micro. Modifica data.
     origen: "huella" (emparejada con voces.json), "micro" (el usuario, por el micro) o "manual" (assign()).
+    proyecto: el de la reunión; solo se compara con las personas generales y las de ese proyecto (de_la_reunion).
 
     Cuando el micro y la huella no cuadran no se decide solo, se pregunta (provisional): el micro dice «tu» y la
     huella dice otra persona; o la huella dice «usuario» y ese hablante casi nunca habla por el micro."""
-    personas = voices.personas() if voices else []
+    personas = de_la_reunion(voices.personas(), proyecto) if voices else []
     u = voices.user() if voices else None
     uid = u["id"] if u else None
     u_mixed = bool(u and mixed(u.get("huellas")))  # puede llevar la voz de otra persona: no se decide por huella
