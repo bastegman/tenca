@@ -163,7 +163,9 @@ function bindConservarAjustes(d) {
     if (!ok) return;
     try {
       const x = await api('/api/conservar/aplicar', { pol: r.pol, n });
-      toast(`«${esc(t)}» en ${x.n === 1 ? '1 reunión anterior' : `${x.n} reuniones anteriores`}. ${esc(AUDIO_QUEDAN)}`);
+      const fallos = Array.isArray(x.fallos) ? x.fallos.length : (x.fallos || 0);  // las que no se pudieron cambiar
+      toast(`«${esc(t)}» en ${x.n === 1 ? '1 reunión anterior' : `${x.n} reuniones anteriores`}. ${esc(AUDIO_QUEDAN)}`
+        + (fallos ? ` <b>${fallos === 1 ? '1 no se ha podido cambiar' : `${fallos} no se han podido cambiar`}</b> (abiertas en otro programa o sin permiso): se quedan como estaban.` : ''), fallos ? 'err' : '');
       refreshTree(true);
       pintar();
     } catch (err) {
