@@ -108,6 +108,7 @@ body.playing .layout { height: calc(100vh - 56px - 76px); }
 .carp-acc { margin-left: auto; display: flex; gap: 2px; }
 .carp-b { border: 0; background: none; width: 22px; height: 22px; border-radius: 5px; display: inline-grid; place-items: center; color: var(--muted); cursor: pointer; font-size: 13px; padding: 0; }
 .carp-b:hover { background: var(--accent-soft); color: var(--accent); }
+.carp-b:disabled { opacity: .35; cursor: default; background: none; }
 .carp-b svg { width: 14px; height: 14px; }
 .carp-ojo.off { color: var(--line-2); }
 .trow.folder.oculta .tl { opacity: .5; text-decoration: line-through; }

@@ -13,7 +13,7 @@ import {
 import { CONSENT_TEXT, loadVocab, openVocabEditor, vocabFit } from './notas.js';
 import { vocabConectar } from './perfil.js';
 import { abrirMovilCard, mvMontar, mvMostrar } from './recibir.js';
-import { AUDIO_POL, AUDIO_POL_AYUDA } from './conservar.js';
+import { AUDIO_POL, AUDIO_POL_AYUDA, audioPoliticas } from './conservar.js';
 import { sbDesdeArchivo } from './nombres-audio.js';
 
 const GR_FILAS = [['carpeta', 'folder'], ['idioma', 'globe'], ['vocab', 'book'], ['contexto', 'text'],
@@ -320,7 +320,7 @@ function grPanelHtml(k) {
   }
   if (k === 'conservar') {  // puntos 17 y 13: sale con el de Ajustes y se cambia para esta reunión (textos: conservar.js)
     const pol = AUDIO_POL.some(([v]) => v === l.politica) ? l.politica : 'guardar';
-    return `<div class="gr-conservar" role="radiogroup" aria-label="Qué pasa con el audio al terminar">${AUDIO_POL.map(([v, t]) =>
+    return `<div class="gr-conservar" role="radiogroup" aria-label="Qué pasa con el audio al terminar">${audioPoliticas().map(([v, t]) =>
       `<label class="${v === pol ? 'on' : ''}"><input type="radio" name="grConservar" data-gr="conservar" value="${v}"${v === pol ? ' checked' : ''}><b>${t}</b></label>`).join('')}</div>
       <div class="help gr-conservar-ayuda" aria-live="polite">${esc(AUDIO_POL_AYUDA[pol] || '')}</div>${pie(false)}`;
   }

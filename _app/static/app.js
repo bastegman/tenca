@@ -737,10 +737,10 @@ function renderTree() {
   const folders = subFolders(root).map(f => folderNode(f, 0, q)).join('');
   const ocultas = ((S.config || {}).carpetas_ocultas || []).filter(p => S.folders.has(p)).length;
   const ed = S.carpEditar;
-  const cab = `<div class="tsec tsec-carp">Carpetas${q ? '' : `<button type="button" class="tsec-btn${ed ? ' on' : ''}" data-carp-editar aria-pressed="${!!ed}" title="Arrastra para ordenarlas y oculta las que no usas">${ed ? 'Listo' : 'Ordenar y ocultar'}</button>`}</div>`
+  const cab = `<div class="tsec tsec-carp">Carpetas${q ? '' : `<button type="button" class="tsec-btn${ed ? ' on' : ''}" data-carp-editar aria-pressed="${!!ed}" aria-label="Ordenar y ocultar carpetas" title="Arrastra para ordenarlas y oculta las que no usas">${ed ? 'Listo' : 'Ordenar y ocultar'}</button>`}<span class="sr-only" id="carpVivo" aria-live="polite"></span></div>`
     + (ed ? `<div class="carp-ayuda">Arrastra una carpeta (o usa ↑ ↓) para cambiar su sitio. El ojo la oculta del panel: no se mueve ni se borra.
       <label class="chk"><input type="checkbox" data-carp-docs${S.arbolDocs ? ' checked' : ''}> Ver también los documentos (.txt, .md…)</label></div>` : '');
-  if (folders || ocultas) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
+  if (folders || ocultas || root.docs.length) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
   if (S.arbolDocs || q) root.docs.filter(d => matchD(d, q)).forEach(d => html.push(docRow(d, 0)));
   if (!html.length) html.push('<div class="empty">Sin resultados</div>');
   $('#tree').innerHTML = html.join('');
@@ -767,7 +767,8 @@ function folderNode(f, depth, q) {
   const full = f.total && f.done === f.total;
   const nombre = esc(nfc(f.name));
   // al ordenar y ocultar: ↑ ↓ (lo mismo que arrastrar, con teclado) y el ojo
-  const acc = ed ? `<span class="carp-acc"><button type="button" class="carp-b" data-carp-mover="-1" aria-label="Subir ${nombre}" title="Subir">↑</button><button type="button" class="carp-b" data-carp-mover="1" aria-label="Bajar ${nombre}" title="Bajar">↓</button><button type="button" class="carp-b carp-ojo${oculta ? ' off' : ''}" data-carp-ojo aria-pressed="${!oculta}" aria-label="${oculta ? 'Enseñar' : 'Ocultar'} ${nombre} en el panel" title="${oculta ? 'Oculta: pulsa para enseñarla' : 'Ocultar del panel'}">${oculta ? I.eyeOff : I.eye}</button></span>` : '';
+  const hermanas = ed && f.parent ? subFolders(f.parent) : [], pos = hermanas.indexOf(f);
+  const acc = ed ? `<span class="carp-acc"><button type="button" class="carp-b" data-carp-mover="-1" aria-label="Subir ${nombre}" title="Subir"${pos <= 0 ? ' disabled' : ''}>↑</button><button type="button" class="carp-b" data-carp-mover="1" aria-label="Bajar ${nombre}" title="Bajar"${pos < 0 || pos >= hermanas.length - 1 ? ' disabled' : ''}>↓</button><button type="button" class="carp-b carp-ojo${oculta ? ' off' : ''}" data-carp-ojo aria-pressed="${!oculta}" aria-label="Ver ${nombre} en el panel" title="${oculta ? 'Oculta: pulsa para enseñarla' : 'Ocultar del panel'}">${oculta ? I.eyeOff : I.eye}</button></span>` : '';
   return `<div class="trow folder${open ? ' open' : ''}${sel ? ' sel' : ''}${oculta ? ' oculta' : ''}" data-folder="${esc(f.path)}" data-drop="${esc(f.path)}" draggable="${!q}" data-drag-carpeta="${esc(f.path)}" style="padding-left:${6 + depth * 14}px" title="${esc(nfc(f.name))}">`
     + `${I.caret}${fIcon(f) ? `<span class="ticon">${fIcon(f)}</span>` : ''}<span class="tl">${nombre}</span>${acc || `<span class="tc${full ? ' full' : ''}">${f.total ? `${f.done}/${f.total}` : ''}</span>`}</div>`
     + `<div class="tkids${open ? ' open' : ''}">${kids.join('')}</div>`;
@@ -809,12 +810,15 @@ $('#filter').addEventListener('input', renderTree);
    el de todas sus hermanas tal como quedan (POST /api/carpetas/orden); lo oculto, carpeta a carpeta
    (/api/carpetas/ocultar). Las dos cosas viven en Ajustes y siguen a la carpeta si se mueve o se renombra */
 S.arbolDocs = localStorage.getItem('arbolDocs') === '1';
-async function carpGuardarOrden(padre, orden) {
-  try {
-    const r = await api('/api/carpetas/orden', { padre: padre.path, orden: orden.map(x => x.path) });
-    S.config.carpetas_orden = r.carpetas_orden;
-  } catch (err) { toast(esc(err.message), 'err'); }
+let carpCola = Promise.resolve();
+function carpGuardarOrden(padre, orden) {
+  const rutas = orden.map(x => x.path);
+  S.config.carpetas_orden = Object.assign({}, S.config.carpetas_orden, { [padre.path]: rutas });
   renderTree();
+  // una petición detrás de otra: la última manda
+  carpCola = carpCola.then(() => api('/api/carpetas/orden', { padre: padre.path, orden: rutas }))
+    .catch(err => { toast(esc(err.message), 'err'); });
+  return carpCola;
 }
 async function carpMover(path, paso, delante) {
   const f = S.folders.get(path), padre = f && f.parent;
@@ -844,7 +848,12 @@ function carpClick(e) {
   const path = row.dataset.folder;
   if (b.dataset.carpMover) {
     const sel = `[data-folder="${CSS.escape(path)}"] [data-carp-mover="${b.dataset.carpMover}"]`;
-    carpMover(path, +b.dataset.carpMover).then(() => $('#tree ' + sel)?.focus());
+    carpMover(path, +b.dataset.carpMover);
+    const f = S.folders.get(path), hs = f && f.parent ? subFolders(f.parent) : [];
+    const vivo = $('#carpVivo');
+    if (vivo && f) vivo.textContent = `${nfc(f.name)}: ${hs.indexOf(f) + 1} de ${hs.length}`;
+    const tras = $('#tree ' + sel);
+    (tras && !tras.disabled ? tras : $(`#tree [data-folder="${CSS.escape(path)}"] [data-carp-ojo]`))?.focus();
   } else {
     const oculta = !carpetaOculta(S.folders.get(path));
     api('/api/carpetas/ocultar', { path, oculta }).then(r => {

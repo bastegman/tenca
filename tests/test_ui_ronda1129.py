@@ -375,9 +375,12 @@ class Ronda1129Tests(unittest.TestCase):
         def hoy(route):
             r = route.fetch()
             j = r.json()
+            ya = datetime.now().replace(microsecond=0) - timedelta(minutes=10)
             j["agenda"] = dict(j.get("agenda") or {}, estado="ok", leida=datetime.now().isoformat(), citas=[
                 {"subject": "Comité de mañana", "start": manana.isoformat(),
-                 "end": (manana + timedelta(hours=1)).isoformat()}])
+                 "end": (manana + timedelta(hours=1)).isoformat()},
+                {"subject": "La que ya ha empezado", "start": ya.isoformat(),
+                 "end": (ya + timedelta(hours=1)).isoformat()}])
             route.fulfill(response=r, json=j)
 
         pg, errores, red = self.pagina({"**/api/hoy*": hoy})
@@ -395,8 +398,12 @@ class Ronda1129Tests(unittest.TestCase):
         # lo que viene, debajo: la cita de Outlook de mañana, que no se abre y se puede preparar
         pg.wait_for_selector(".db-table tr.tcita", timeout=10000)
         self.captura(pg, "08_reuniones_abre_en_hoy")
-        cita = pg.inner_text(".db-table tr.tcita")
+        cita = pg.inner_text(".db-table tr.tcita:has-text('Comité de mañana')")
         self.assertIn("Comité de mañana", cita)
+        # la que ya ha empezado: sin «Preparar» (como en Hoy: se cambia en la tarjeta de grabar)
+        empezada = ".db-table tr.tcita:has-text('La que ya ha empezado')"
+        self.assertIn("Ahora", pg.inner_text(empezada))
+        self.assertEqual(pg.locator(empezada + " [data-act='hoy-preparar']").count(), 0)
         self.assertIn("De tu Outlook", cita)
         self.assertIn("Preparar", cita)
         filas = pg.eval_on_selector_all(".db-table tbody tr", "trs => trs.map(t => t.textContent.trim().slice(0, 40))")
@@ -498,10 +505,12 @@ class Ronda1129Tests(unittest.TestCase):
     def test_audios_en_ajustes_y_las_reuniones_de_antes(self):
         estado = {"pol": "3-dias", "aplicar": [], "n": 12}
 
+        politicas = ["guardar", "3-dias", "15-dias", "60-dias", "borrar"]  # lo que dice el servidor nuevo
+
         def config(route):
             r = route.fetch()
             j = r.json()
-            j["audio_defecto"] = estado["pol"]
+            j["audio_defecto"], j["audio_politicas"] = estado["pol"], politicas
             route.fulfill(response=r, json=j)
 
         def settings(route):
@@ -510,7 +519,7 @@ class Ronda1129Tests(unittest.TestCase):
                 estado["pol"] = body["audio_defecto"]
             r = route.fetch()
             j = r.json()
-            j["audio_defecto"] = estado["pol"]
+            j["audio_defecto"], j["audio_politicas"] = estado["pol"], politicas
             route.fulfill(response=r, json=j)
 
         def anteriores(route):

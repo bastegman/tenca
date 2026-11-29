@@ -192,7 +192,7 @@ function hoyCargar(refrescar, otraVez, abrir) {
     if (otra) hoyCargar(otra === 'r');
     hoyPintarVivo();
     if (S.route?.kind === 'c') renderView();  // el calendario, con las citas
-    else if (S.route?.kind === 'r') refreshView();  // Reuniones, con las que vienen (sin moverse de donde estés)
+    else if (S.route?.kind === 'r' && HOY.datos && !HOY.error) refreshView();  // Reuniones, con las que vienen (sin moverse)
   });
   return HOY.cargando;
 }
@@ -570,7 +570,10 @@ function hoyCalDia(key) {
 /* Reuniones (notas.js, viewTable): las citas de Outlook que aún no han terminado, de hoy en adelante (punto 8 de la ronda
    del 29-nov). Sin Outlook, ninguna. Si aún no se ha leído /api/hoy, se pide y la tabla se repinta al llegar */
 function hoyCitasProximas() {
-  if (!HOY.cargando && (!HOY.datos || hoyViejo())) hoyCargar();
+  // sin datos y con un intento fallido hace menos de 30 s, no se vuelve a pedir: la tabla se repinta al llegar la
+  // respuesta y, si fallaba, lo volvía a pedir sin pausa
+  const reciente = HOY.error && HOY.intento && Date.now() - HOY.intento < 30000;
+  if (!HOY.cargando && !reciente && (!HOY.datos || hoyViejo())) hoyCargar();
   const now = new Date();
   return (HOY.datos?.agenda?.citas || []).filter(c => new Date(c.end) > now);
 }

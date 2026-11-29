@@ -23,6 +23,14 @@ Object.entries(AUDIO_DIAS).forEach(([k, n]) => {
   AUDIO_POL_AYUDA[k] = `A los ${n} días de grabarla, el audio va a la papelera de Windows, si ya tiene transcripción y resumen. Los textos se quedan.`;
 });
 const audioPolTexto = pol => (AUDIO_POL.find(([k]) => k === pol) || [, 'No borrar'])[1];
+/* las que entiende este servidor: las que diga /api/config (audio_politicas); uno de antes solo sabe «guardar»,
+   «15-dias» y «borrar», y con «3 días» elegido no borraría nunca aunque la página dijera que sí */
+const AUDIO_POL_ANTES = ['borrar', '15-dias', 'guardar'];
+function audioPoliticas() {
+  const sabe = (S.config || {}).audio_politicas;
+  const ok = Array.isArray(sabe) && sabe.length ? sabe : AUDIO_POL_ANTES;
+  return AUDIO_POL.filter(([k]) => ok.includes(k));
+}
 // por qué no se ha mandado aún (conservar.debe_borrar en el servidor: a.audio_espera; y lo que sabe la interfaz)
 const AUDIO_ESPERA = {
   grabando: 'cuando termine de grabarse', sin_texto: 'cuando esté transcrita',
@@ -82,7 +90,7 @@ function conservarPropHtml(a) {
     return `<div class="prow"><span class="pk">${I.trash}Audio</span><span class="pv">En la papelera de Windows${f ? ` desde el ${esc(f)}` : ''}</span></div>`;
   }
   const pol = audioPol(a);
-  return `<div class="prow"><span class="pk">${I.trash}Audio</span><span class="pv"><select class="pstate" data-prop="audio" aria-label="Qué pasa con el audio de esta reunión">${AUDIO_POL.map(([v, l]) => `<option value="${v}"${v === pol ? ' selected' : ''}>${l}</option>`).join('')}</select>
+  return `<div class="prow"><span class="pk">${I.trash}Audio</span><span class="pv"><select class="pstate" data-prop="audio" aria-label="Qué pasa con el audio de esta reunión">${audioPoliticas().map(([v, l]) => `<option value="${v}"${v === pol ? ' selected' : ''}>${l}</option>`).join('')}</select>
     <span class="muted audio-ayuda">${esc(AUDIO_POL_AYUDA[pol])}</span></span></div>`;
 }
 /* escuchar una reunión sin audio: se dice una vez y no se intenta */
@@ -124,7 +132,7 @@ function conservarReglaHtml() {
   if (!('audio_defecto' in c)) return '';  // un servidor de antes, sin el ajuste: nada que enseñar
   const v = AUDIO_POL.some(([k]) => k === c.audio_defecto) ? c.audio_defecto : 'guardar';
   return `<div class="ag-regla ag-arriba"><label for="agAudio">Audios<small class="ag-sub">de las reuniones nuevas</small></label><div>
-      <select id="agAudio" aria-describedby="agAudioAyuda">${AUDIO_POL.map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <select id="agAudio" aria-describedby="agAudioAyuda">${audioPoliticas().map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
       <div class="help" id="agAudioAyuda">${esc(AUDIO_POL_AYUDA[v])} ${AUDIO_AJ_NOTA}</div>
       <div id="agAudioAntes" aria-live="polite"></div></div></div>`;
 }
@@ -177,6 +185,6 @@ function bindConservarAjustes(d) {
 }
 
 export {
-  AUDIO_POL, AUDIO_POL_AYUDA, audioNoSeOye, bindConservarAjustes, conservarLineaHtml, conservarPropHtml,
+  AUDIO_POL, AUDIO_POL_AYUDA, audioNoSeOye, audioPoliticas, bindConservarAjustes, conservarLineaHtml, conservarPropHtml,
   conservarReglaHtml,
 };

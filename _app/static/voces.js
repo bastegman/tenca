@@ -45,8 +45,9 @@ function renderVoicesBar(a) {
   } else if (s && s.exists) {
     // B8 (punto 21 del review): el bloque «Quién habla» se despliega aquí mismo, en la página, sin diálogo ni
     // ventana; plegado es esta línea
-    const filas = qhFilas(s), sinNombre = filas.filter(f => !f.nombre && !f.poca).length;
-    const pocas = filas.filter(f => f.poca).length, relevantes = filas.length - pocas;
+    const filas = qhFilas(s), todasPocas = filas.every(f => f.poca);
+    const sinNombre = filas.filter(f => !f.nombre && (todasPocas || !f.poca)).length;
+    const pocas = todasPocas ? 0 : filas.filter(f => f.poca).length, relevantes = filas.length - pocas;
     if (S.irQuien === a.path) { S.qhAbierto = a.path; S.irQuien = null; S.qhIr = true; }
     const abierto = S.qhAbierto === a.path;
     // mientras se graba con el directo en la nube (punto 56): identificadas por bloques de 30 min; si la grabación ya
@@ -110,8 +111,8 @@ function qhReponer(b, d) {
   }
 }
 /* todas las voces, de la que más habla a la que menos, cada una con su nombre (si lo tiene), su parte del tiempo de voz
-   y si habla poco (punto 10 de la ronda del 29-nov: «ordene por % de participación para nombrar a los relevantes
-   solamente»). Habla poco: `poca` del servidor si lo da; si no, `breve` (menos de 10 s) o menos del 3 % del tiempo de
+   y si habla poco (punto 10 de la ronda del 29-nov: se nombra a las que importan y las demás no llenan la lista de
+   personas). Habla poco: `poca` del servidor si lo da; si no, `breve` (menos de 10 s) o menos del 3 % del tiempo de
    voz de la reunión. Esas se quedan sin nombre y plegadas, salvo que ya lo tengan o seas tú */
 const QH_POCA_PCT = 3;
 function qhFilas(s) {
@@ -154,12 +155,14 @@ function qhFilaHtml(f) {
 }
 function qhBloqueHtml(a, s) {
   const filas = qhFilas(s), sug = qhSugerencias(a, s, filas);
-  const principal = filas.filter(f => !f.poca), pocas = filas.filter(f => f.poca);
+  // si todas hablan poco (una grabación corta), todas a la vista: un bloque vacío con todo plegado no sirve
+  const todasPocas = filas.every(f => f.poca);
+  const principal = todasPocas ? filas : filas.filter(f => !f.poca), pocas = todasPocas ? [] : filas.filter(f => f.poca);
   const de = sug.origen === 'outlook' ? 'de la cita de Outlook' : sug.origen === 'teams' ? 'de Teams' : 'de la reunión';
   return `<div class="qh" id="qhBloque" role="group" aria-label="Quién habla" data-creado="${esc(String(s.creado ?? ''))}">
     ${sug.citas.length ? `<div class="qh-sug"><span class="muted">Asistentes ${de}:</span>${sug.citas.map(n => `<button type="button" class="tag-chip qh-chip" data-qh-sug="${esc(n)}" title="Ponerlo en la voz que estás nombrando">${esc(n)}</button>`).join('')}</div>` : ''}
     <div class="qh-lista qh-principal" role="list" aria-label="De la que más habla a la que menos">${principal.map(qhFilaHtml).join('')}</div>
-    ${pocas.length ? `<details class="qh-pocas"${S.qhPocas === a.path ? ' open' : ''}><summary>${pocas.length === 1 ? '1 voz habla' : `${pocas.length} voces hablan`} poco <span class="muted">(menos del ${qhUmbral(s)} % del tiempo): se quedan sin nombre</span></summary>
+    ${pocas.length ? `<details class="qh-pocas"${S.qhPocas === a.path ? ' open' : ''}><summary>${pocas.length === 1 ? '1 voz habla' : `${pocas.length} voces hablan`} poco <span class="muted">(menos de 10 s o del ${qhUmbral(s)} % del tiempo): se quedan sin nombre</span></summary>
       <div class="qh-lista" role="list">${pocas.map(qhFilaHtml).join('')}</div></details>` : ''}
     <datalist id="qhSugs">${sug.todas.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <label class="chk sub qh-consent hidden"><input type="checkbox" id="qhConsent"> Tengo el consentimiento de las personas que marco con «Recordar» para guardar su huella de voz en este PC</label>

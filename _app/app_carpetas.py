@@ -66,10 +66,12 @@ class Carpetas:
             raise ApiError("Orden no válido")
         if padre:
             safe(padre)  # dentro de las carpetas de la app (o de una vinculada)
-        orden = list(dict.fromkeys(x for x in orden if x))[:500]
+        orden = list(dict.fromkeys(x for x in orden if 0 < len(x) <= 1000))[:500]
 
         def upd(d):
             m = dict(d.get("carpetas_orden") or {})
+            if padre not in m and len(m) >= 500:
+                raise ApiError("Demasiadas carpetas ordenadas a mano")
             if orden:
                 m[padre] = orden
             else:
@@ -88,7 +90,7 @@ class Carpetas:
 
         def upd(d):
             s = [x for x in (d.get("carpetas_ocultas") or []) if x != rel]
-            if b.get("oculta"):
+            if b.get("oculta") is True:
                 s.append(rel)
             d["carpetas_ocultas"] = s
         self.settings.update(upd)

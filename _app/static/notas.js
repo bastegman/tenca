@@ -22,7 +22,7 @@ import { conservarPropHtml } from './conservar.js';
 /* ---------------------------------------------------------------- titulos, iconos */
 const ESTADOS = [['', 'Sin estado'], ['Por revisar', 'Por revisar'], ['Revisada', 'Revisada'], ['Enviada', 'Enviada'], ['Archivada', 'Archivada']];
 const ESTADO_CLS = { 'Por revisar': 'pending', 'Revisada': 'ok', 'Enviada': 'cloud', 'Archivada': '' };
-/* «Estado» (Por revisar, Revisada…) fuera de la vista (punto 2 de la ronda del 29-nov: «lo de estado no me sirve»):
+/* «Estado» (Por revisar, Revisada…) fuera de la vista (punto 2 de la ronda del 29-nov: no se usaba y ocupaba sitio):
    ni columna, ni filtro, ni agrupar en Reuniones, ni fila en Detalles. Lo guardado en la cabecera de cada reunión no
    se toca: con `true` vuelve todo como estaba */
 const ESTADO_VISIBLE = false;
@@ -186,7 +186,7 @@ function vocabOptions(sel, none = 'Ninguno · vocabulario general de Ajustes') {
   return `<option value="">${esc(none)}</option>` + Object.entries(groups).map(([p, vs]) => `<optgroup label="${esc(p)}">${vs.map(v =>
     `<option value="${esc(v.id)}"${v.id === sel ? ' selected' : ''}>${esc(v.name)}${v.desc ? ' · ' + esc(v.desc) : ''}</option>`).join('')}</optgroup>`).join('');
 }
-/* cuánto cabe, en términos y no en tokens (punto 11 de la ronda del 29-nov: «no veo cuánto es»). Whisper lee como mucho
+/* cuánto cabe, en términos y no en tokens (punto 11 de la ronda del 29-nov: el límite no se veía). Whisper lee como mucho
    `limit` tokens (223) con la frase de estilo; lo que no cabe se quita por el final. Lo que cuesta un término sale de la
    propia lista (sus tokens entre sus términos, con su coma) y, sin términos, de uno corto («KPI», «Proyecto Alfa»): ~5.
    Es una estimación: los de una palabra caben más, los nombres largos menos. `v`: lo de /api/vocab/check o la lista. */
@@ -895,8 +895,8 @@ async function addSegToNotes() {
 /* ---------------------------------------------------------------- vista "Reuniones" (base de datos) */
 const TBL_GUARDADO = (() => { try { return JSON.parse(localStorage.getItem('tbl') || '{}') || {}; } catch { return {}; } })();
 S.tbl = Object.assign({ q: '', folder: '*', proy: '*', tag: '*', estado: '*', tx: '*', group: 'day', sort: 'asc' }, TBL_GUARDADO);
-/* punto 8 de la ronda del 29-nov («que abra en las de hoy y se pueda hacer scroll hacia arriba y hacia abajo para ver
-   otras fechas»): Reuniones va por días, de lo más antiguo (arriba) a lo que viene (abajo, las citas de Outlook), y
+/* punto 8 de la ronda del 29-nov (abrir en las de hoy, con las otras fechas arriba y abajo, como la vista Agenda de un
+   calendario): Reuniones va por días, de lo más antiguo (arriba) a lo que viene (abajo, las citas de Outlook), y
    abre en «Hoy». Lo de serie de antes (por mes, lo más reciente arriba) pasa una vez a lo de ahora; lo que hubieras
    cambiado tú (agrupar por proyecto, otro orden) se queda */
 if ((TBL_GUARDADO.v || 0) < 2) {
@@ -948,8 +948,8 @@ function tableRows() {
     if (q && !fold([titleOf(a), longTitle(a), a.name, a.folder, (p.etiquetas || []).join(' '), p.participantes || '', p.workstream || '', tblProy(a), a.label].join(' ')).includes(q)) return false;
     return true;
   });
-  const key = a => a.date || new Date(a.mtime * 1000).toISOString();
-  list.sort(t.sort === 'dur' ? (x, y) => estDuration(y) - estDuration(x) : (x, y) => (t.sort === 'asc' ? 1 : -1) * key(x).localeCompare(key(y)));
+  const key = a => tblFecha(a).getTime();
+  list.sort(t.sort === 'dur' ? (x, y) => estDuration(y) - estDuration(x) : (x, y) => (t.sort === 'asc' ? 1 : -1) * (key(x) - key(y)));
   return list;
 }
 /* la carpeta de una reunión en la tabla: con una carpeta por reunión (server.scan la marca con por_reunion), la que la
@@ -993,12 +993,13 @@ function rowHtml(a, cols = { carpeta: true, tags: true, estado: true }) {
 }
 function citaRowHtml(x, cols) {
   const c = x.cita, d = new Date(c.start), e = new Date(c.end), min = Math.max(0, Math.round((e - d) / 60000));
-  return `<tr class="tcita" title="De tu Outlook: aún no se ha grabado">
+  const empezada = d <= new Date(), prep = !empezada && (c.subject || '').trim();
+  return `<tr class="tcita" title="${empezada ? 'De tu Outlook: ya ha empezado' : 'De tu Outlook: aún no ha empezado'}">
     <td class="nm"><span class="ticon">${I.calendar}</span>${esc(c.subject || '(sin asunto)')}</td>
     <td class="nw">${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}</td>
     <td class="nw num">${min ? `${min} min` : ''}</td>
     ${cols.proy ? '<td></td>' : ''}${cols.carpeta ? '<td></td>' : ''}${cols.tags ? '<td></td>' : ''}${cols.estado ? '<td></td>' : ''}
-    <td><span class="pill">De tu Outlook</span> <button class="btn ghost sm" data-act="hoy-preparar" data-asunto="${esc(c.subject)}" data-inicio="${esc(c.start)}" data-fin="${esc(c.end)}" title="Elige ya su proyecto, su idioma y su contexto: se usarán al grabarla">${c.preparada ? 'Cambiar' : 'Preparar'}</button></td></tr>`;
+    <td><span class="pill">${empezada ? 'Ahora · Outlook' : 'De tu Outlook'}</span>${prep ? ` <button class="btn ghost sm" data-act="hoy-preparar" data-asunto="${esc(c.subject)}" data-inicio="${esc(c.start)}" data-fin="${esc(c.end)}" title="Elige ya su proyecto, su idioma y su contexto: se usarán al grabarla">${c.preparada ? 'Cambiar' : 'Preparar'}</button>` : ''}</td></tr>`;
 }
 /* las citas que vienen entran en la tabla si no hay filtros que no sepan de ellas (carpeta, proyecto, etiqueta,
    transcripción); con texto en el filtro, las que lo llevan en el asunto */
@@ -1023,7 +1024,7 @@ function viewTable(opts) {
   if (t.proy !== '*' && t.proy !== '' && !tblProyectos().some(x => fold(x) === fold(t.proy))) t.proy = '*';
   const grupos = [['day', 'Agrupar por día'], ['month', 'Agrupar por mes'], ...(cols.proy ? [['proy', 'Agrupar por proyecto']] : [['folder', 'Agrupar por carpeta']]),
     ...(cols.estado ? [['estado', 'Agrupar por estado']] : []), ['none', 'Sin agrupar']];
-  if (!grupos.some(([v]) => v === t.group)) t.group = cols.proy && t.group === 'folder' ? 'proy' : 'month';
+  if (!grupos.some(([v]) => v === t.group)) t.group = cols.proy && t.group === 'folder' ? 'proy' : 'day';
   let list = tableRows();
   const grabadas = list.length;
   // las citas de Outlook que vienen, en su sitio por fecha (no con «Más largas primero»)
@@ -1036,7 +1037,7 @@ function viewTable(opts) {
   }
   // agrupado por proyecto, carpeta o estado: cada grupo junto, en el orden de su reunión más reciente (ordenadas solo
   // por fecha, un grupo se abría cada vez que cambiaba: «Alfa, Beta, Alfa»; revisión 1, P1-2)
-  if (['proy', 'folder', 'estado'].includes(t.group)) {
+  if (['proy', 'folder', 'estado'].includes(t.group) || (t.sort === 'dur' && t.group !== 'none')) {
     const g = new Map();
     list.forEach(a => { const k = groupKey(a); if (!g.has(k)) g.set(k, []); g.get(k).push(a); });
     list = [...g.values()].flat();
@@ -1047,16 +1048,18 @@ function viewTable(opts) {
   // «Hoy» siempre tiene su fila en la vista por días, aunque hoy no haya nada: es donde se abre
   const hoyIni = tblIniDia(new Date()).getTime(), finHoy = hoyIni + 864e5, porDia = t.group === 'day' && t.sort !== 'dur';
   let hoyPuesto = false;
-  const filaHoyVacia = () => `<tr class="grp dia hoy" data-hoy><td colspan="${ncol}">Hoy <span class="muted">· nada grabado todavía</span></td></tr>`;
-  for (const a of list) {
+  const claves = list.map(groupKey), cuantos = new Map();
+  claves.forEach(k => cuantos.set(k, (cuantos.get(k) || 0) + 1));
+  const filaHoyVacia = () => `<tr class="grp dia hoy" data-hoy><td colspan="${ncol}">Hoy <span class="muted">· ${t.q.trim() ? 'nada con este filtro' : 'nada grabado todavía'}</span></td></tr>`;
+  for (const [n, a] of list.entries()) {
     const ts = tblFecha(a).getTime();
     if (porDia && !hoyPuesto && (t.sort === 'asc' ? ts >= finHoy : ts < hoyIni)) { body += filaHoyVacia(); hoyPuesto = true; }
-    const k = groupKey(a);
+    const k = claves[n];
     if (S.tbl.group !== 'none' && k !== g) {
       g = k;
       const esHoy = ts >= hoyIni && ts < finHoy;
       if (porDia && esHoy) hoyPuesto = true;
-      body += `<tr class="grp${porDia ? ' dia' : ''}${esHoy && porDia ? ' hoy' : ''}"${esHoy && porDia ? ' data-hoy' : ''}><td colspan="${ncol}">${esc(k)} <span class="muted">· ${list.filter(x => groupKey(x) === k).length}</span></td></tr>`;
+      body += `<tr class="grp${porDia ? ' dia' : ''}${esHoy && porDia ? ' hoy' : ''}"${esHoy && porDia ? ' data-hoy' : ''}><td colspan="${ncol}">${esc(k)} <span class="muted">· ${cuantos.get(k)}</span></td></tr>`;
     }
     body += a.cita ? citaRowHtml(a, cols) : rowHtml(a, cols);
   }
