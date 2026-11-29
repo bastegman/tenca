@@ -2560,6 +2560,7 @@ const AJ_GUARDA = {
   agDirecto: el => ({ rec_directo: el.checked }),
   agAudio: el => ({ audio_defecto: el.value }),  // punto 13: el de serie de las reuniones nuevas
   lMeet: el => ({ meeting_detect: el.checked }),
+  agParar: el => ({ parar_al_colgar: el.checked }),  // fin de llamada → fin de grabación (cuenta atrás de 30 s)
   sPrompt: el => ({ prompt: el.value.trim() }),
   agModelo: el => ({ agente: { tipo: S.config.agente?.tipo || 'claude', modelo: el.value } }),
   sAutoAg: el => ({ summary: { auto: el.checked } }),

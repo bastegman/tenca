@@ -28,6 +28,7 @@ function ajAlGrabarHtml() {
       ${conservarReglaHtml()}
       <div class="ag-regla"><label for="agDirecto">Texto en directo</label><div><label class="ag-sw"><input type="checkbox" id="agDirecto"${c.rec_directo !== false ? ' checked' : ''}>si el portátil va lento, quítalo: transcribe al terminar</label></div></div>
       <div class="ag-regla"><label for="lMeet">Llamada detectada</label><div><label class="ag-sw"><input type="checkbox" id="lMeet"${c.meeting_detect !== false ? ' checked' : ''}>avisarme si estoy en una llamada y no estoy grabando</label></div></div>
+      ${'parar_al_colgar' in c ? `<div class="ag-regla"><label for="agParar">Al colgar</label><div><label class="ag-sw"><input type="checkbox" id="agParar"${c.parar_al_colgar !== false ? ' checked' : ''}>parar la grabación, con 30 s para decir «No terminar»</label></div></div>` : ''}
     </div>`;
 }
 /* «Ocultar Tenca al compartir pantalla» (window.py), en Calendario y Teams (las reglas de «Al grabar» ya

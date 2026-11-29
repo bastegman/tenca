@@ -575,6 +575,38 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertEqual([r for r in red if not any(p in r for p in PERMITIDAS)], [])
         self.assertEqual([e for e in errores if "Failed to load resource" not in e], [])
 
+    # ------------------------------------------------------------------ petición 1 (el interruptor de Ajustes)
+    def test_parar_al_colgar_en_ajustes(self):
+        """El motor (parar_al_colgar) es de la otra rama: aquí, con /api/config y /api/settings simulados."""
+        estado = {"parar": True, "mandado": []}
+
+        def config(route):
+            r = route.fetch()
+            j = r.json()
+            j["parar_al_colgar"] = estado["parar"]
+            route.fulfill(response=r, json=j)
+
+        def settings(route):
+            body = json.loads(route.request.post_data or "{}")
+            estado["mandado"].append(body)
+            if "parar_al_colgar" in body:
+                estado["parar"] = body["parar_al_colgar"]
+            r = route.fetch()
+            j = r.json()
+            j["parar_al_colgar"] = estado["parar"]
+            route.fulfill(response=r, json=j)
+
+        pg, errores, red = self.pagina({"**/api/config": config, "**/api/settings": settings})
+        pg.click("#btnSettings")
+        pg.wait_for_selector("#modal .dialog.aj #agParar", timeout=8000)
+        self.assertTrue(pg.is_checked("#agParar"))
+        self.assertIn("No terminar", pg.inner_text("label:has(#agParar)"))
+        with pg.expect_response(lambda r: "/api/settings" in r.url):
+            pg.uncheck("#agParar")
+        self.assertIs(estado["parar"], False)
+        self.assertTrue(any(b.get("parar_al_colgar") is False for b in estado["mandado"]))
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
     # ------------------------------------------------------------------ 2
     def test_estado_fuera_de_la_vista(self):
         pg, errores, red = self.pagina()

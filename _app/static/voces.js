@@ -122,11 +122,12 @@ function qhFilas(s) {
     const p = i.persona ? personas.find(x => x.id === i.persona) : null;
     const tu = !!(i.usuario && !i.provisional), nombre = tu ? 'Tú' : p && !i.provisional ? p.nombre : '';
     const pct = total ? (i.segundos || 0) * 100 / total : 0;
-    const poca = !tu && !nombre && (typeof i.poca === 'boolean' ? i.poca : !!i.breve || pct < QH_POCA_PCT);
+    const poca = !tu && !nombre && (typeof i.poca === 'boolean' ? i.poca : !!i.breve || pct < qhUmbral(s));
     return { h, i, persona: p, tu, nombre, pct, poca };
   });
 }
 const qhPct = f => f.pct < 1 ? 'menos del 1 %' : `${Math.round(f.pct)} %`;
+const qhUmbral = s => typeof s.umbral_poca === 'number' ? Math.round(s.umbral_poca * 100) : QH_POCA_PCT;
 /* nombres para sugerir: los participantes de la reunión (los de la cita de Outlook se guardan ahí, como sugeridos)
    y las personas ya guardadas, sin los que ya tienen voz en esta reunión */
 function qhSugerencias(a, s, filas) {
@@ -158,7 +159,7 @@ function qhBloqueHtml(a, s) {
   return `<div class="qh" id="qhBloque" role="group" aria-label="Quién habla" data-creado="${esc(String(s.creado ?? ''))}">
     ${sug.citas.length ? `<div class="qh-sug"><span class="muted">Asistentes ${de}:</span>${sug.citas.map(n => `<button type="button" class="tag-chip qh-chip" data-qh-sug="${esc(n)}" title="Ponerlo en la voz que estás nombrando">${esc(n)}</button>`).join('')}</div>` : ''}
     <div class="qh-lista qh-principal" role="list" aria-label="De la que más habla a la que menos">${principal.map(qhFilaHtml).join('')}</div>
-    ${pocas.length ? `<details class="qh-pocas"${S.qhPocas === a.path ? ' open' : ''}><summary>${pocas.length === 1 ? '1 voz habla' : `${pocas.length} voces hablan`} poco <span class="muted">(menos del ${QH_POCA_PCT} % del tiempo): se quedan sin nombre</span></summary>
+    ${pocas.length ? `<details class="qh-pocas"${S.qhPocas === a.path ? ' open' : ''}><summary>${pocas.length === 1 ? '1 voz habla' : `${pocas.length} voces hablan`} poco <span class="muted">(menos del ${qhUmbral(s)} % del tiempo): se quedan sin nombre</span></summary>
       <div class="qh-lista" role="list">${pocas.map(qhFilaHtml).join('')}</div></details>` : ''}
     <datalist id="qhSugs">${sug.todas.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <label class="chk sub qh-consent hidden"><input type="checkbox" id="qhConsent"> Tengo el consentimiento de las personas que marco con «Recordar» para guardar su huella de voz en este PC</label>
