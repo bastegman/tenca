@@ -43,12 +43,38 @@ from common import APP_NAME, TOKEN_HEADER, local_opener, read_token
 WINDOWS = sys.platform == "win32"
 # px a 96 ppp; se escala con el monitor. 380 de ancho (antes 340) para que quepan el proyecto y «Cambiar» (16/11/2026)
 ANCHO, ALTO = 380, 64
+CABECERA_ALTO = 20  # la línea «🐦 Tenca · …» de arriba (petición 2)
 ANCHO_FIN = 430  # --fin-llamada: «No terminar» es más ancho que «Grabar» y el título lleva la app
 BOTON_FIN = 110  # lo que ocupa «No terminar» (en «Grabar», 92)
 # la paleta oscura de la marca (hoja 01b): panel grafito y el botón principal en Boldo claro con texto oscuro (9:1); el
 # punto rojo dice «grabar», como en la app
-C = {"fondo": "#18201c", "texto": "#e8ede9", "suave": "#a2aca5", "boton": "#7cc7a6", "boton_hover": "#a3dcc2",
-     "boton_texto": "#0d1a14", "rojo": "#f87171", "ok": "#9fdc5c", "err": "#f87171"}
+C_OSCURO = {"fondo": "#18201c", "texto": "#e8ede9", "suave": "#a2aca5", "boton": "#7cc7a6", "boton_hover": "#a3dcc2",
+            "boton_texto": "#0d1a14", "rojo": "#f87171", "ok": "#9fdc5c", "err": "#f87171", "borde": "#2a332e"}
+# con Windows en claro, como la ventana de la app (ronda del 29/11/2026, petición 2: «algunos que salen ahora parecen
+# de terminal y no reconozco que es tenca»): panel blanco, texto tinta y el botón en Boldo oscuro con texto blanco
+C_CLARO = {"fondo": "#ffffff", "texto": "#18211d", "suave": "#56615a", "boton": "#1e5a46", "boton_hover": "#2b7a5f",
+           "boton_texto": "#ffffff", "rojo": "#c9281c", "ok": "#2f7d32", "err": "#c9281c", "borde": "#e2ddd0"}
+C = dict(C_OSCURO)
+CABECERA = {"llamada": "estás en una llamada", "siguiente": "ya ha empezado", "fin": "fin de la llamada"}
+
+
+def tema_windows():
+    """"claro" u "oscuro": el de las aplicaciones de Windows (AppsUseLightTheme); fuera de Windows o sin saberlo,
+    oscuro (el de siempre)."""
+    if not WINDOWS:
+        return "oscuro"
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return "claro" if int(winreg.QueryValueEx(k, "AppsUseLightTheme")[0]) == 1 else "oscuro"
+    except (OSError, ValueError, TypeError):
+        return "oscuro"
+
+
+def usar_tema(tema):
+    C.clear()
+    C.update(C_CLARO if tema == "claro" else C_OSCURO)
 
 
 def limpiar_texto(s, limite=200):
@@ -189,7 +215,7 @@ class Aviso:
             pass
         root.overrideredirect(True)
         root.attributes("-topmost", True)
-        root.configure(bg=C["fondo"])
+        root.configure(bg=C["borde"])  # el borde de 1 px: el marco, con el panel dentro
         s = self.s = max(1.0, root.winfo_fpixels("1i") / 96.0)
         fams = set(tkfont.families())
         fam = "Segoe UI" if "Segoe UI" in fams else tkfont.nametofont("TkDefaultFont").actual("family")
@@ -201,10 +227,33 @@ class Aviso:
         self.fin = bool(getattr(args, "fin_llamada", False))
         self.quedan, self.visto_fin = None, False  # --fin-llamada: segundos que dijo el servidor y si ya lo dijo
         px = int(14 * s)
-        cont = tk.Frame(root, bg=C["fondo"], padx=px, pady=int(9 * s))
+        panel = tk.Frame(root, bg=C["fondo"])
+        panel.pack(fill="both", expand=True, padx=1, pady=1)
+        # la cabecera de marca: el pájaro y «Tenca · qué pasa», para que se sepa de quién es (petición 2)
+        cab = tk.Frame(panel, bg=C["fondo"], padx=px)
+        cab.pack(fill="x", pady=(int(6 * s), 0))
+        self.pajaro = None
+        try:
+            img = tk.PhotoImage(file=os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "tenca.png"))
+            self.pajaro = img.subsample(max(1, int(round(img.width() / (16 * s)))))
+            tk.Label(cab, image=self.pajaro, bg=C["fondo"]).pack(side="left", padx=(0, int(5 * s)))
+        except Exception:
+            pass
+        modo = "fin" if self.fin else ("siguiente" if getattr(args, "siguiente", "") else "llamada")
+        f_cab = tkfont.Font(family=semi, size=8, weight="normal" if semi != fam else "bold")
+        self.l_cab = tk.Label(cab, text=f"{APP_NAME} · {CABECERA[modo]}", fg=C["suave"], bg=C["fondo"], font=f_cab,
+                              anchor="w")
+        self.l_cab.pack(side="left")
+        cont = tk.Frame(panel, bg=C["fondo"], padx=px, pady=int(7 * s))
         cont.pack(fill="both", expand=True)
-        tk.Label(cont, text="■" if self.fin else "●", fg=C["rojo"], bg=C["fondo"], font=f_dot).pack(
-            side="left", padx=(0, int(9 * s)))
+        if self.fin:  # la cuenta atrás, grande, a la izquierda (lo de serie es parar: el número dice cuándo)
+            self.l_num = tk.Label(cont, text="30", fg=C["boton"], bg=C["fondo"],
+                                  font=tkfont.Font(family=semi, size=18, weight="normal" if semi != fam else "bold"),
+                                  width=2, anchor="e")
+            self.l_num.pack(side="left", padx=(0, int(9 * s)))
+        else:
+            self.l_num = None
+            tk.Label(cont, text="●", fg=C["rojo"], bg=C["fondo"], font=f_dot).pack(side="left", padx=(0, int(9 * s)))
         # botones a la derecha (antes que los textos, para que el título se recorte y no los empuje)
         self.cerrar_btn = tk.Label(cont, text="✕", fg=C["suave"], bg=C["fondo"], font=f_x, padx=int(6 * s),
                                    cursor="hand2")
@@ -265,7 +314,7 @@ class Aviso:
         self.cerrar_btn.bind("<Button-1>", lambda e: self.cerrar_x())
         self.cerrar_btn.bind("<Enter>", lambda e: self.cerrar_btn.configure(fg=C["texto"]))
         self.cerrar_btn.bind("<Leave>", lambda e: self.cerrar_btn.configure(fg=C["suave"]))
-        self.w, self.h = int(ancho * s), int(ALTO * s)
+        self.w, self.h = int(ancho * s), int((ALTO + CABECERA_ALTO) * s)
         l, t, r, b = area_trabajo(root)
         self.x, self.y = l + (r - l - self.w) // 2, b - self.h - int(24 * s)
         self.area = [l, t, r, b]
@@ -304,6 +353,8 @@ class Aviso:
             return
         if self.quedan is not None and not self.enviando:
             self.sub(self.texto_cuenta(self.quedan))
+            if self.l_num is not None:
+                self.l_num.configure(text=str(max(0, int(self.quedan))))
             self.quedan = max(0, self.quedan - 1)
         self.root.after(1000, self.tic_fin)
 
@@ -514,7 +565,8 @@ class Aviso:
                "botones": dict({"grabar": centro(self.grabar_btn), "cerrar": centro(self.cerrar_btn)},
                                **({"cambiar": centro(self.cambiar_btn)} if self.cambiar_btn is not None else {}),
                                **({"no_terminar": centro(self.grabar_btn)} if self.fin else {})),
-               "titulo": self.l_tit.cget("text"),
+               "titulo": self.l_tit.cget("text"), "cabecera": self.l_cab.cget("text"),
+               "tema": "claro" if C.get("fondo") == C_CLARO["fondo"] else "oscuro", "pajaro": self.pajaro is not None,
                "activa_antes": self.activa_antes, "activa_despues": ventana_activa(),
                "sub": self.l_sub.cget("text"), **self.info}
         with open(self.args.estado, "w", encoding="utf-8") as f:
@@ -564,7 +616,9 @@ def main(argv=None):
     p.add_argument("--sub", default="")
     p.add_argument("--fin-llamada", dest="fin_llamada", action="store_true")
     p.add_argument("--quedan", type=float, default=30)
+    p.add_argument("--aspecto", choices=("claro", "oscuro", "windows"), default="windows")  # claro u oscuro
     args = p.parse_args(argv)
+    usar_tema(tema_windows() if args.aspecto == "windows" else args.aspecto)
     dpi_aware()
     activa = ventana_activa()  # antes de que exista nuestra ventana
     try:

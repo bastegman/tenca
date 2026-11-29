@@ -275,6 +275,9 @@ class AvisoTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(png))
         self.assertEqual(e["titulo"], "La llamada de Zoom ha terminado")
         self.assertRegex(e["sub"], r"^Paro la grabación en \d+ s$")
+        # la cara de Tenca (petición 2): la cabecera con el pájaro y el nombre, y el tema de Windows
+        self.assertEqual((e["cabecera"], e["pajaro"]), ("Tenca · fin de la llamada", True))
+        self.assertIn(e["tema"], ("claro", "oscuro"))
         self.assertIn("no_terminar", e["botones"], e)
         self.assertTrue(e.get("exstyle", 0) & 0x8, e)  # WS_EX_TOPMOST: encima de las demás ventanas
         self.assertTrue(e.get("exstyle", 0) & 0x08000000, e)  # WS_EX_NOACTIVATE: no le quita el foco a la llamada
@@ -283,6 +286,15 @@ class AvisoTests(unittest.TestCase):
         res = self.resultado(p)
         self.assertEqual(res["resultado"], "seguir", res)
         self.assertEqual([(q["path"], q["body"]) for q in self.srv.posts], [("/api/rec/seguir", {"origen": "aviso"})])
+
+    def test_los_dos_temas_con_la_cara_de_tenca(self):
+        for aspecto in ("claro", "oscuro"):
+            p, est = self.abrir(f"tema-{aspecto}", "--aspecto", aspecto, segundos=4)
+            e = self.estado(est)
+            x, y, w, h = e["geometry"]
+            captura(os.path.join(ART, f"aviso-{aspecto}.png"), (x, y, w, h))
+            self.assertEqual((e["tema"], e["cabecera"], e["pajaro"]), (aspecto, "Tenca · estás en una llamada", True))
+            self.resultado(p)
 
     def test_fin_de_llamada_se_para_y_lo_dice(self):
         self.srv.recording, self.srv.fin = True, {"app": "Zoom", "quedan_s": 2}
