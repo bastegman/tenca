@@ -15,7 +15,7 @@ from carpetas import to_recycle_bin
 from common import ApiError, log, log_exc, read_text
 from rutas import rel_of, safe
 
-TEXTO_POL = {"15-dias": f"{conservar.DIAS} días", "borrar": "al terminar"}
+TEXTO_POL = {"3-dias": "3 días", "15-dias": "15 días", "60-dias": "60 días", "borrar": "al terminar"}
 RESPIRO_S = 20  # tras despertarlo: que el resumen recién escrito y lo que encadena ya estén en su sitio
 FALLOS_EN_USO = 3  # intentos fallidos seguidos (el audio abierto en otro programa) antes de decirlo en su página
 
@@ -94,6 +94,69 @@ class Conservar:
         if n:
             self.library.at = 0
         return n
+
+    # --- las reuniones de antes del valor de Ajustes (punto 13 de la ronda del 29/11/2026)
+    def _sin_politica(self, corte=None):
+        """Las reuniones con audio y sin `audio:` en su cabecera (las de antes del ajuste, o llegadas de fuera): a
+        esas no se les aplica el valor de Ajustes solo; hay que pedirlo (audio_aplicar). No las que se graban, ni las
+        que llevan una política escrita (también «No borrar»: las nuevas se sellan con ella), ni, con `corte` (epoch),
+        las que terminaron después: solo las anteriores a la confirmación."""
+        self.library.refresh(max_age=5)
+        out = []
+        for a in list(self.library.flat):
+            if a.get("sin_audio") or a.get("recording") or (a.get("props") or {}).get(conservar.CLAVE):
+                continue
+            if corte is not None and float(a.get("mtime") or 0) > corte:
+                continue
+            out.append(a)
+        return out
+
+    def audio_anteriores(self, q):
+        """GET /api/conservar/anteriores?pol=: cuántas reuniones no tienen política propia y cuánto ocupa su audio;
+        con esa política, cuántas irían a la papelera en el siguiente repaso (ya, ya_bytes) y lo que cabe en la
+        papelera de Windows de su unidad (papelera_bytes; None si no se sabe). Para la confirmación de la interfaz."""
+        pol = conservar.politica(q.get("pol"))
+        corte = int(time.time())  # la confirmación es de lo que hay ahora: audio_aplicar no toca lo posterior
+        todas = self._sin_politica(corte)
+        ya = [a for a in todas if conservar.debe_borrar(a, pol)[0]]
+        papelera = None
+        if ya:
+            try:
+                papelera = conservar.papelera_bytes(safe(ya[0]["path"], "reunion"))
+            except ApiError:
+                papelera = None
+        return {"pol": pol, "n": len(todas), "bytes": sum(int(a.get("size") or 0) for a in todas),
+                "ya": len(ya), "ya_bytes": sum(int(a.get("size") or 0) for a in ya), "papelera_bytes": papelera,
+                "corte": corte}
+
+    def audio_aplicar(self, b):
+        """POST /api/conservar/aplicar {pol, n}: escribe esa política en las reuniones sin la suya (las de
+        audio_anteriores). `n` es el número que enseñó la confirmación: si ya no es ese (se ha grabado o movido algo
+        entretanto), 409 con el número de ahora, y no se toca nada. Siempre a la papelera (lo hace el vigilante)."""
+        pol = conservar.politica((b or {}).get("pol"))
+        try:
+            n = int((b or {}).get("n"))
+            corte = float((b or {}).get("corte")) if (b or {}).get("corte") is not None else time.time()
+        except (TypeError, ValueError):
+            raise ApiError("Falta cuántas reuniones se han confirmado.")
+        todas = self._sin_politica(corte)
+        if n != len(todas):
+            raise ApiError(f"Ahora son {len(todas)} reuniones, no {n}: vuelve a confirmarlo.", 409)
+        hechas, fallos = 0, 0
+        if pol != conservar.POR_DEFECTO:  # «No borrar» es lo que ya tienen: nada que escribir
+            for a in todas:
+                try:
+                    self.notes_save({"path": a["path"], "props": {conservar.CLAVE: pol}})
+                    hechas += 1
+                except Exception as e:
+                    fallos += 1
+                    log(f"   {a['path']}: no se ha podido apuntar «{conservar.TEXTOS.get(pol, pol)}» "
+                        f"({e.__class__.__name__})")
+        log(f"🔊 audio de las reuniones de antes: «{conservar.TEXTOS.get(pol, pol)}» en {hechas} de {len(todas)}")
+        self.library.at = 0
+        if hechas:
+            self.audio_despertar()
+        return {"n": hechas, "fallos": fallos, "pol": pol}
 
     def _audio_marca_vieja(self, a, abs_audio):
         """Marca junto a un audio que sí está: a medio borrar (se quita) o sacado de la papelera (primero la política

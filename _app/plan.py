@@ -31,10 +31,13 @@ IDIOMAS[IDIOMA_TRES[0]] = IDIOMA_TRES[1]
 MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 DIAS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 CLAVES_CAMBIOS = ("carpeta", "idioma", "contexto", "mic", "sys", "live", "preset", "conservar")
-# qué pasa con el audio al terminar (punto 17 del review; conservar.py): solo para esta reunión, sin ajuste fijo (se
-# decide reunión a reunión). Copiado y no importado, como IDIOMA_RE (test_motor_lote2b: son los mismos)
-CONSERVAR = {"guardar": "Se guarda", "15-dias": "Se guarda 15 días y luego va a la papelera",
-             "borrar": "A la papelera al terminar (cuando tenga texto y resumen)"}
+# qué pasa con el audio al terminar (punto 17 del review; conservar.py): de serie, el de Ajustes (audio_defecto, desde
+# la ronda del 29/11/2026, punto 13), y se puede cambiar para esta reunión. Copiado y no importado, como IDIOMA_RE
+# (test_motor_lote2b: son las mismas políticas, y el de serie el mismo)
+CONSERVAR = {"guardar": "No se borra", "3-dias": "A la papelera a los 3 días",
+             "15-dias": "A la papelera a los 15 días", "60-dias": "A la papelera a los 60 días",
+             "borrar": "A la papelera al terminar (con texto, resumen y las voces nombradas)"}
+CONSERVAR_DE_SERIE = "3-dias"
 ALCANCES = ("reunion", "proyecto", "workstream", "ajustes")
 # el mismo que server.IDIOMA_RE (engines.IDIOMA_RE, con la mezcla de los tres): si no, la tarjeta de grabar ensenaria
 # «es-en-pt» mientras se graba detectando. Copiado y no importado (plan no depende de engines); test_enganches comprueba
@@ -365,12 +368,14 @@ def resolver(st, listas, sug=None, historial=None, pedido=None, carpeta_de=None,
                              "cambiado para esta reunión" if a_origen == "reunion" else "Ajustes › Al grabar",
                              mic=mic, sys=sys_dev, **extra))
 
-    # --- qué pasa con el audio al terminar: «Guardar» salvo que se cambie para esta reunión (no hay ajuste fijo)
-    conservar = str(cambios.get("conservar") or "guardar")
-    conservar = conservar if conservar in CONSERVAR else "guardar"
-    k_origen = "reunion" if conservar != "guardar" else "defecto"
+    # --- qué pasa con el audio al terminar: el de Ajustes salvo que se cambie para esta reunión
+    defecto = st.get("audio_defecto", CONSERVAR_DE_SERIE)
+    defecto = defecto if defecto in CONSERVAR else ("guardar" if defecto is not None else CONSERVAR_DE_SERIE)
+    pedida = str(cambios.get("conservar") or "")
+    conservar = pedida if pedida in CONSERVAR else (defecto if not pedida else "guardar")
+    k_origen = "reunion" if conservar != defecto else "ajustes"
     lineas.append(_linea("conservar", "El audio", CONSERVAR[conservar], k_origen,
-                         f"cambiado para {esta}" if k_origen == "reunion" else "como siempre",
+                         f"cambiado para {esta}" if k_origen == "reunion" else "Ajustes › Al grabar",
                          politica=conservar))
 
     # --- participantes: los de la cita de Outlook (sin confirmar) salvo que la tarjeta los quite

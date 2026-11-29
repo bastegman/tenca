@@ -201,6 +201,7 @@ class Reuniones:
                 "ocultar_captura": captura_estado(st),
                 "outlook_on": bool(st.get("outlook_on")), "rec_aviso": bool(st.get("rec_aviso", True)),
                 "parar_al_colgar": st.get("parar_al_colgar", True) is not False,
+                "audio_defecto": conservar.de_ajustes(st), "audio_politicas": list(conservar.POLITICAS),
                 "summary": {"auto": bool(st.get("summary_auto", True)), "local": bool(st.get("summary_auto_local")),
                             "aviso_local": bool(st.get("aviso_resumen_local")),  # una vez, tras actualizar
                             "model": st.get("summary_model"),
@@ -288,11 +289,11 @@ class Reuniones:
                         v = v if v in PARTICIPANTES_ORIGENES else ""
                     elif k == "sin_proyecto":  # «No es de ningún proyecto» (Hoy, punto 38): «sí» o se quita
                         v = "sí" if str(v or "").strip().lower() in ("sí", "si", "true", "1") or v is True else ""
-                    elif k == "audio":  # qué pasa con su audio (punto 17): «Guardar» es no poner nada
+                    elif k == "audio":  # qué pasa con su audio (punto 17). «No borrar» se escribe (desde el
+                        # 29/11/2026): sin la clave, la reunión es «de antes» (conservar.py) y se le podría aplicar otra
                         if conservar.politica(v) != "guardar" and os.path.isfile(conservar.marca_de(abs_path)):
                             raise ApiError("El audio de esta reunión ya está en la papelera.")
                         v = conservar.politica(v)
-                        v = "" if v == conservar.POR_DEFECTO else v
                     props[k] = v
             # elegir un proyecto contesta a «¿De qué proyecto es?»: el «ninguno» de antes se olvida; y una reunión que
             # ya tiene su proyecto (workstream, lo que mira Hoy) no es «de ninguno» (revisión 1, P2-6)

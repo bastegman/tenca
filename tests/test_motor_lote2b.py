@@ -425,7 +425,8 @@ class VigiaTests(Base):
         self.assertTrue(self.a._audio_evento().is_set())
         self.assertIn("audio: borrar", server.read_text(os.path.splitext(p)[0] + ".md"))
         self.a.notes_save({"path": rel, "props": {"audio": "guardar"}})
-        self.assertNotIn("audio:", server.read_text(os.path.splitext(p)[0] + ".md"))  # lo de siempre: sin clave
+        # desde el 29/11/2026 «No borrar» se escribe (sin la clave, la reunión es de las de antes: punto 13)
+        self.assertIn("audio: guardar", server.read_text(os.path.splitext(p)[0] + ".md"))
 
     def test_quedar_libre_despierta_al_vigilante(self):
         self.a._al_quedar_libre("x.wav")
@@ -521,7 +522,7 @@ class Revision1ConservarTests(Base):
         self.assertEqual(self.a.audio_repaso(), 0)  # ahora sí se apunta y se quita la marca
         self.assertFalse(os.path.exists(conservar.marca_de(p)))
         self.assertTrue(os.path.isfile(p))
-        self.assertNotIn("audio:", server.read_text(os.path.splitext(p)[0] + ".md"))
+        self.assertIn("audio: guardar", server.read_text(os.path.splitext(p)[0] + ".md"))  # escrito (punto 13)
 
     def test_lo_que_decide_se_relee_del_disco(self):
         """P3: el .md editado a mano a «guardar» justo antes (la carpeta no cambia de fecha) manda."""
@@ -689,11 +690,55 @@ class GrabarTests(Base):
         linea = next(l for l in p["lineas"] if l["clave"] == "conservar")
         self.assertEqual((linea["politica"], linea["origen"]), ("borrar", "reunion"))
         self.assertEqual(p["rec"]["conservar"], "borrar")
+        # sin cambiarlo, el de Ajustes (punto 13 de la ronda del 29/11/2026; de serie, a los 3 días)
         p = grabar_plan.resolver({}, [])
         linea = next(l for l in p["lineas"] if l["clave"] == "conservar")
-        self.assertEqual((linea["politica"], linea["origen"], p["rec"]["conservar"]), ("guardar", "defecto", "guardar"))
+        self.assertEqual((linea["politica"], linea["origen"], p["rec"]["conservar"]), ("3-dias", "ajustes", "3-dias"))
+        p = grabar_plan.resolver({"audio_defecto": "60-dias"}, [])
+        self.assertEqual(p["rec"]["conservar"], "60-dias")
+        p = grabar_plan.resolver({"audio_defecto": "60-dias"}, [], pedido={"cambios": {"conservar": "guardar"}})
+        linea = next(l for l in p["lineas"] if l["clave"] == "conservar")
+        self.assertEqual((linea["politica"], linea["origen"]), ("guardar", "reunion"))
         self.assertEqual(grabar_plan.resolver({}, [], pedido={"cambios": {"conservar": "x"}})["rec"]["conservar"],
-                         "guardar")
+                         "guardar")  # lo que no se entiende, no borra
+        self.assertEqual(grabar_plan.CONSERVAR_DE_SERIE, conservar.AJUSTE_DE_SERIE)
+        self.assertEqual(server.DEFAULT_SETTINGS["audio_defecto"], conservar.AJUSTE_DE_SERIE)
+
+    def _rec_start(self, body):
+        from test_carpetas import FakeRec
+        os.makedirs(os.path.join(self.root, "Alfa"), exist_ok=True)
+        self.a.jobs.claimed = set()
+        self.a._cortes = mock.Mock()
+        with mock.patch.object(server, "RecorderProcess", FakeRec), \
+                mock.patch.object(self.a, "_reunion_ahora", return_value=({}, None), create=True):
+            try:
+                r = self.a.rec_start(body)
+            except Exception as e:
+                r = {"error": str(e)}
+        mds = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(self.root, "Alfa")) for f in fs
+               if f.endswith(".md")]
+        return r, mds
+
+    def test_sin_tarjeta_se_sella_con_el_de_ajustes(self):
+        # Ctrl+Alt+R o el aviso flotante (sin «conservar»): el de Ajustes en su cabecera (punto 13)
+        body = {"mic": "default", "sys": "all", "folder": "Alfa", "live": False, "preset": "medium", "name": "Comité",
+                "vocab": ""}
+        r, mds = self._rec_start(body)
+        self.assertEqual(len(mds), 1, r)
+        self.assertIn("audio: 3-dias", server.read_text(mds[0]))
+
+    def test_no_borrar_tambien_se_sella_y_no_cuenta_como_de_antes(self):
+        # revisión de contexto fresco del 29/11 (P1): una nueva con «No borrar» sin clave contaba como «de antes» y
+        # «Aplicar a las anteriores» le habría puesto el borrado
+        self.a.settings.update(lambda d: d.update(audio_defecto="guardar"))
+        body = {"mic": "default", "sys": "all", "folder": "Alfa", "live": False, "preset": "medium", "name": "Comité",
+                "vocab": "", "contexto": "Algo"}
+        r, mds = self._rec_start(body)
+        self.assertEqual(len(mds), 1, r)
+        self.assertIn("audio: guardar", server.read_text(mds[0]))
+        self.a.rec = None
+        self.a.library.at = 0
+        self.assertEqual(self.a.audio_anteriores({"pol": "3-dias"})["n"], 0)
 
     def test_rec_start_lo_escribe_en_el_md(self):
         from test_carpetas import FakeRec
@@ -712,6 +757,135 @@ class GrabarTests(Base):
                if f.endswith(".md")]
         self.assertEqual(len(mds), 1, r)
         self.assertIn("audio: 15-dias", server.read_text(mds[0]))
+
+
+class AjusteDeAudioTests(Base):
+    """Ronda del 29/11/2026, punto 13: borrar al terminar, a los 3, 15 o 60 días o no borrar, desde Ajustes."""
+
+    def test_politicas_nuevas(self):
+        for v, esperado in (("3-dias", "3-dias"), ("3 días", "3-dias"), ("Borrar a los 3 días", "3-dias"),
+                            ("60-dias", "60-dias"), ("60dias", "60-dias"), ("No borrar", "guardar"),
+                            ("Borrar a los 15 días", "15-dias"), ("30-dias", "guardar")):
+            self.assertEqual(conservar.politica(v), esperado, v)
+        self.assertEqual(conservar.de_ajustes({}), "3-dias")
+        self.assertEqual(conservar.de_ajustes({"audio_defecto": "60-dias"}), "60-dias")
+        self.assertEqual(conservar.de_ajustes({"audio_defecto": "raro"}), "guardar")
+
+    def test_plazos(self):
+        base = {"txt": True, "srt": True, "partial": False, "duration": 600.0, "tx_end": 590.0, "has_summary": True,
+                "cloud": False}
+        f = conservar.debe_borrar
+        for pol, dias in (("3-dias", 3), ("15-dias", 15), ("60-dias", 60)):
+            self.assertEqual(f(dict(base, mtime=time.time() - (dias - 0.5) * 86400), pol), (False, "plazo"), pol)
+            self.assertEqual(f(dict(base, mtime=time.time() - (dias + 0.5) * 86400), pol), (True, None), pol)
+        t = datetime(2026, 11, 1, 18, 30).timestamp()
+        self.assertEqual(conservar.publico({"mtime": t, "txt": True}, {"audio": "3-dias"})["audio_hasta"],
+                         "2026-11-04T18:30")
+        self.assertEqual(conservar.publico({"mtime": t, "txt": True}, {"audio": "60-dias"})["audio_hasta"],
+                         "2026-12-31T18:30")
+
+    def test_al_terminar_espera_a_los_nombres_como_mucho_2_h(self):
+        base = {"txt": True, "srt": True, "partial": False, "duration": 600.0, "tx_end": 590.0, "has_summary": True,
+                "cloud": False, "mtime": time.time() - 600}
+        f = conservar.debe_borrar
+        sin = dict(base, speakers={"n": 3, "sin_nombre": 2, "sin_nombre_relevantes": 1})
+        self.assertEqual(f(sin, "borrar"), (False, "nombres"))
+        # solo voces que hablan poco sin nombre: no espera
+        self.assertEqual(f(dict(base, speakers={"n": 3, "sin_nombre": 1, "sin_nombre_relevantes": 0}), "borrar"),
+                         (True, None))
+        self.assertEqual(f(dict(base, speakers=None), "borrar"), (True, None))  # sin «Quién habla»
+        self.assertEqual(f(dict(sin, mtime=time.time() - 2 * 3600 - 60), "borrar"), (True, None))  # pasado el tope
+        p = conservar.publico(dict(sin, mtime=datetime(2026, 11, 1, 18, 30).timestamp(), duration=600.0),
+                              {"audio": "borrar"})
+        if p.get("audio_espera") == "nombres":
+            self.assertEqual(p["audio_hasta"], "2026-11-01T20:30")
+        # los días no esperan nombres: ya pasan de las 2 h
+        self.assertEqual(f(dict(sin, mtime=time.time() - 4 * 86400), "3-dias"), (True, None))
+
+    def test_pocas(self):
+        import voices
+        hs = {"A": {"segundos": 1000.0}, "B": {"segundos": 900.0}, "C": {"segundos": 40.0},
+              "D": {"segundos": 8.0, "breve": True}, "varios": {"segundos": 300.0}}
+        self.assertEqual(voices.pocas(hs), {"C", "D"})  # 40 s de 1948: 2 %; D, breve
+        self.assertEqual(voices.pocas({}), set())
+        self.assertEqual(voices.pocas({"A": {}}), set())
+
+    def test_las_de_antes_no_se_tocan_solas(self):
+        # el estado que deja c14d041: reuniones sin «audio:» (Guardar), viejas, transcritas y resumidas. Con el valor de
+        # Ajustes nuevo (3 días), ninguna va a la papelera hasta que se pida aparte
+        rel, p = self.reunion("Alfa/a.wav", hace_dias=40)
+        rel2, p2 = self.reunion("Alfa/b.wav", hace_dias=1)
+        rel3, p3 = self.reunion("Alfa/c.wav", pol="15-dias", hace_dias=20)  # con la suya: esa sí
+        self.assertEqual(self.a.audio_repaso(), 1)
+        self.assertTrue(os.path.isfile(p) and os.path.isfile(p2))
+        self.assertFalse(os.path.exists(p3))
+        ant = self.a.audio_anteriores({"pol": "3-dias"})
+        self.assertEqual((ant["n"], ant["ya"]), (2, 1))
+        self.assertEqual(ant["bytes"], os.path.getsize(p) + os.path.getsize(p2))
+        self.assertEqual(ant["ya_bytes"], os.path.getsize(p))
+        # la confirmación con otro número: no se toca nada
+        with self.assertRaises(server.ApiError) as e:
+            self.a.audio_aplicar({"pol": "3-dias", "n": 5})
+        self.assertEqual(e.exception.code, 409)
+        self.assertEqual(self.a.audio_repaso(), 0)
+        # con el suyo: se apunta y el vigilante manda a la papelera la que ya toca
+        self.assertEqual(self.a.audio_aplicar({"pol": "3-dias", "n": 2})["n"], 2)
+        self.assertIn("audio: 3-dias", server.read_text(os.path.splitext(p2)[0] + ".md"))
+        self.assertEqual(self.a.audio_repaso(), 1)
+        self.assertFalse(os.path.exists(p))
+        self.assertTrue(os.path.isfile(p2))
+        self.assertIn("a.wav", " ".join(self.en_papelera()))
+        self.assertEqual(self.a.audio_anteriores({"pol": "3-dias"})["n"], 0)
+
+    def test_aplicar_solo_toca_las_de_antes_de_confirmar(self):
+        # revisión de contexto fresco del 29/11 (P1): ni una nueva con «No borrar» (escrito) ni una que llega después
+        # de la confirmación (sin clave: copiada a mano)
+        rel, p = self.reunion("Alfa/a.wav", hace_dias=40)
+        rel2, p2 = self.reunion("Alfa/b.wav", pol="guardar", hace_dias=40)  # «No borrar» elegido: escrito
+        ant = self.a.audio_anteriores({"pol": "3-dias"})
+        self.assertEqual(ant["n"], 1)
+        rel3, p3 = self.reunion("Alfa/c.wav")  # llega después (sin clave)
+        t = ant["corte"] + 5
+        os.utime(p3, (t, t))
+        self.a.library.at = 0
+        self.assertEqual(self.a.audio_aplicar({"pol": "3-dias", "n": 1, "corte": ant["corte"]})["n"], 1)
+        self.assertIn("audio: 3-dias", server.read_text(os.path.splitext(p)[0] + ".md"))
+        self.assertIn("audio: guardar", server.read_text(os.path.splitext(p2)[0] + ".md"))
+        self.assertNotIn("audio:", server.read_text(os.path.splitext(p3)[0] + ".md"))
+
+    def test_hoy_no_pide_nombre_para_las_que_hablan_poco(self):
+        # «N voces sin nombre» de Hoy (speakers.sin_nombre): la misma regla que el desplegable (voices.pocas)
+        rel, p = self.reunion("Alfa/a.wav")
+        side = {"version": 1, "tramos": [{"inicio": 0, "fin": 1, "h": "h1"}],
+                "hablantes": {"h1": {"segundos": 600.0}, "h2": {"segundos": 500.0}, "h3": {"segundos": 20.0},
+                              "h4": {"segundos": 5.0, "breve": True}}}
+        server.voices.write_sidecar(server.voices.sidecar_path(p), side)
+        self.a.library.at = 0
+        sp = self.entrada(rel)["speakers"]
+        self.assertEqual((sp["sin_nombre"], sp["sin_nombre_relevantes"]), (2, 2))  # h3 (1,8 %) y h4, no
+
+    def test_aplicar_no_borrar_no_escribe_nada(self):
+        rel, p = self.reunion("Alfa/a.wav", hace_dias=40)
+        self.assertEqual(self.a.audio_aplicar({"pol": "guardar", "n": 1})["n"], 0)
+        self.assertNotIn("audio:", server.read_text(os.path.splitext(p)[0] + ".md"))
+
+    def test_ajustes_y_config(self):
+        # save_settings devuelve /api/config: con la App a medias de estos tests, lo que falte se pone de mentira
+        self.a.hotkey, self.a.meeting = mock.Mock(ok=True, error=None), None
+        try:
+            c = self.a.save_settings({"audio_defecto": "15-dias"})
+        except AttributeError as e:
+            c = None
+            self.assertNotIn("audio", str(e))
+        self.assertEqual(self.a.settings.get()["audio_defecto"], "15-dias")
+        try:
+            self.a.save_settings({"audio_defecto": "basura"})
+        except AttributeError:
+            pass
+        self.assertEqual(self.a.settings.get()["audio_defecto"], "15-dias")
+        if c is not None:
+            self.assertEqual(c["audio_defecto"], "15-dias")
+            self.assertEqual(c["audio_politicas"], list(conservar.POLITICAS))
 
 
 @unittest.skipUnless(WINDOWS, "la papelera de Windows solo existe en Windows")

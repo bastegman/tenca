@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import time
 
+import conservar
 import engines
 import explicar
 import probar
@@ -72,6 +73,8 @@ class Ajustes:
                     d[k] = bool(b[k])
             if "live_auto" in b:
                 d["live_auto"] = bool(b["live_auto"])
+            if b.get("audio_defecto") in conservar.POLITICAS:  # punto 13 de la ronda del 29/11/2026
+                d["audio_defecto"] = b["audio_defecto"]
             if "carpeta_por_reunion" in b:  # una carpeta por reunion (encendida por defecto)
                 d["carpeta_por_reunion"] = b["carpeta_por_reunion"] is not False
             if "rec_directo" in b:  # Ajustes › Al grabar: texto en directo (la tarjeta lo cambia por reunion)

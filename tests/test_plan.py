@@ -198,7 +198,7 @@ class RecTests(unittest.TestCase):
                                     "language": "en-pt", "contexto": "Seguimiento semanal", "mic": "m1",
                                     "sys": "default", "live": True, "preset": "rapido",
                                     "participantes": "Ana, Luis", "sugerido": "outlook", "plan": True,
-                                    "recordar_carpeta": True, "conservar": "guardar"})
+                                    "recordar_carpeta": True, "conservar": "3-dias"})  # el de Ajustes, de serie
         self.assertEqual((b["idioma"]["code"], b["carpeta"]["rel"], b["audio"]["mic"], b["transcribe"]["preset"]),
                          (p["rec"]["language"], p["rec"]["folder"], p["rec"]["mic"], p["rec"]["preset"]))
         self.assertEqual(p["resumen"], "Comité de seguimiento → Alfa › Infra · Inglés + portugués")

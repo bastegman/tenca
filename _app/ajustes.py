@@ -245,6 +245,9 @@ DEFAULT_SETTINGS = {
     # al colgar la llamada que se graba (cualquier app que use el micro), «paro en 30 s · No terminar» y se para sola
     # (directo_avisos.FinDeLlamada; ronda del 29/11/2026, petición 1). Hasta entonces dependía de meeting_detect
     "parar_al_colgar": True,
+    # qué pasa con el audio de las reuniones nuevas (conservar.py; ronda del 29/11/2026, punto 13): «borrar» (al
+    # terminar), «3-dias», «15-dias», «60-dias» o «guardar» (no borrar). Se sella en cada reunión al crearla
+    "audio_defecto": "3-dias",
     "summary_auto": True,     # resumen con IA al terminar de transcribir una reunion reciente
     # ...tambien si se transcribio en local (consentimiento: el resumen manda el texto al proveedor de la nube). Sin
     # el, lo transcrito en local no sale del PC por el resumen automatico (Jobs.auto_summary)
@@ -391,6 +394,7 @@ VALIDOS = {
     ("cloud", "extra_keys_azure"): _lista_de(_es_texto),
     ("cloud", "extra_keys_custom"): _lista_de(_es_texto),
     ("speed",): _mapa_de(_velocidad),
+    ("audio_defecto",): lambda v: v if v in ("guardar", "3-dias", "15-dias", "60-dias", "borrar") else _MAL,
 }
 
 

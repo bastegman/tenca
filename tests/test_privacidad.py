@@ -427,7 +427,10 @@ class ParticipantesAlGrabarTests(TempTree):
         with mock.patch.object(server, "RecorderProcess", FakeRec), mock.patch.object(server, "log"):
             r = a.rec_start(dict({"mic": "default", "sys": "all", "folder": "Alfa", "live": False}, **b))
         md = os.path.splitext(server.safe(r["path"]))[0] + ".md"
-        return r, (server.parse_notes(server.read_text(md))[0] if os.path.isfile(md) else {})
+        props = server.parse_notes(server.read_text(md))[0] if os.path.isfile(md) else {}
+        # sin tarjeta, el audio se sella con el de Ajustes (punto 13 de la ronda del 29/11/2026): aquí no importa
+        self.assertEqual(props.pop("audio", None), "3-dias")
+        return r, props
 
     def test_el_dialogo_manda_el_origen(self):
         a = self.app()

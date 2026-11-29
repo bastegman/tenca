@@ -16,7 +16,14 @@ transcribir»). Hasta entonces el audio es lo único con lo que recuperar ese te
 
 «15 días» cuenta desde que terminó la grabación (la fecha del audio: la grabadora lo escribe hasta el final; se
 conserva al moverlo). Lo comprueba un vigilante al arrancar y cada pocos minutos, nunca mientras se graba
-(app_conservar.Conservar.audio_vigia)."""
+(app_conservar.Conservar.audio_vigia).
+
+Desde la ronda del 29/11/2026 (punto 13: «No quiero configurarlo reunión a reunión»): «Borrar al terminar», a los 3, 15
+o 60 días, o «No borrar», con un valor de Ajustes (AJUSTE, de serie a los 3 días). Cada reunión nueva lo lleva en su
+cabecera desde que se crea (al grabar o subir: sello), así que cambiar Ajustes vale para las nuevas y nunca borra en
+bloque lo que ya hay; para las de antes (sin `audio:`) hay que pedirlo aparte, con su número y lo que ocupan
+(app_conservar.audio_anteriores / audio_aplicar). «Al terminar» espera, además, a que se nombre a quien habla (las oyes
+en el audio): hasta NOMBRES_S desde que terminó la grabación."""
 import json
 import os
 import shutil
@@ -27,16 +34,24 @@ from datetime import datetime, timedelta
 from common import WINDOWS, ApiError, fold, log, read_text
 from rutas import AUDIO_EXT, CLOUD_ONLY, DATA_DIR, MARCA_SIN_AUDIO
 
-POLITICAS = ("guardar", "15-dias", "borrar")
-POR_DEFECTO = "guardar"
-DIAS = 15
+POLITICAS = ("guardar", "3-dias", "15-dias", "60-dias", "borrar")
+POR_DEFECTO = "guardar"  # la de una reunión sin `audio:` en su cabecera (las de antes, un audio copiado a mano)
+AJUSTE = "audio_defecto"  # el de Ajustes, con el que se sella cada reunión nueva
+AJUSTE_DE_SERIE = "3-dias"  # lo de serie: borrar a los 3 días
+DIAS = 15  # el de siempre («Guardar 15 días»), por compatibilidad
+PLAZOS = {"3-dias": 3, "15-dias": 15, "60-dias": 60}
 CLAVE = "audio"  # la de la cabecera del .md
-TEXTOS = {"guardar": "Guardar", "15-dias": f"Guardar {DIAS} días", "borrar": "Borrar al terminar"}
+TEXTOS = {"guardar": "No borrar", "3-dias": "Borrar a los 3 días", "15-dias": "Borrar a los 15 días",
+          "60-dias": "Borrar a los 60 días", "borrar": "Borrar al terminar"}
 # las formas que se entienden (la cabecera se puede editar a mano); lo demás, «guardar» (lo seguro)
-FORMAS = {"borrar": "borrar", "borrar-al-terminar": "borrar", "15-dias": "15-dias", "15dias": "15-dias",
-          "guardar-15-dias": "15-dias", "guardar": "guardar"}
+FORMAS = {"borrar": "borrar", "borrar-al-terminar": "borrar", "guardar": "guardar", "no-borrar": "guardar"}
+for _p, _n in PLAZOS.items():
+    FORMAS.update({_p: _p, f"{_n}dias": _p, f"guardar-{_n}-dias": _p, f"borrar-a-los-{_n}-dias": _p})
+# «Al terminar» espera a que se nombre a quien habla (se le oye en el audio), como mucho esto desde el fin de la
+# grabación: «un par de horas después de la reu» (punto 13)
+NOMBRES_S = 2 * 3600
 # por qué no se borra todavía (debe_borrar y el vigilante); la interfaz lo dice con su frase (conservar.js)
-ESPERAS = ("grabando", "sin_texto", "a_medias", "huecos", "sin_resumen", "voces", "plazo", "ocupada", "nube",
+ESPERAS = ("grabando", "sin_texto", "a_medias", "huecos", "sin_resumen", "voces", "nombres", "plazo", "ocupada", "nube",
            "sin_papelera", "grande", "en_uso")
 COLA_S = 60.0          # sin saberse completa, el texto tiene que llegar a menos de esto del final del audio
 BARRIDO_S = 600        # el vigilante mira cada 10 min (y al poco de cambiar la de una reunión o de acabar un trabajo)
@@ -159,10 +174,30 @@ def fin_de(a):
         return None
 
 
-def plazo_de(a):
-    """Hasta cuándo se guarda con «15 días» (datetime) o None."""
+def de_ajustes(settings):
+    """La política de Ajustes (AJUSTE) con la que se sella una reunión nueva."""
+    v = (settings or {}).get(AJUSTE, AJUSTE_DE_SERIE)
+    return politica(v) if v is not None else AJUSTE_DE_SERIE
+
+
+def plazo_de(a, pol="15-dias"):
+    """Hasta cuándo se guarda con una política de días (datetime) o None."""
     fin = fin_de(a)
-    return fin + timedelta(days=DIAS) if fin else None
+    dias = PLAZOS.get(pol)
+    return fin + timedelta(days=dias) if fin and dias else None
+
+
+def tope_nombres(a):
+    """Con «Al terminar»: hasta cuándo se espera a que se nombre a quien habla (datetime) o None."""
+    fin = fin_de(a)
+    return fin + timedelta(seconds=NOMBRES_S) if fin else None
+
+
+def faltan_nombres(a):
+    """Voces que cuentan sin nombre en esa reunión (biblioteca._speakers: ni breves ni de las que hablan poco)."""
+    sp = a.get("speakers") or {}
+    n = sp.get("sin_nombre_relevantes", sp.get("sin_nombre"))
+    return n if isinstance(n, int) and n > 0 else 0
 
 
 def entera(a):
@@ -181,7 +216,7 @@ def debe_borrar(a, pol, ahora=None):
     """(True, None) si ya toca mandar el audio de esa reunión (una entrada de la biblioteca) a la papelera; si no,
     (False, motivo de ESPERAS) o (False, None) si no hay nada que hacer (se guarda, o ya no tiene audio). Lo que no
     sabe la biblioteca (un trabajo de la app sobre ella, una unidad sin papelera) lo mira quien llama."""
-    if pol not in ("15-dias", "borrar") or a.get("sin_audio"):
+    if pol not in PLAZOS and pol != "borrar" or a.get("sin_audio"):
         return False, None
     if a.get("recording"):
         return False, "grabando"
@@ -195,10 +230,14 @@ def debe_borrar(a, pol, ahora=None):
         return False, "sin_resumen"
     if (a.get("speakers") or {}).get("parcial"):  # «Quién habla» a medias (punto 56): sin audio, ya no se haría
         return False, "voces"
-    if pol == "15-dias":
-        plazo = plazo_de(a)
+    if pol in PLAZOS:
+        plazo = plazo_de(a, pol)
         if plazo is None or (ahora or datetime.now()) < plazo:
             return False, "plazo"
+    elif faltan_nombres(a):  # «al terminar»: cuando ya se ha dicho quién habla, o pasado el tope
+        tope = tope_nombres(a)
+        if tope is None or (ahora or datetime.now()) < tope:
+            return False, "nombres"
     if a.get("cloud"):  # solo en OneDrive: borrarlo aquí sería borrarlo de la nube (no va a la papelera del PC)
         return False, "nube"
     return True, None
@@ -210,14 +249,16 @@ def publico(a, props):
     marcha, que se graba)."""
     pol = politica_de(props)
     out = {"audio_pol": pol}
-    if pol == "15-dias":
-        plazo = plazo_de(a)
+    if pol in PLAZOS:
+        plazo = plazo_de(a, pol)
         if plazo:
             out["audio_hasta"] = plazo.isoformat(timespec="minutes")
     if pol != POR_DEFECTO and not a.get("sin_audio"):
         motivo = debe_borrar(a, pol)[1]
         if motivo:
             out["audio_espera"] = motivo
+        if motivo == "nombres" and tope_nombres(a):
+            out["audio_hasta"] = tope_nombres(a).isoformat(timespec="minutes")
     return out
 
 
@@ -263,6 +304,24 @@ def _papelera_config(guid):
     pol = r"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"
     sin = any(_registro(r, pol, "NoRecycleFiles") == 1 for r in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE))
     return nuke, cap, sin
+
+
+def papelera_bytes(path):
+    """Lo que cabe en la papelera de Windows de la unidad de `path` (bytes), o None (fuera de Windows, una unidad sin
+    papelera o sin poder saberlo)."""
+    if not WINDOWS:
+        return None
+    try:
+        import ctypes
+        raiz, guid = _volumen(path)
+        if not raiz or ctypes.windll.kernel32.GetDriveTypeW(raiz) != DRIVE_FIXED:
+            return None
+        nuke, cap, sin = _papelera_config(guid)
+        if nuke == 1 or sin:
+            return None
+        return int(cap * 1024 * 1024 if cap else shutil.disk_usage(raiz).total * POR_DEFECTO_PAPELERA)
+    except Exception:
+        return None
 
 
 def papelera_motivo(path, size):

@@ -152,10 +152,13 @@ class Voces:
         if not data:
             return {"exists": False, "job": job.public() if job else None, "enabled": self.jobs.voices_on()}
         real = [i for i in data["hablantes"].values() if not i.get("breve")]
+        poca = voices.pocas(data["hablantes"])  # las que hablan poco (puntos 10 y 13), en una copia: data es de cache
+        hablantes = {h: dict(i, poca=h in poca) if isinstance(i, dict) else i for h, i in data["hablantes"].items()}
         return {"exists": True, "enabled": self.jobs.voices_on(), "job": job.public() if job else None,
+                "umbral_poca": voices.POCA_FRAC,
                 # mientras se graba con el directo en la nube (punto 56): identificadas hasta ese segundo
                 "parcial": (data.get("parcial") or {}).get("hasta") if isinstance(data.get("parcial"), dict) else None,
-                "hablantes": data["hablantes"], "tu": data.get("tu"), "creado": data.get("creado"),
+                "hablantes": hablantes, "tu": data.get("tu"), "creado": data.get("creado"),
                 "frases": data.get("frases", []), "who": data.get("_who", []),
                 "n": len(real), "known": sum(1 for i in real if i.get("persona") and not i.get("provisional")),
                 "personas": self.jobs.voices.public(), "usuario": (self.jobs.voices.user() or {}).get("id")}

@@ -273,8 +273,9 @@ class Carpetas:
         ctx = " ".join(str(ctx or "").split())[:engines.ABOUT_CHARS]
         if ctx:
             props["contexto"] = ctx
-        if conservar.politica(q.get("conservar")) != conservar.POR_DEFECTO:  # qué pasa con su audio (punto 17)
-            props[conservar.CLAVE] = conservar.politica(q.get("conservar"))
+        # qué pasa con su audio (punto 17): lo de la tarjeta o el de Ajustes (punto 13 de la ronda del 29/11/2026)
+        pol = conservar.politica(q.get("conservar")) if q.get("conservar") else conservar.de_ajustes(st)
+        props[conservar.CLAVE] = pol  # también «No borrar», escrito (ver rec_start)
         if props:
             try:
                 self.notes_save({"path": rel, "props": props, "_al_grabar": True})

@@ -267,8 +267,14 @@ class Library:
                         "doubt": sum(1 for i in real if i.get("persona") and i.get("provisional")),
                         "tu": bool(d.get("tu")), "parcial": bool(d.get("parcial")),
                         # sin nombre: ni persona ni «Tú» (Hoy › Para revisar, «2 voces sin nombre»)
-                        "sin_nombre": sum(1 for h, i in hs.items() if not i.get("breve") and not i.get("persona")
-                                          and h != d.get("tu"))}
+                        "sin_nombre": 0}
+                # sin nombre: ni persona ni «Tú», y sin las que hablan poco (breves o < 3 %, voices.pocas): las que
+                # la interfaz pliega no se piden en Hoy ni las espera «Borrar al terminar» (puntos 10 y 13 de la
+                # ronda del 29/11/2026; antes, solo sin las breves)
+                poca = voices.pocas(hs)
+                info["sin_nombre"] = info["sin_nombre_relevantes"] = sum(
+                    1 for h, i in hs.items() if h not in poca and h != "varios" and not i.get("persona")
+                    and h != d.get("tu"))
         except (OSError, ValueError, AttributeError):
             info = None
         self.speakers[p] = (a["spk_mtime"], info)

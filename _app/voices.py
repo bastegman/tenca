@@ -86,6 +86,9 @@ GRANDE_S = 30.0          # TitaNet, dos hombres distintos de 57 y 70 s llegaban 
 #                          CAM++)
 ABSORBE_MIN = 0.55       # coseno minimo para que un grupo breve pase al visible mas parecido (con 0,30, el 28 % de
 #                          la voz absorbida iba a otra persona: mejor «(breve)» que el nombre de otro)
+# «habla poco» (ronda del 29/11/2026, puntos 10 y 13): breve, o menos de esto de los segundos de voz de la reunión.
+# Esas voces no hace falta nombrarlas: la interfaz las pliega y «Borrar al terminar» no las espera
+POCA_FRAC = 0.03
 HOLGURA = 1              # tope de hablantes = participantes nombrados + HOLGURA (el usuario no suele apuntarse)
 SR = 16000
 MIC_PASO, MIC_DB, MIC_SOBRE_SYS_DB = 0.25, -40.0, 6.0
@@ -123,6 +126,21 @@ VERIFICADO_EXT = ".verificado.json"
 
 class VoicesError(Exception):
     pass
+
+
+def pocas(hablantes):
+    """Ids de los hablantes de un sidecar que hablan poco (POCA_FRAC): breves o con menos del 3 % de la voz de la
+    reunión (sin contar «varios»)."""
+    hs = hablantes if isinstance(hablantes, dict) else {}
+
+    def seg(i):
+        try:
+            return max(0.0, float((i or {}).get("segundos") or 0))
+        except (TypeError, ValueError, AttributeError):
+            return 0.0
+    total = sum(seg(i) for h, i in hs.items() if h != "varios")
+    return {h for h, i in hs.items() if h != "varios" and (
+        (i or {}).get("breve") or (total > 0 and seg(i) < POCA_FRAC * total))}
 
 
 # ----------------------------------------------------------------------------- disponibilidad y modelos
