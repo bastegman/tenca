@@ -88,10 +88,14 @@ class AvisoPorElGloboTests(unittest.TestCase):
         self.popen = []
         p1 = mock.patch.object(recording, "WINDOWS", True)
         p2 = mock.patch.object(recording.subprocess, "Popen", lambda *a, **k: self.popen.append((a, k)))
+        # lo de después del aviso flotante de Tenca (ronda del 29/11/2026, petición 2): sin tkinter, como antes
+        p3 = mock.patch.object(recording, "_TK", [False])
         p1.start()
         p2.start()
+        p3.start()
         self.addCleanup(p1.stop)
         self.addCleanup(p2.stop)
+        self.addCleanup(p3.stop)
 
     def bandeja(self, form=None):
         b = bandeja.Bandeja("tenca.ico", {"abrir": lambda: None, "grabar": lambda: None, "salir": lambda: None},
@@ -125,6 +129,27 @@ class AvisoPorElGloboTests(unittest.TestCase):
         self.assertEqual(len(self.popen), 1)
         script = base64.b64decode(self.popen[0][0][0][-1]).decode("utf-16-le")
         self.assertIn("ToastNotificationManager", script)
+
+    def test_con_tkinter_primero_el_aviso_de_tenca(self):
+        b = self.bandeja()
+        procs = []
+
+        def popen(argv, **kw):
+            p = mock.Mock()
+            p.poll.return_value = None
+            procs.append((argv, p))
+            return p
+        with mock.patch.object(recording, "_TK", [True]), mock.patch.object(recording, "_MENSAJE", [None]), \
+                mock.patch.object(recording.subprocess, "Popen", popen):
+            recording.notify("● Grabando en Tenca", "--puerto 1 · Alfa")
+            recording.notify("■ Grabación parada", "Alfa")
+        self.assertEqual(b.icon.balloons, [])  # ni globo ni PowerShell
+        argv = procs[0][0]
+        self.assertTrue(argv[1].endswith("aviso.py") and "--mensaje" in argv)
+        self.assertIn("--titulo=● Grabando en Tenca", argv)
+        self.assertIn("--sub=--puerto 1 · Alfa", argv)  # un texto con «--» no es otra opción
+        procs[0][1].terminate.assert_called_once()  # uno a la vez: el segundo sustituye al primero
+        self.assertIn("--titulo=■ Grabación parada", procs[1][0])
 
     def test_globo_recortado_a_lo_que_cabe_y_nunca_sin_texto(self):
         b = self.bandeja()

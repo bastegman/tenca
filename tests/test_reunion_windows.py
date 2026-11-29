@@ -296,6 +296,24 @@ class AvisoTests(unittest.TestCase):
             self.assertEqual((e["tema"], e["cabecera"], e["pajaro"]), (aspecto, "Tenca · estás en una llamada", True))
             self.resultado(p)
 
+    def test_mensaje_con_la_cara_de_tenca_en_vez_del_de_powershell(self):
+        """recording.notify (petición 2): «Grabación parada…» por aviso.py --mensaje, sin botón y sin servidor."""
+        est = os.path.join(ART, "estado-mensaje.json")
+        if os.path.exists(est):
+            os.remove(est)
+        p = subprocess.Popen([sys.executable, AVISO, "--mensaje", "--titulo=■ Grabación parada",
+                              "--sub=La transcripción termina sola", "--segundos", "4", "--estado", est],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        self.procs.append(p)
+        e = self.estado(est)
+        x, y, w, h = e["geometry"]
+        captura(os.path.join(ART, "aviso-mensaje.png"), (x, y, w, h))
+        self.assertEqual((e["cabecera"], e["titulo"], e["sub"]),
+                         ("Tenca · ahora mismo", "■ Grabación parada", "La transcripción termina sola"))
+        self.assertTrue(e.get("exstyle", 0) & 0x08000000, e)  # no le quita el foco a nadie
+        self.assertEqual(self.resultado(p)["resultado"], "tiempo")
+        self.assertEqual(self.srv.posts, [])
+
     def test_fin_de_llamada_se_para_y_lo_dice(self):
         self.srv.recording, self.srv.fin = True, {"app": "Zoom", "quedan_s": 2}
         p, est = self.abrir_fin("fin-parada")

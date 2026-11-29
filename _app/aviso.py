@@ -55,7 +55,8 @@ C_OSCURO = {"fondo": "#18201c", "texto": "#e8ede9", "suave": "#a2aca5", "boton":
 C_CLARO = {"fondo": "#ffffff", "texto": "#18211d", "suave": "#56615a", "boton": "#1e5a46", "boton_hover": "#2b7a5f",
            "boton_texto": "#ffffff", "rojo": "#c9281c", "ok": "#2f7d32", "err": "#c9281c", "borde": "#e2ddd0"}
 C = dict(C_OSCURO)
-CABECERA = {"llamada": "estás en una llamada", "siguiente": "ya ha empezado", "fin": "fin de la llamada"}
+CABECERA = {"llamada": "estás en una llamada", "siguiente": "ya ha empezado", "fin": "fin de la llamada",
+            "mensaje": "ahora mismo"}
 
 
 def tema_windows():
@@ -225,6 +226,7 @@ class Aviso:
         self.f_sub = f_sub  # para recortar los mensajes de estado (cget('font') solo da el nombre)
         f_btn, f_dot = tkfont.Font(family=semi, size=10), tkfont.Font(family=fam, size=12)
         self.fin = bool(getattr(args, "fin_llamada", False))
+        self.mensaje = bool(getattr(args, "mensaje", False)) and not self.fin  # un aviso sin más: título, texto y ✕
         self.quedan, self.visto_fin = None, False  # --fin-llamada: segundos que dijo el servidor y si ya lo dijo
         px = int(14 * s)
         panel = tk.Frame(root, bg=C["fondo"])
@@ -239,7 +241,8 @@ class Aviso:
             tk.Label(cab, image=self.pajaro, bg=C["fondo"]).pack(side="left", padx=(0, int(5 * s)))
         except Exception:
             pass
-        modo = "fin" if self.fin else ("siguiente" if getattr(args, "siguiente", "") else "llamada")
+        modo = "fin" if self.fin else ("mensaje" if self.mensaje else (
+            "siguiente" if getattr(args, "siguiente", "") else "llamada"))
         f_cab = tkfont.Font(family=semi, size=8, weight="normal" if semi != fam else "bold")
         self.l_cab = tk.Label(cab, text=f"{APP_NAME} · {CABECERA[modo]}", fg=C["suave"], bg=C["fondo"], font=f_cab,
                               anchor="w")
@@ -253,7 +256,9 @@ class Aviso:
             self.l_num.pack(side="left", padx=(0, int(9 * s)))
         else:
             self.l_num = None
-            tk.Label(cont, text="●", fg=C["rojo"], bg=C["fondo"], font=f_dot).pack(side="left", padx=(0, int(9 * s)))
+            if not self.mensaje:
+                punto = tk.Label(cont, text="●", fg=C["rojo"], bg=C["fondo"], font=f_dot)
+                punto.pack(side="left", padx=(0, int(9 * s)))
         # botones a la derecha (antes que los textos, para que el título se recorte y no los empuje)
         self.cerrar_btn = tk.Label(cont, text="✕", fg=C["suave"], bg=C["fondo"], font=f_x, padx=int(6 * s),
                                    cursor="hand2")
@@ -286,7 +291,10 @@ class Aviso:
         # «X»» no: esa reunión se graba con su plan
         self.cambiar_btn, ancho_sub = None, ancho_txt
         titulo, tema = limpiar_texto(args.titulo), limpiar_texto(args.tema)
-        if not getattr(args, "siguiente", "") and not self.fin:
+        if self.mensaje:  # sin botón: el texto ocupa su sitio
+            self.grabar_btn.pack_forget()
+            ancho_txt += int(92 * s)
+        if not getattr(args, "siguiente", "") and not self.fin and not self.mensaje:
             f_link = tkfont.Font(family=fam, size=8, underline=True)
             enlace = "Cambiar" if tema else "Elegir"  # sin proyecto: «Sin proyecto · Elegir» (cabe entero)
             self.cambiar_btn = tk.Label(fila, text=enlace, fg=C["boton"], bg=C["fondo"], font=f_link,
@@ -301,6 +309,8 @@ class Aviso:
         # con «Cambiar» al lado, el proyecto › lista sin «Tema:» delante: así cabe entero más a menudo
         if self.fin:
             sub = self.texto_cuenta(int(round(getattr(args, "quedan", 30) or 30)))
+        elif self.mensaje:
+            sub = limpiar_texto(getattr(args, "sub", ""), 300)
         elif self.cambiar_btn is not None:
             sub = limpiar_texto(getattr(args, "sub", "")) or tema or "Sin proyecto"
         else:
@@ -588,7 +598,7 @@ class Aviso:
             self.quedan = int(round(getattr(a, "quedan", 30) or 30))
             root.after(1000, self.tic_fin)
             threading.Thread(target=self.sondear_fin, daemon=True).start()
-        else:
+        elif not self.mensaje:  # un mensaje no depende de la app: se va a sus segundos o con la ✕
             root.after(2000, self.sondear)
         if a.auto_grabar_ms:
             root.after(a.auto_grabar_ms, self.no_terminar if self.fin else self.grabar)
@@ -615,6 +625,7 @@ def main(argv=None):
     p.add_argument("--siguiente", default="")
     p.add_argument("--sub", default="")
     p.add_argument("--fin-llamada", dest="fin_llamada", action="store_true")
+    p.add_argument("--mensaje", action="store_true")  # recording.notify: un aviso de Tenca en vez del de Windows
     p.add_argument("--quedan", type=float, default=30)
     p.add_argument("--aspecto", choices=("claro", "oscuro", "windows"), default="windows")  # claro u oscuro
     args = p.parse_args(argv)

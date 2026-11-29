@@ -112,12 +112,44 @@ def toast_command(title, body):
     return argv, env
 
 
+_MENSAJE = [None]  # el aviso.py --mensaje en pantalla: uno a la vez (el nuevo sustituye al de antes)
+_TK = []  # si este Python tiene tkinter (se mira una vez)
+
+
+def _aviso_de_tenca(title, body):
+    """El aviso flotante de Tenca (aviso.py --mensaje: la cabecera con el pájaro, el tema de Windows, encima y sin
+    quitar el foco), que dice de quién es (ronda del 29/11/2026, petición 2). True si se ha lanzado."""
+    if not _TK:
+        import importlib.util
+        _TK.append(importlib.util.find_spec("tkinter") is not None)
+    if not _TK[0]:
+        return False
+    viejo = _MENSAJE[0]
+    if viejo is not None and viejo.poll() is None:
+        try:
+            viejo.terminate()
+        except OSError:
+            pass
+    app_dir = os.path.dirname(os.path.abspath(__file__))
+    try:
+        _MENSAJE[0] = subprocess.Popen(
+            # «--x=valor»: un texto que empiece por «-» no se toma por otra opción
+            [sys.executable, os.path.join(app_dir, "aviso.py"), "--mensaje", f"--titulo={toast_text(title, 200)}",
+             f"--sub={toast_text(body, 300)}", "--segundos", "8"], cwd=app_dir, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=engines.NO_WINDOW)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def notify(title, body):
-    """Notificacion de Windows (por si la ventana de la app no esta a la vista). Con el icono de la bandeja puesto, por
-    su globo (sale con el icono y el nombre de la app); si no, o si el globo no se puede pedir, por PowerShell (sale
-    firmada por «Windows PowerShell»)."""
+    """Aviso de Tenca (por si la ventana de la app no esta a la vista): el flotante de Tenca (aviso.py --mensaje); si
+    no se puede, el globo del icono de la bandeja (sale con el icono y el nombre de la app) y, si tampoco, por
+    PowerShell (sale firmada por «Windows PowerShell»: lo que «parece de terminal», petición 2)."""
     if not WINDOWS:
         log(f"   aviso: {title} — {body}")
+        return
+    if _aviso_de_tenca(title, body):
         return
     try:
         if bandeja.globo(toast_text(title), toast_text(body)):

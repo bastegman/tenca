@@ -139,7 +139,7 @@ class Hoy:
         self._aviso_fin_cerrar()
         st = self.settings.get()
         cmd = [sys.executable, os.path.join(APP_DIR, "aviso.py"), "--puerto", str(PORT), "--fin-llamada",
-               "--titulo", titulo, "--quedan", str(int(directo_avisos.PARA_EN_S)),
+               f"--titulo={titulo}", "--quedan", str(int(directo_avisos.PARA_EN_S)),
                "--segundos", str(int(directo_avisos.PARA_EN_S) + 20)] + (
                    ["--ocultar-captura"] if st.get("ocultar_al_compartir", True) is not False else [])
         try:

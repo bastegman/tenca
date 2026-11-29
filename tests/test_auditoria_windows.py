@@ -48,9 +48,9 @@ class AvisoSinCodigoDelUsuarioTests(unittest.TestCase):
 
     def capture(self, title, body):
         calls = []
-        with mock.patch.object(recording, "WINDOWS", True), \
+        with mock.patch.object(recording, "WINDOWS", True), mock.patch.object(recording, "_TK", [False]), \
                 mock.patch.object(recording.subprocess, "Popen", lambda *a, **k: calls.append((a, k))):
-            recording.notify(title, body)
+            recording.notify(title, body)  # el de PowerShell (sin tkinter; con él, el aviso de Tenca va antes)
         self.assertEqual(len(calls), 1)
         (argv,), kw = calls[0]
         script = base64.b64decode(argv[argv.index("-EncodedCommand") + 1]).decode("utf-16-le")

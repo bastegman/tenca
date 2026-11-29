@@ -976,7 +976,7 @@ class ServidorTests(unittest.TestCase):
         self.assertEqual(len(self.avisos), 1)
         cmd = self.avisos[0].cmd
         self.assertTrue(cmd[1].endswith("aviso.py") and "--fin-llamada" in cmd, cmd)
-        self.assertEqual(cmd[cmd.index("--titulo") + 1], "La llamada ha terminado")
+        self.assertIn("--titulo=La llamada ha terminado", cmd)
         self.assertEqual(cmd[cmd.index("--quedan") + 1], "30")
         rec = self.app.rec
         self.app.vigia.avisado = "Teams"
@@ -1041,8 +1041,7 @@ class ServidorTests(unittest.TestCase):
             self.tic("libre", dt=1.0, apps=set(), ventana={"Seguimiento semanal"})
         s = self.app.rec_status({})
         self.assertEqual(s["fin_llamada"]["app"], "Zoom")
-        self.assertEqual(self.avisos[-1].cmd[self.avisos[-1].cmd.index("--titulo") + 1],
-                         "La llamada de Zoom ha terminado")
+        self.assertIn("--titulo=La llamada de Zoom ha terminado", self.avisos[-1].cmd)
         self.assertTrue(any("llamada en curso con Zoom" in x for x in self.logs), self.logs)
         for _ in range(31):
             self.tic("libre", dt=1.0, apps=set(), ventana={"Seguimiento semanal"})
