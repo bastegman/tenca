@@ -568,7 +568,8 @@ class SubirEndpointTests(unittest.TestCase):
                                   contexto="Revisión del contrato", preset="rapido", archivo="PTT-20261108-WA0003.opus")
         self.assertEqual(code, 200, r)
         self.assertEqual(r["path"],
-                         "Proyecto/2026-11-08 Llamada con Ana/2026-11-08 10-15-32 - Llamada con Ana.opus")
+                         "Proyecto/2026-11-08 Llamada con Ana/2026-11-08 10-15 - Llamada con Ana.opus")  # sin
+        # segundos desde la ronda del 29/11/2026 (punto 7)
         self.assertEqual(r["carpeta"], "Proyecto/2026-11-08 Llamada con Ana")
         self.assertAlmostEqual(r["duracion"], 1.6, delta=0.2)
         self.assertIsNone(r["aviso"])
@@ -665,8 +666,8 @@ class SinCarpetaPorReunionTests(unittest.TestCase):
         r1 = s.subir(datos, folder="", name="Comité", fecha=fecha, archivo="a.mp3")[1]
         r2 = s.subir(leer("whatsapp.opus"), folder="", name="Comité", fecha=fecha,
                      archivo="b.opus")[1]
-        self.assertEqual(r1["path"], "2026-11-08 10-15-00 - Comité.mp3")
-        self.assertEqual(r2["path"], "2026-11-08 10-15-00 - Comité (2).opus")  # no comparte el .txt del otro
+        self.assertEqual(r1["path"], "2026-11-08 10-15 - Comité.mp3")  # sin segundos (punto 7, 29/11/2026)
+        self.assertEqual(r2["path"], "2026-11-08 10-15 - Comité (2).opus")  # no comparte el .txt del otro
 
 
 @unittest.skipUnless(av, "PyAV no instalado")
@@ -801,7 +802,7 @@ class SubirEnLaInterfazTests(unittest.TestCase):
         self.assertTrue(pg.locator("#modal").is_hidden())
         pg.wait_for_function("location.hash.startsWith('#/a/')", timeout=5000)
         ruta = urllib.parse.unquote(pg.evaluate("location.hash.slice(4)"))
-        self.assertTrue(ruta.endswith("2026-11-07 18-30-00 - Llamada con Ana.ogg"), ruta)
+        self.assertTrue(ruta.endswith("2026-11-07 18-30 - Llamada con Ana.ogg"), ruta)  # sin segundos (punto 7)
         self.assertTrue(os.path.isfile(os.path.join(self.s.root, *ruta.split("/"))))
         self.assertTrue(any(j["path"] == ruta for j in self.s.get("/api/jobs")["jobs"]))
         self.captura(pg, "despues")

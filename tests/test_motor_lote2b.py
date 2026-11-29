@@ -834,7 +834,8 @@ class AjusteDeAudioTests(Base):
         self.assertEqual(self.a.audio_repaso(), 1)
         self.assertFalse(os.path.exists(p))
         self.assertTrue(os.path.isfile(p2))
-        self.assertIn("a.wav", " ".join(self.en_papelera()))
+        if not WINDOWS:  # en Windows va a la papelera de verdad (la prueba PapeleraWindowsTests)
+            self.assertIn("a.wav", " ".join(self.en_papelera()))
         self.assertEqual(self.a.audio_anteriores({"pol": "3-dias"})["n"], 0)
 
     def test_aplicar_solo_toca_las_de_antes_de_confirmar(self):

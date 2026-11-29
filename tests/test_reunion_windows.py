@@ -15,6 +15,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from support import APP
+import aviso as aviso_mod  # noqa: E402
 import calendario  # noqa: E402
 
 WIN = sys.platform == "win32"
@@ -363,14 +364,14 @@ class AvisoTests(unittest.TestCase):
         with open(os.path.join(ART, "foco.json"), "w", encoding="utf-8") as f:
             json.dump(foco, f, indent=1)
         trabajo.cerrar()
-        # abajo y centrado en el área de trabajo (sin pisar la barra de tareas), tamaño ~380×64 × escala (340 hasta que
-        # llevó «Cambiar» junto al proyecto, 16/11/2026)
+        # abajo y centrado en el área de trabajo (sin pisar la barra de tareas), tamaño ~380×84 × escala (340 hasta que
+        # llevó «Cambiar» junto al proyecto, 16/11/2026; 64 de alto hasta la cabecera de marca, 29/11/2026)
         self.assertGreaterEqual(x, l)
         self.assertLessEqual(x + w, r)
         self.assertLessEqual(y + h, b)
         self.assertLessEqual(abs((x + w / 2) - (l + r) / 2), 2 * e["escala"] + 2)
         self.assertLessEqual(abs(w - 380 * e["escala"]), 4)
-        self.assertLessEqual(abs(h - 64 * e["escala"]), 4)
+        self.assertLessEqual(abs(h - (aviso_mod.ALTO + aviso_mod.CABECERA_ALTO) * e["escala"]), 4)
         self.assertTrue(e.get("exstyle", 0) & 0x08000000, "WS_EX_NOACTIVATE")  # no roba el foco
         self.assertTrue(e.get("exstyle", 0) & 0x80, "WS_EX_TOOLWINDOW")  # ni sale en la barra de tareas
         self.assertGreater(os.path.getsize(png), 1000)
