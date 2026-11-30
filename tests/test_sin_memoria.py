@@ -40,6 +40,32 @@ class SinMemoriaTests(unittest.TestCase):
         self.assertEqual(self.pedidas, ["r.wav"])
         self.assertEqual(sm["intentos"], {"r.wav": 1})
 
+    def test_la_espera_sobrevive_a_cerrar_tenca(self):
+        """La espera del reintento se guarda en DATA_DIR (como resumen_espera.json): al cerrar y abrir Tenca la reunión
+        sigue esperando; un reintento pedido y sin terminar al cerrar vuelve a esperar (reverificación de la
+        integración del 29/11/2026: si no, con «Borrar al terminar» el audio iba a la papelera sin «Quién habla»)."""
+        import os
+        import shutil
+        import tempfile
+        datos = tempfile.mkdtemp(prefix="tenca-sin-memoria-")
+        self.addCleanup(shutil.rmtree, datos, ignore_errors=True)
+        with mock.patch.object(trabajos, "DATA_DIR", datos), mock.patch.object(trabajos, "log"):
+            j = self.jobs()
+            j._sin_memoria()["pend"].add("Alfa/r.wav")
+            j._sin_memoria_guardar()
+            j2 = self.jobs()  # Tenca otra vez
+            self.assertEqual(j2._sin_memoria()["pend"], {"Alfa/r.wav"})
+            with mock.patch.object(trabajos.carga, "poca_memoria", return_value=False):
+                self.assertEqual(j2.reintentar_sin_memoria(), 1)
+            j3 = self.jobs()  # cerrada con el reintento pedido y sin terminar: vuelve a esperar
+            sm3 = j3._sin_memoria()
+            self.assertEqual((sm3["pend"], sm3["intentos"]), ({"Alfa/r.wav"}, {"Alfa/r.wav": 1}))
+            self.assertTrue(os.path.isfile(os.path.join(datos, trabajos.SIN_MEMORIA_JSON)))
+            # un fichero roto no tumba nada: sin espera
+            with open(os.path.join(datos, trabajos.SIN_MEMORIA_JSON), "w", encoding="utf-8") as f:
+                f.write("{roto")
+            self.assertEqual(self.jobs()._sin_memoria()["pend"], set())
+
     def test_el_fallo_por_memoria_lo_apunta_y_el_exito_lo_olvida(self):
         src = open(trabajos.__file__, encoding="utf-8").read()
         run = src[src.index("    def _run_voices"):src.index("    def cancel(self, job_id)")]

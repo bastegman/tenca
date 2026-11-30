@@ -38,6 +38,8 @@ from common import APP_NAME, ApiError, default_threads, log, log_exc, parse_srt,
 from listas import LIVE_PRESETS, idioma_repaso, meeting_setup, perfil_de
 from rutas import APP_DIR, DATA_DIR, alias_of, in_app_tree, rel_of, safe
 
+SIN_MEMORIA_JSON = "voces_sin_memoria.json"  # los «Quién habla» que esperan memoria para reintentarse (_sin_memoria)
+
 
 def _con_audio(rel):
     """La ruta del audio de una reunion para lo que necesita oirlo (transcribir, el directo, quien habla, una huella):
@@ -898,12 +900,36 @@ class Jobs:
         return True
 
     def _sin_memoria(self):
-        """{pend: las reuniones cuyo «Quién habla» falló por falta de memoria y esperan memoria libre, intentos:
-        {ruta: reintentos hechos}} (en memoria: al volver a abrir Tenca, «Volver a identificar» como siempre)."""
+        """{pend: las reuniones cuyo «Quién habla» falló por falta de memoria y esperan memoria libre, reintentando:
+        las que tienen el reintento pedido y aún sin terminar, intentos: {ruta: reintentos hechos}}. Se guarda en
+        DATA_DIR (SIN_MEMORIA_JSON, como resumen_espera.json): al cerrar y abrir Tenca siguen esperando, y con «Borrar
+        al terminar» su audio no va a la papelera antes de saber quién habla (app_conservar; reverificación de la
+        integración del 29/11/2026). Un reintento que se quedó a medias al cerrar vuelve a esperar."""
         d = self.__dict__.get("_voces_sin_memoria")
         if d is None:
-            d = self.__dict__.setdefault("_voces_sin_memoria", {"pend": set(), "intentos": {}})
+            d = {"pend": set(), "reintentando": set(), "intentos": {}}
+            try:
+                with open(os.path.join(DATA_DIR, SIN_MEMORIA_JSON), encoding="utf-8") as f:
+                    raw = json.load(f)
+                d["pend"] = {x for x in list(raw.get("pend") or []) + list(raw.get("reintentando") or [])
+                             if isinstance(x, str)}
+                d["intentos"] = {k: v for k, v in (raw.get("intentos") or {}).items()
+                                 if isinstance(k, str) and isinstance(v, int)}
+            except (OSError, ValueError, TypeError, AttributeError):
+                pass
+            d = self.__dict__.setdefault("_voces_sin_memoria", d)
         return d
+
+    def _sin_memoria_guardar(self):
+        d, p = self._sin_memoria(), os.path.join(DATA_DIR, SIN_MEMORIA_JSON)
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"pend": sorted(d["pend"]), "reintentando": sorted(d["reintentando"]),
+                           "intentos": d["intentos"]}, f, ensure_ascii=False)
+            os.replace(p + ".tmp", p)
+        except OSError as e:
+            log(f"   no se pudo guardar {SIN_MEMORIA_JSON} ({e.__class__.__name__})")
 
     def reintentar_sin_memoria(self):
         """Del vigilante (cada pocos minutos): «Quién habla» de las reuniones en las que falló por falta de memoria,
@@ -928,8 +954,10 @@ class Jobs:
                 log(f"   {os.path.basename(rel)}: no se reintenta «Quién habla» ({e.msg})")
                 continue
             sm["intentos"][rel] = sm["intentos"].get(rel, 0) + 1  # si vuelve a fallar, _run_voices lo mira
+            sm["reintentando"].add(rel)
             n += 1
             log(f"   {os.path.basename(rel)}: el PC vuelve a tener memoria libre; se reintenta «Quién habla»")
+        self._sin_memoria_guardar()
         return n
 
     def resumenes_vencidos(self):
@@ -1632,6 +1660,10 @@ class Jobs:
                     log(f"   {job.name}: «Quién habla» se reintentará cuando el PC tenga memoria libre")
         finally:
             job.finished = time.time()
+            sm = self._sin_memoria()
+            if job.path in sm["pend"] or job.path in sm["reintentando"] or job.path in sm["intentos"]:
+                sm["reintentando"].discard(job.path)  # terminado (bien, mal o cancelado): lo que quede, en disco
+                self._sin_memoria_guardar()
             if restore:  # el subproceso pudo dejar un sidecar nuevo sin lo que el usuario ya habia dicho
                 try:
                     voices.write_sidecar(*restore)

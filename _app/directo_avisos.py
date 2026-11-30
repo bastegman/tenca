@@ -208,6 +208,7 @@ class FinDeLlamada:
         self.en_llamada_s, self.libre_desde, self.para_en, self.seguir = 0.0, None, None, False
         self.titulos, self.parando = set(), False
         self.apps, self.voz_antes = None, None  # las apps de la llamada (None: no se sabe; las de siempre, Teams)
+        self.app_s = {}  # segundos con el micro de cada app en esta grabación (para que un toque no sea «la llamada»)
 
     def _vinculada(self):
         """La llamada es la de esta grabación (ver la clase)."""
@@ -245,10 +246,18 @@ class FinDeLlamada:
             if mic == "uso" and ahora:
                 # la llamada es la app de más rango que ha tenido el micro (Teams antes que el navegador o Discord):
                 # si ella lo ha soltado, para esta grabación el micro está «libre» aunque otra lo siga teniendo (una
-                # pestaña con el micro concedido, un canal de voz). Revisión de la integración del 29/11/2026
-                llamada = recording.apps_de_la_llamada((self.apps or set()) | ahora)
-                if llamada and not (ahora & llamada):
-                    mic = "libre"
+                # pestaña con el micro concedido, un canal de voz). Revisión de la integración del 29/11/2026. Solo
+                # desplaza a otra si lo ha tenido al menos CUBRE_MIN_S (lo mismo que se exige a una llamada): un
+                # toque de Teams de unos segundos en medio de un Meet (una llamada que suena, la vista previa de una
+                # reunión) no es la llamada, y al soltarlo no se propone parar (reverificación, P1)
+                # Solo con apps ya vistas en esta llamada: una que llega nueva (la siguiente reunión en la cuenta
+                # atrás) la trata la rama «uso» como siempre
+                for a in ahora:
+                    self.app_s[a] = self.app_s.get(a, 0.0) + dt
+                if self.apps and ahora <= self.apps:
+                    llamada = recording.apps_de_la_llamada(self._largas(self.apps))
+                    if llamada and not (ahora & llamada):
+                        mic = "libre"
             if ahora is not None:
                 # las ventanas de reunión solo cuentan si la llamada (o lo que tiene el micro ahora) es Teams
                 if not any(recording.es_teams(a) for a in (self.apps or set()) | ahora):
@@ -283,11 +292,17 @@ class FinDeLlamada:
                 return "propone"
             return self._vence(now)
 
+    def _largas(self, apps):
+        """De esas apps, las que han tenido el micro al menos CUBRE_MIN_S en esta grabación (las que pueden ser la
+        llamada)."""
+        return {a for a in apps or () if self.app_s.get(a, 0.0) >= CUBRE_MIN_S}
+
     def nombre(self):
         """La app de la llamada para el aviso («Teams», «Zoom»…; None si no se sabe)."""
         import recording
         with self.lock:
-            nombres = sorted({recording.nombre_app(a) for a in recording.apps_de_la_llamada(self.apps)})
+            apps = self._largas(self.apps) or self.apps  # sin ninguna larga (una llamada corta): las que hubo
+            nombres = sorted({recording.nombre_app(a) for a in recording.apps_de_la_llamada(apps)})
         return " o ".join(nombres) if nombres else None
 
     def _vence(self, now):
@@ -317,7 +332,7 @@ class FinDeLlamada:
         with self.lock:
             habia = self.para_en is not None
             self.para_en, self.libre_desde, self.seguir, self.titulos = None, None, True, set()
-            self.apps = None
+            self.apps, self.app_s = None, {}
             return habia
 
 

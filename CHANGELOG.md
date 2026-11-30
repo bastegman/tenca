@@ -21,7 +21,8 @@ los avisos que no parecían de Tenca y los nombres de quién habla.
   de Tenca, encima de todo y sin quitarte el foco, con la cuenta atrás de 30 s, una barra que se vacía y «No
   terminar»; si no lo tocas, para. Ya no sale una notificación de Windows. Si otra app tiene el micro a la vez (una
   pestaña del navegador con el micrófono concedido, Discord en un canal de voz), manda la de la llamada: al colgar
-  Teams, para igual. Se apaga en Ajustes › Al grabar › «Al colgar».
+  Teams, para igual. Una app que coge el micro menos de 2 min (una llamada de Teams que suena en medio de un Meet) no
+  pasa a ser la llamada. Se apaga en Ajustes › Al grabar › «Al colgar».
 - **Los audios, a la papelera a los 3 días (de serie):** Ajustes › Al grabar › Audios: «Borrar al terminar», «Borrar a
   los 3 días», «Borrar a los 15 días», «Borrar a los 60 días» o «No borrar». Vale para las reuniones nuevas, también
   si ya tenías Tenca: cada una lleva el suyo desde que se graba y se cambia en la tarjeta de grabar o en su página.
@@ -29,7 +30,7 @@ los avisos que no parecían de Tenca y los nombres de quién habla.
   ocupan; si alguna no se puede cambiar (abierta en otro programa o sin permiso), se dice cuántas y se quedan como
   estaban. Siempre a la papelera de Windows; la transcripción, el resumen y las notas se quedan. «Borrar al terminar»
   espera a que pongas nombre a quién habla (como mucho 2 h) y, si «Quién habla» falló por falta de memoria, a que se
-  vuelva a intentar.
+  vuelva a intentar, también si cierras Tenca entretanto.
 - **Avisos con la cara de Tenca:** el aviso de llamada, el de fin de llamada y los demás (grabación parada, poco
   disco…) llevan el pájaro y «Tenca · …», y con «Al compartir pantalla» encendido no salen en lo que ven los demás.
   Antes algunos salían como una notificación de Windows firmada por PowerShell.

@@ -401,6 +401,15 @@ class VigiaTests(Base):
         self.a.jobs.list.clear()
         self.assertEqual(self.a.audio_repaso(), 1)  # sin reintento pendiente: como siempre
 
+    def test_la_espera_del_reintento_sobrevive_a_cerrar_tenca(self):
+        """Con la espera guardada en disco, al abrir Tenca otra vez el audio sigue sin borrarse (reverificación)."""
+        rel, p = self.reunion(pol="borrar")
+        self.a.jobs._sin_memoria()["pend"].add(rel)
+        self.a.jobs._sin_memoria_guardar()
+        del self.a.jobs.__dict__["_voces_sin_memoria"]  # lo que había en memoria se pierde al cerrar
+        self.assertEqual(self.a.audio_repaso(), 0)
+        self.assertTrue(os.path.isfile(p))
+
     def test_sin_papelera_o_no_cabe_se_queda_y_se_dice(self):
         rel, p = self.reunion(pol="borrar")
         with mock.patch.object(conservar, "papelera_motivo", return_value="grande"):

@@ -75,7 +75,8 @@ class Conservar:
         terminar», el resumen ya estaba y se borraba antes del reintento; revisión de la integración del 29/11/2026)."""
         f = getattr(getattr(self, "jobs", None), "_sin_memoria", None)
         try:
-            return f is not None and rel in f()["pend"]
+            d = f() if f is not None else None
+            return bool(d) and (rel in d["pend"] or rel in d.get("reintentando", ()))
         except Exception:
             return False
 

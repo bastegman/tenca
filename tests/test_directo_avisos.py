@@ -587,6 +587,51 @@ class OtraAppConElMicroTests(unittest.TestCase):
         self.assertEqual(recording.apps_de_la_llamada({self.CHROME}), {self.CHROME})
         self.assertEqual(recording.apps_de_la_llamada(set()), set())
 
+    def guion(self, pasos):
+        """Las acciones de FinDeLlamada (segundo, acción) con un guion de (segundos, apps con el micro, cada cuánto se
+        lee), con el registro de verdad (llamada_mic): una app abre el micro al entrar en `apps` y lo suelta al
+        salir."""
+        f, t, t0 = da.FinDeLlamada(), self.now0, self.now0
+        desde = t - recording.LLAMADA_ANTES_S
+        abiertas, cerradas, acciones = {}, {}, []
+        for dur, apps, paso in pasos:
+            fin = t + dur
+            while t < fin:
+                t += paso
+                for a in apps:
+                    if a not in abiertas:
+                        abiertas[a] = self.ft(t)
+                        cerradas.pop(a, None)
+                for a in list(abiertas):
+                    if a not in apps:
+                        cerradas[a] = (abiertas.pop(a), self.ft(t))
+                entradas = ([(a, s, 0) for a, s in abiertas.items()]
+                            + [(a, s, e) for a, (s, e) in cerradas.items()])
+                mic, ahora = recording.llamada_mic(entradas, t, self.IMGS, desde)
+                acc = f.tic("a.wav", t, mic, lambda: set(), apps=ahora)
+                if acc:
+                    acciones.append((round(t - t0), acc))
+        return acciones
+
+    def test_un_toque_de_teams_en_medio_de_un_meet_no_para(self):
+        """Reverificación de la integración (P1): reunión en Chrome (Meet); a los 10 min Teams coge el micro 20 s (una
+        llamada que suena, la vista previa de una reunión) y lo suelta. Antes se proponía parar a los +6 s y paraba a
+        los +36 s. Una app solo es «la llamada» que desplaza a otra si ha tenido el micro 2 min (CUBRE_MIN_S)."""
+        C, T, D = self.CHROME, self.TEAMS, self.DISCORD
+        self.assertEqual(self.guion([(600, {C}, 8), (20, {C, T}, 4), (600, {C}, 1)]), [])
+        # lo demás, como antes: Chrome desde antes y Teams 20 min; solo Teams; Teams que vuelve en la cuenta atrás;
+        # Teams que empieza a los 25 min; una llamada de Teams de 3 min en medio (eso sí es una llamada: hay aviso)
+        self.assertEqual(self.guion([(24, {C}, 8), (1200, {C, T}, 8), (60, {C}, 1)]),
+                         [(1230, "propone"), (1260, "para")])
+        self.assertEqual(self.guion([(1200, {T}, 8), (60, set(), 1)]), [(1206, "propone"), (1236, "para")])
+        self.assertEqual(self.guion([(1200, {C, T}, 8), (15, {C}, 1), (60, {C, T}, 1)]),
+                         [(1206, "propone"), (1216, "cancela")])
+        self.assertEqual(self.guion([(1500, {C}, 8), (1200, {C, T}, 8), (60, {C}, 1)]),
+                         [(2710, "propone"), (2740, "para")])
+        self.assertEqual(self.guion([(600, {C}, 8), (180, {C, T}, 4), (600, {C}, 1)]),
+                         [(786, "propone"), (816, "para")])
+        self.assertEqual(self.guion([(1200, {C, D}, 8), (60, {C}, 1)]), [(1206, "propone"), (1236, "para")])
+
     def test_si_la_reunion_es_la_del_navegador_sigue_mandando_el_navegador(self):
         # solo Chrome (Meet): al colgar, para, como siempre; y con Chrome todavía en uso, no
         f, t = da.FinDeLlamada(), 0.0

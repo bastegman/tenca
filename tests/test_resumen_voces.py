@@ -47,6 +47,14 @@ class RenombrarTests(unittest.TestCase):
         out, n, _, _ = rv.renombrar(t, {"h1": "José", "h2": "José Luis"}, {"h1": "José Luis", "h2": "José"})
         self.assertEqual((out, n), ("José y José Luis; José otra vez.", 3))
 
+    def test_una_etiqueta_de_solo_digitos_no_rompe_las_marcas(self):
+        """Una voz que se llame «0» o «2» (reverificación de la integración, P3): antes casaba con el número de dentro
+        de la marca de la primera fase y dejaba «\\x000\\x00» en el resumen."""
+        out, n, desact, _ = rv.renombrar("Ana y 0. Luego 2 y Ana.", {"h1": "Ana", "h2": "0", "h3": "2"},
+                                         {"h1": "Bea", "h2": "0", "h3": "2"})
+        self.assertEqual((out, n, desact), ("Bea y 0. Luego 2 y Bea.", 2, False))
+        self.assertNotIn("\x00", out)
+
     def test_la_duda_y_la_confirmacion(self):
         t = "¿Ana? propone y Ana lo cierra."
         out, n, desact, _ = rv.renombrar(t, {"h1": "¿Ana?"}, {"h1": "Ana"})

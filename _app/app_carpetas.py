@@ -201,12 +201,12 @@ class Carpetas:
 
     def subir(self, handler, q):
         """POST /api/subir?folder&name&fecha&vocab&language&contexto&preset&archivo (09/11/2026: subir un audio, venga
-        de donde venga). El cuerpo es el archivo tal cual (el del móvil, un audio de WhatsApp,
-        otra grabadora); lo demás es lo que da POST /api/grabar/plan con subir. Entra como una grabación hecha con la
-        tarjeta: «AAAA-MM-DD HH-MM-SS - Nombre» con la fecha del audio, en su carpeta de reunión dentro de la principal,
-        con el proyecto, el idioma y el contexto en su .md, y a la cola de transcripción. Antes de guardarlo se
-        comprueba con la misma cadena que la cola (engines.probar_audio) que se puede transcribir: si no, no se guarda
-        nada y se dice por qué."""
+        de donde venga). El cuerpo es el archivo tal cual (el del móvil, un audio de WhatsApp, otra grabadora); lo demás
+        es lo que da POST /api/grabar/plan con subir. Entra como una grabación hecha con la tarjeta: «AAAA-MM-DD HH-MM -
+        Nombre» (sin segundos; dos en el mismo minuto, « (2)») con la fecha del audio, en su carpeta de reunión dentro
+        de la principal, con el proyecto, el idioma y el contexto en su .md, y a la cola de transcripción. Antes de
+        guardarlo se comprueba con la misma cadena que la cola (engines.probar_audio) que se puede transcribir: si no,
+        no se guarda nada y se dice por qué."""
         original = os.path.basename(str(q.get("archivo") or "").replace("\\", "/")) or "El archivo"
         ext = os.path.splitext(original)[1].lower()
         if ext not in AUDIO_EXT:

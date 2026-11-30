@@ -82,7 +82,7 @@ def renombrar(texto, antes, ahora):
 
     def marca(m, h):
         vistos.append((h, m.group(0)))
-        return f"\x00{len(vistos) - 1}\x00"
+        return f"\x00m{len(vistos) - 1}\x00"  # con letra: una etiqueta de solo dígitos («0») no casa dentro
 
     def pon(m):
         h, original = vistos[int(m.group(1))]
@@ -94,7 +94,7 @@ def renombrar(texto, antes, ahora):
     marcado = texto
     for f, h in formas:
         marcado = _patron(f).sub(lambda m, h=h: marca(m, h), marcado)
-    marcado = re.sub("\x00(\\d+)\x00", pon, marcado)
+    marcado = re.sub("\x00m(\\d+)\x00", pon, marcado)
     return marcado, cuenta[0], desact, {h for h, _, _ in cambios}
 
 
