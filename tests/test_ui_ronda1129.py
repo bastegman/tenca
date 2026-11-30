@@ -240,6 +240,8 @@ class Ronda1129Tests(unittest.TestCase):
         pg = ctx.new_page()
         for patron, fn in (rutas or {}).items():  # antes de cargar: /api/config se pide al arrancar
             pg.route(patron, fn)
+        if rutas:  # antes de cerrar: una petición tardía con la página cerrándose no debe saltar en el test siguiente
+            self.addCleanup(pg.unroute_all, behavior="ignoreErrors")  # (la CI del 30/11/2026, en ui-smoke)
         errores, red = [], []
         pg.on("console", lambda m: errores.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
         pg.on("pageerror", lambda e: errores.append(f"pageerror: {e}"))
