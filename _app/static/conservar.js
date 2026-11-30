@@ -112,7 +112,7 @@ main.addEventListener('change', async e => {
   const ay = e.target.closest('.pv')?.querySelector('.audio-ayuda');
   if (ay) ay.textContent = AUDIO_POL_AYUDA[a.audio_pol];
   renderAudioHead(a, true);
-  toast(v === 'guardar' ? 'El audio de esta reunión no se borra' : esc(audioDestinoTxt(a) || ''));
+  toast(v === 'guardar' ? '«No borrar»: el audio de esta reunión se queda' : esc(audioDestinoTxt(a) || ''));
   refreshTree(true);
 });
 main.addEventListener('click', e => {
@@ -161,9 +161,13 @@ function bindConservarAjustes(d) {
   box.addEventListener('click', async e => {
     if (!e.target.closest('[data-aud-aplicar]') || !box._r) return;
     const r = box._r, t = audioPolTexto(r.pol), n = r.n;
+    // con «Borrar al terminar» no hay plazo: cuentan las que ya tienen transcripción y resumen
+    const fin = r.pol === 'borrar';
+    const listas = fin ? ['Todas tienen ya transcripción y resumen', 'tienen ya transcripción y resumen', 'cuando los tengan']
+      : ['Todas cumplen ya el plazo', 'cumplen ya el plazo', 'cuando lo cumplan'];
     const cuando = r.ya > 0
-      ? `${r.ya === n ? 'Todas cumplen ya el plazo' : `${r.ya} de ellas (${fmtSize(r.ya_bytes || 0)}) cumplen ya el plazo`}: irán a la papelera en los próximos minutos${r.ya === n ? '' : '; las demás, cuando lo cumplan'}.`
-      : 'Cada una irá a la papelera cuando cumpla el plazo.';
+      ? `${r.ya === n ? listas[0] : `${r.ya} de ellas (${fmtSize(r.ya_bytes || 0)}) ${listas[1]}`}: irán a la papelera en los próximos minutos${r.ya === n ? '' : `; las demás, ${listas[2]}`}.`
+      : fin ? 'Cada una irá a la papelera cuando tenga transcripción y resumen.' : 'Cada una irá a la papelera cuando cumpla el plazo.';
     const lleno = r.papelera_bytes != null && (r.ya_bytes || 0) > r.papelera_bytes
       ? `<div class="notice warn">En la papelera de Windows de ese disco caben ${fmtSize(r.papelera_bytes)}: al llenarse, Windows borra para siempre lo más antiguo que haya en ella.</div>` : '';
     const ok = await ask(`¿Aplicar «${t}» a ${n === 1 ? 'la reunión anterior' : `las ${n} reuniones anteriores`}?`,

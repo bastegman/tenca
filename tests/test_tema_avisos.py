@@ -18,9 +18,9 @@ def aspecto_de(argv):
 
 
 class TresAvisosTests(TempTree):
-    def lanzados(self, tema):
-        """Los argv de los tres avisos con ese tema en Ajustes."""
-        st = dict(server.DEFAULT_SETTINGS, tema=tema)
+    def lanzados(self, tema, ocultar=True):
+        """Los argv de los tres avisos con ese tema en Ajustes (y «Al compartir pantalla» como `ocultar`)."""
+        st = dict(server.DEFAULT_SETTINGS, tema=tema, ocultar_al_compartir=ocultar)
         cmds = []
 
         def popen(argv, **kw):
@@ -41,6 +41,7 @@ class TresAvisosTests(TempTree):
             self.assertTrue(a._aviso_fin_abrir("La llamada ha terminado"))
         # 3. los de notify, con lo que la app pone al arrancar o al guardar Ajustes
         recording.AVISO_ASPECTO[0] = server.tema_avisos(st)
+        recording.AVISO_OCULTAR[0] = server.ocultar_al_compartir(st)
         with mock.patch.object(recording, "_TK", [True]), mock.patch.object(recording, "_MENSAJE", [None]), \
                 mock.patch.object(recording.subprocess, "Popen", popen):
             self.assertTrue(recording._aviso_de_tenca("■ Grabación parada", "x"))
@@ -77,6 +78,34 @@ class TresAvisosTests(TempTree):
         except AttributeError:
             pass
         self.assertEqual(a.settings.get()["tema"], "windows")
+
+
+class OcultarAlCompartirTests(TempTree):
+    """«Al compartir pantalla» (ocultar_al_compartir): los tres flotantes salen con --ocultar-captura si está encendido,
+    también el de notify («● Grabando en Tenca» al pulsar Ctrl+Alt+R compartiendo pantalla), y sin ella si no
+    (revisión de contexto fresco de la integración, P1)."""
+
+    def tearDown(self):
+        recording.AVISO_OCULTAR[0] = True
+        recording.AVISO_ASPECTO[0] = "windows"
+        super().tearDown()
+
+    def test_los_tres_lo_respetan(self):
+        for on in (True, False):
+            cmds = TresAvisosTests.lanzados(self, "windows", ocultar=on)
+            self.assertEqual(len(cmds), 3, on)
+            self.assertEqual(["--ocultar-captura" in c for c in cmds], [on] * 3, (on, cmds))
+
+    def test_cambiarlo_en_ajustes_vale_para_notify(self):
+        a = server.App.__new__(server.App)
+        a.settings = server.Store(os.path.join(self.data_dir, "settings.json"), server.DEFAULT_SETTINGS)
+        with mock.patch.object(server, "WINDOW", None):
+            import app_directo
+            with mock.patch.object(app_directo, "WINDOW", None):
+                a.ocultar_captura({"activado": False})
+                self.assertIs(recording.AVISO_OCULTAR[0], False)
+                a.ocultar_captura({"activado": True})
+                self.assertIs(recording.AVISO_OCULTAR[0], True)
 
 
 class AvisoTemaTests(unittest.TestCase):

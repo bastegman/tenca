@@ -69,6 +69,16 @@ class Conservar:
                     return True
         return any(a.get("recording") for a in list(self.library.flat))
 
+    def _voces_por_reintentar(self, rel):
+        """«Quién habla» de esa reunión falló por falta de memoria y espera a reintentarse (trabajos._sin_memoria,
+        punto 6): su audio no se borra hasta entonces, porque sin él ya no se podría identificar (con «Borrar al
+        terminar», el resumen ya estaba y se borraba antes del reintento; revisión de la integración del 29/11/2026)."""
+        f = getattr(getattr(self, "jobs", None), "_sin_memoria", None)
+        try:
+            return f is not None and rel in f()["pend"]
+        except Exception:
+            return False
+
     def audio_estado(self, a):
         """(toca, motivo): si ya toca mandar el audio de esa reunión a la papelera y, si no, por qué (ESPERAS)."""
         pol = conservar.politica_de(a.get("props"))
@@ -77,6 +87,8 @@ class Conservar:
             return False, motivo
         if self._ocupada(a["path"]) or self._movs().get(a["path"]):
             return False, "ocupada"
+        if self._voces_por_reintentar(a["path"]):
+            return False, "voces"
         no = self.library.audio_no.get(a["path"])
         if no in ("sin_papelera", "grande"):  # ya se vio (o Windows preguntó y se le dijo que no): no se repite
             return False, no  # hasta que se cambie su política o se vuelva a abrir la app (revisión 2, P3)

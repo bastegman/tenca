@@ -306,6 +306,7 @@ class Ronda1129Tests(unittest.TestCase):
         base = os.path.join(self.root, self.voz[:-len(".wav")])
         r = self.api("/api/ruta", {"path": self.voz})
         self.assertTrue(mismo(r["con_nombres"], base + ".hablantes.txt"))
+        self.assertEqual(r["nombres"], 0)  # identificadas pero sin nombre: «Persona 1», «Persona 2»…
         self.assertTrue(os.path.isfile(base + ".hablantes.txt"))
         os.remove(base + ".hablantes.txt")
         os.mkdir(base + ".hablantes.txt")
@@ -518,7 +519,8 @@ class Ronda1129Tests(unittest.TestCase):
 
     def test_una_reunion_una_linea(self):
         """La carpeta que la app crea para una reunión se ve como la reunión aunque lleve un documento al lado; el
-        documento se ve en la página de la reunión, y en el panel solo si se pide."""
+        documento se ve en la página de la reunión. Los documentos sueltos (de ninguna reunión) se ven en el panel de
+        serie, como antes, y «Ver también los documentos» los quita (revisión de la integración, P1)."""
         def arbol(route):
             r = route.fetch()
             j = r.json()
@@ -537,15 +539,19 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertEqual(pg.locator(f"#tree .trow.folder[data-folder='{rel}']").count(), 0)
         self.assertEqual(pg.locator(f"#tree .trow.audio[data-audio='{rel}/2026-11-21 10-00-00 Con documento.wav']")
                          .count(), 1)
-        self.assertEqual(pg.locator("#tree .trow.doc").count(), 0)  # los documentos sueltos, no
+        docs = "() => [...document.querySelectorAll('#tree .trow.doc')].map(d => d.dataset.doc)"
+        self.assertEqual(pg.evaluate(docs), ["Orden/Alfa/Notas sueltas.md"])  # el suelto sí; el de la reunión, no
         pg.click(f"#tree .trow.audio[data-audio='{rel}/2026-11-21 10-00-00 Con documento.wav']")
         pg.wait_for_selector("#aHead .related", timeout=10000)
         self.assertIn("Acta exportada.md", pg.inner_text("#aHead .related"))
-        # «Ver también los documentos»
+        # «Ver también los documentos»: se pueden quitar del panel (y se recuerda)
         pg.click("#tree [data-carp-editar]")
+        self.assertTrue(pg.is_checked("#tree [data-carp-docs]"))
+        pg.uncheck("#tree [data-carp-docs]")
+        pg.wait_for_function("() => !document.querySelector('#tree .trow.doc')", timeout=3000)
+        self.assertEqual(pg.evaluate("localStorage.getItem('arbolDocs')"), "0")
         pg.check("#tree [data-carp-docs]")
         pg.wait_for_selector("#tree .trow.doc", timeout=3000)
-        pg.uncheck("#tree [data-carp-docs]")
         pg.click("#tree .tsec [data-carp-editar]")
         self.assertEqual(self.limpio(errores, red), ([], []))
 
@@ -703,6 +709,7 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertEqual(pg.eval_on_selector("#aTema", "s => [...s.options].map(o => o.textContent)"),
                          ["Como Windows", "Claro", "Oscuro"])
         self.assertIn("avisos", pg.inner_text("#aTemaAyuda"))
+        self.assertEqual(pg.inner_text("label[for='aTema']"), "Tema")  # no «Claro u oscuro»: también es «Como Windows»
         with pg.expect_response(lambda r: "/api/settings" in r.url):
             sel.select_option("claro")
         pg.wait_for_function("() => document.documentElement.dataset.tema === 'claro'", timeout=5000)
@@ -828,6 +835,30 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertIn(mandado[0].get("corte"), cortes)  # el que dio el servidor, no uno de la interfaz
         self.assertEqual(self.limpio(errores, red), ([], []))
 
+    def test_aplicar_borrar_al_terminar_a_las_de_antes_no_habla_de_plazo(self):
+        """Con «Borrar al terminar» no hay plazo: la confirmación dice cuántas tienen ya transcripción y resumen (antes,
+        «cumplen ya el plazo»; revisión de la integración del 29/11/2026)."""
+        def config(route):
+            r = route.fetch()
+            j = r.json()
+            j["audio_defecto"] = "borrar"
+            route.fulfill(response=r, json=j)
+
+        def anteriores(route):
+            route.fulfill(json={"pol": "borrar", "n": 5, "bytes": 500_000_000, "ya": 2, "ya_bytes": 200_000_000,
+                                "papelera_bytes": None, "corte": int(time.time())})
+
+        pg, errores, red = self.pagina({"**/api/config": config, "**/api/conservar/anteriores*": anteriores})
+        pg.click("#btnSettings")
+        pg.wait_for_selector("#modal .dialog.aj #agAudioAntes [data-aud-aplicar]", timeout=8000)
+        pg.click("#agAudioAntes [data-aud-aplicar]")
+        pg.wait_for_selector("text=Sí, a las 5", timeout=5000)
+        dialogo = pg.inner_text("body")
+        self.assertIn("2 de ellas (200 MB) tienen ya transcripción y resumen", dialogo)
+        self.assertIn("las demás, cuando los tengan", dialogo)
+        self.assertNotIn("plazo", dialogo)
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
     def buscar(self, arbol, path):
         if isinstance(arbol, dict):
             if arbol.get("path") == path and "speakers" in arbol:
@@ -859,10 +890,10 @@ class Ronda1129Tests(unittest.TestCase):
         pg, errores, red = self.abrir(self.plan)
         resumen = "t => (document.querySelector('#aSum .sumview')?.textContent || '').includes(t)"
         pg.wait_for_function(resumen, arg="Persona 1 propone", timeout=15000)
-        # «Copiar ruta»: el documento final, con quién habla
+        # «Copiar ruta»: el documento final, con quién habla; aún sin ningún nombre, el aviso no los promete
         pg.click("#aHead [data-act='mas']")
         pg.click("#aHead .pmenu [data-act='copy-ruta']")
-        self.toast_con(pg, "con los nombres de quién habla")
+        self.toast_con(pg, "todavía sin nombres (Persona 1, Persona 2…)")
         copiado = pg.evaluate("navigator.clipboard.readText()")
         self.assertTrue(mismo(copiado.strip('"'), self.plan_abs + ".hablantes.txt"), copiado)
         with open(self.plan_abs + ".hablantes.txt", encoding="utf-8-sig") as f:
@@ -880,6 +911,12 @@ class Ronda1129Tests(unittest.TestCase):
             txt = f.read()
         self.assertIn("Ana: Frase 0 del plan.", txt)
         self.assertNotIn("Persona 1:", txt)
+        # con un nombre puesto, sí
+        r = self.api("/api/ruta", {"path": self.plan})
+        self.assertEqual(r["nombres"], 1)
+        pg.click("#aHead [data-act='mas']")
+        pg.click("#aHead .pmenu [data-act='copy-ruta']")
+        self.toast_con(pg, "con los nombres de quién habla")
         self.captura(pg, "12_resumen_con_el_nombre")
         self.assertEqual(self.limpio(errores, red), ([], []))
 

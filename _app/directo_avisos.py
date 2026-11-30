@@ -242,6 +242,13 @@ class FinDeLlamada:
             dt = min(TIC_MAX_S, max(0.0, now - (self.ultimo if self.ultimo is not None else now)))
             self.ultimo = now
             ahora = set(apps) if apps is not None else None
+            if mic == "uso" and ahora:
+                # la llamada es la app de más rango que ha tenido el micro (Teams antes que el navegador o Discord):
+                # si ella lo ha soltado, para esta grabación el micro está «libre» aunque otra lo siga teniendo (una
+                # pestaña con el micro concedido, un canal de voz). Revisión de la integración del 29/11/2026
+                llamada = recording.apps_de_la_llamada((self.apps or set()) | ahora)
+                if llamada and not (ahora & llamada):
+                    mic = "libre"
             if ahora is not None:
                 # las ventanas de reunión solo cuentan si la llamada (o lo que tiene el micro ahora) es Teams
                 if not any(recording.es_teams(a) for a in (self.apps or set()) | ahora):
@@ -280,7 +287,7 @@ class FinDeLlamada:
         """La app de la llamada para el aviso («Teams», «Zoom»…; None si no se sabe)."""
         import recording
         with self.lock:
-            nombres = sorted({recording.nombre_app(a) for a in (self.apps or ())})
+            nombres = sorted({recording.nombre_app(a) for a in recording.apps_de_la_llamada(self.apps)})
         return " o ".join(nombres) if nombres else None
 
     def _vence(self, now):

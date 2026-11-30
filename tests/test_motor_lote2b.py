@@ -143,6 +143,9 @@ class PoliticaTests(unittest.TestCase):
     def test_el_plan_y_conservar_dicen_lo_mismo(self):
         """plan.CONSERVAR (copiado, plan no importa conservar) tiene las mismas políticas."""
         self.assertEqual(tuple(grabar_plan.CONSERVAR), conservar.POLITICAS)
+        # «No borrar» se llama igual en la línea del plan de la tarjeta que en sus opciones (revisión de la
+        # integración del 29/11/2026: antes, «No se borra» en una y «No borrar» en la otra)
+        self.assertEqual(grabar_plan.CONSERVAR["guardar"], conservar.TEXTOS["guardar"])
 
     def test_safe_reunion(self):
         with self.assertRaises(server.ApiError):
@@ -381,6 +384,22 @@ class VigiaTests(Base):
         self.assertEqual(self.a.audio_repaso(), 0)
         self.a._movs().pop(rel)
         self.assertEqual(self.a.audio_repaso(), 1)
+
+    def test_no_mientras_quien_habla_espera_a_reintentarse(self):
+        """«Borrar al terminar» con «Quién habla» fallado por falta de memoria: el audio no se borra mientras espera el
+        reintento (sin él ya no se podría); reintentado (un trabajo en marcha), tampoco; si ya no se reintenta, sí
+        (revisión de la integración del 29/11/2026)."""
+        rel, p = self.reunion(pol="borrar")
+        sm = self.a.jobs._sin_memoria()
+        sm["pend"].add(rel)
+        self.assertEqual(self.a.audio_repaso(), 0)
+        self.assertTrue(os.path.isfile(p))
+        self.assertEqual(self.a.audio_estado(self.entrada(rel)), (False, "voces"))
+        sm["pend"].discard(rel)  # el reintento: un trabajo de voces en marcha
+        self.a.jobs.list.append(FakeJob(rel, kind="voces", status="running"))
+        self.assertEqual(self.a.audio_repaso(), 0)
+        self.a.jobs.list.clear()
+        self.assertEqual(self.a.audio_repaso(), 1)  # sin reintento pendiente: como siempre
 
     def test_sin_papelera_o_no_cabe_se_queda_y_se_dice(self):
         rel, p = self.reunion(pol="borrar")

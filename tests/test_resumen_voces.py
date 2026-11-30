@@ -31,6 +31,22 @@ class RenombrarTests(unittest.TestCase):
         self.assertEqual(out, "Luis habla con Ana. Ana contesta a Luis. Mariana no está.")
         self.assertFalse(desact)
 
+    def test_una_etiqueta_que_es_el_principio_de_otra(self):
+        """«Juan» y «Juan Carlos», «Ana» y «Ana María»: nombrar a una no toca a la otra, cambie la corta o la larga
+        (revisión de contexto fresco de la integración, P1)."""
+        t = "Juan propone el plan. Juan Carlos lo revisa. Luego Juan cierra."
+        out, n, desact, hechos = rv.renombrar(t, {"h1": "Juan", "h2": "Juan Carlos"},
+                                              {"h1": "Juan Pérez", "h2": "Juan Carlos"})
+        self.assertEqual(out, "Juan Pérez propone el plan. Juan Carlos lo revisa. Luego Juan Pérez cierra.")
+        self.assertEqual((n, desact, hechos), (2, False, {"h1"}))
+        t = "Ana María habla con Ana. ¿Ana? duda."
+        out, n, _, hechos = rv.renombrar(t, {"h1": "Ana", "h2": "Ana María"}, {"h1": "Ana", "h2": "María López"})
+        self.assertEqual((out, n, hechos), ("María López habla con Ana. ¿Ana? duda.", 1, {"h2"}))
+        # y las dos a la vez, con un intercambio de por medio
+        t = "José Luis y José; José Luis otra vez."
+        out, n, _, _ = rv.renombrar(t, {"h1": "José", "h2": "José Luis"}, {"h1": "José Luis", "h2": "José"})
+        self.assertEqual((out, n), ("José y José Luis; José otra vez.", 3))
+
     def test_la_duda_y_la_confirmacion(self):
         t = "¿Ana? propone y Ana lo cierra."
         out, n, desact, _ = rv.renombrar(t, {"h1": "¿Ana?"}, {"h1": "Ana"})

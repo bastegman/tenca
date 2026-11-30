@@ -72,14 +72,30 @@ def renombrar(texto, antes, ahora):
             continue
         formas = [viejo] + ([nv] if nv != viejo else [])
         cambios.append((h, formas, nuevo))
-    marcado, n = texto, 0
-    for i, (h, formas, nuevo) in enumerate(cambios):
-        for f in formas:
-            marcado, k = _patron(f).subn(f"\x00{i}\x00", marcado)
-            n += k
-    for i, (h, formas, nuevo) in enumerate(cambios):
-        marcado = marcado.replace(f"\x00{i}\x00", nuevo)
-    return marcado, n, desact, {h for h, _, _ in cambios}
+    # fase 1: se marcan TODAS las etiquetas de antes (también las que no cambian), de la más larga a la más corta;
+    # así una que es el principio de otra («Juan» en «Juan Carlos», «Ana» en «Ana María») no se come el principio de la
+    # otra. Fase 2: las que cambian, por su nombre nuevo; las demás, tal como estaban (mismas mayúsculas)
+    destino = {h: nuevo for h, _, nuevo in cambios}
+    formas = sorted({(f, h) for h, e in antes.items() for f in {e or "", _nucleo(e or "")} if f.strip()},
+                    key=lambda x: (-len(x[0]), x[0], x[1]))
+    vistos, cuenta = [], [0]
+
+    def marca(m, h):
+        vistos.append((h, m.group(0)))
+        return f"\x00{len(vistos) - 1}\x00"
+
+    def pon(m):
+        h, original = vistos[int(m.group(1))]
+        if h in destino:
+            cuenta[0] += 1
+            return destino[h]
+        return original
+
+    marcado = texto
+    for f, h in formas:
+        marcado = _patron(f).sub(lambda m, h=h: marca(m, h), marcado)
+    marcado = re.sub("\x00(\\d+)\x00", pon, marcado)
+    return marcado, cuenta[0], desact, {h for h, _, _ in cambios}
 
 
 def partir(texto):

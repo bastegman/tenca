@@ -740,7 +740,7 @@ function renderTree() {
   const cab = `<div class="tsec tsec-carp">Carpetas${q ? '' : `<button type="button" class="tsec-btn${ed ? ' on' : ''}" data-carp-editar aria-pressed="${!!ed}" aria-label="Ordenar y ocultar carpetas" title="Arrastra para ordenarlas y oculta las que no usas">${ed ? 'Listo' : 'Ordenar y ocultar'}</button>`}<span class="sr-only" id="carpVivo" aria-live="polite"></span></div>`
     + (ed ? `<div class="carp-ayuda">Arrastra una carpeta (o usa ↑ ↓) para cambiar su sitio. El ojo la oculta del panel: no se mueve ni se borra.
       <label class="chk"><input type="checkbox" data-carp-docs${S.arbolDocs ? ' checked' : ''}> Ver también los documentos (.txt, .md…)</label></div>` : '');
-  if (folders || ocultas || root.docs.length) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
+  if (folders || ocultas || (S.arbolDocs && root.docs.some(d => !d.de))) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
   // los documentos de una reunión (`de`, del servidor: punto 7) van en su página, no como otra línea; buscando, sí
   if (S.arbolDocs || q) root.docs.filter(d => (q || !d.de) && matchD(d, q)).forEach(d => html.push(docRow(d, 0)));
   if (!html.length) html.push('<div class="empty">Sin resultados</div>');
@@ -759,7 +759,7 @@ function folderNode(f, depth, q) {
   const kids = [
     ...subFolders(f).map(c => folderNode(c, depth + 1, cq)),
     ...ownAudios(f).filter(a => matchA(a, cq)).map(a => audioRow(a, depth + 1)),
-    // los documentos sueltos, solo si los pides o buscando (una reunión, una línea: punto 7)
+    // los documentos sueltos, salvo que los quites en «Ordenar y ocultar»; los de una reunión, no (punto 7); buscando, todos
     ...(S.arbolDocs || q ? f.docs.filter(d => (q || !d.de) && matchD(d, cq)).map(d => docRow(d, depth + 1)) : []),
   ].filter(Boolean);
   if (q && !self && !kids.length) return '';
@@ -810,7 +810,9 @@ $('#filter').addEventListener('input', renderTree);
 /* ---- ordenar y ocultar carpetas en el panel (punto 7 de la ronda del 29-nov). El orden es por carpeta madre: se guarda
    el de todas sus hermanas tal como quedan (POST /api/carpetas/orden); lo oculto, carpeta a carpeta
    (/api/carpetas/ocultar). Las dos cosas viven en Ajustes y siguen a la carpeta si se mueve o se renombra */
-S.arbolDocs = localStorage.getItem('arbolDocs') === '1';
+// los documentos sueltos (.txt, .md que no son de ninguna reunión) se ven de serie, como siempre; los de una reunión
+// (`de`) van en su página. «Ver también los documentos», en «Ordenar y ocultar», los quita del panel
+S.arbolDocs = localStorage.getItem('arbolDocs') !== '0';
 let carpCola = Promise.resolve();
 function carpGuardarOrden(padre, orden) {
   const rutas = orden.map(x => x.path);
@@ -2137,7 +2139,9 @@ async function copiarRuta(path, resumen) {
   let r;
   try { r = resumen ? await api('/api/ruta?path=' + enc(path)) : await api('/api/ruta', { path }); } catch (err) { return toast(esc(err.message), 'err'); }
   if (resumen) return r.resumen ? copy(`"${r.resumen}"`, 'Ruta del resumen copiada') : toast('Esta reunión aún no tiene resumen', 'err');
-  if (r.con_nombres) return copy(`"${r.con_nombres}"`, 'Ruta copiada: la transcripción con los nombres de quién habla');
+  // con quién habla pero sin ningún nombre puesto, el fichero dice «Persona 1», «Persona 2»…: el aviso no promete nombres
+  if (r.con_nombres) return copy(`"${r.con_nombres}"`, r.nombres === 0 ? 'Ruta copiada: la transcripción con quién habla, todavía sin nombres (Persona 1, Persona 2…). Ponles nombre y vuelve a copiarla'
+    : 'Ruta copiada: la transcripción con los nombres de quién habla');
   if (!r.transcripcion) return toast('Esta reunión aún no tiene transcripción', 'err');
   return copy(`"${r.transcripcion}"`, 'Ruta copiada: la transcripción sin nombres (esta reunión aún no tiene quién habla)');
 }
@@ -2573,8 +2577,8 @@ const lAyuda = api => 'El motor con el que empieza cada directo se elige en Proc
 const TEMAS = [['windows', 'Como Windows'], ['claro', 'Claro'], ['oscuro', 'Oscuro']];
 function ajAspectoHtml() {
   const v = TEMAS.some(([k]) => k === S.config?.tema) ? S.config.tema : 'windows';
-  return `<fieldset><legend>${I.monitor}Tema</legend>
-      <label for="aTema">Claro u oscuro</label>
+  return `<fieldset><legend>${I.monitor}Ventana y avisos</legend>
+      <label for="aTema">Tema</label>
       <select id="aTema" aria-describedby="aTemaAyuda">${TEMAS.map(([k, l]) => `<option value="${k}"${k === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
       <div class="help" id="aTemaAyuda">La ventana de ${esc(APP_NAME)} y sus avisos (al entrar en una llamada, al colgar y los demás) van con el mismo fondo. «Como Windows» sigue el modo de las apps de Windows y cambia cuando lo cambias allí.</div>
     </fieldset>`;

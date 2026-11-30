@@ -116,6 +116,9 @@ _MENSAJE = [None]  # el aviso.py --mensaje en pantalla: uno a la vez (el nuevo s
 # el tema de los avisos (ajustes.tema_avisos): lo pone la app al arrancar y al guardar Ajustes (App._tema_avisos),
 # para que el de notify sea el mismo que el de la llamada y el del fin de la llamada
 AVISO_ASPECTO = ["windows"]
+# «Al compartir pantalla» (ajuste ocultar_al_compartir, de serie sí): como los otros dos flotantes (calendario y
+# app_hoy), el de notify tampoco sale en lo que ven los demás. Lo pone la app al arrancar y al cambiar el ajuste
+AVISO_OCULTAR = [True]
 _TK = []  # si este Python tiene tkinter (se mira una vez)
 
 
@@ -143,7 +146,8 @@ def _aviso_de_tenca(title, body):
         _MENSAJE[0] = subprocess.Popen(
             # «--x=valor»: un texto que empiece por «-» no se toma por otra opción
             [sys.executable, os.path.join(app_dir, "aviso.py"), "--mensaje", f"--titulo={toast_text(title, 200)}",
-             f"--sub={toast_text(body, 300)}", "--segundos", "8", f"--aspecto={AVISO_ASPECTO[0]}"], cwd=app_dir,
+             f"--sub={toast_text(body, 300)}", "--segundos", "8", f"--aspecto={AVISO_ASPECTO[0]}"]
+            + (["--ocultar-captura"] if AVISO_OCULTAR[0] else []), cwd=app_dir,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=engines.NO_WINDOW)
         return True
@@ -725,6 +729,36 @@ def nombre_app(name):
         exe = name.rsplit("#", 1)[-1]
         return exe[:-4] if exe.lower().endswith(".exe") else exe
     return name.split("_", 1)[0].split(".")[-1] or name  # empaquetada: «5319275A.WhatsAppDesktop_cv1g…» -> la app
+
+
+# Qué app es «la llamada» cuando varias tienen el micro a la vez (revisión de la integración del 29/11/2026): una
+# pestaña del navegador con el micro concedido o Discord en un canal de voz no deben impedir que se pare al colgar
+# Teams. Manda la de más rango: Teams; otras apps de reuniones y llamadas; el navegador; cualquier otra
+_APPS_LLAMADA = ("zoom", "webex", "ciscocollab", "slack", "skype", "whatsapp", "discord", "telegram", "signal",
+                 "gotomeeting", "goto.exe", "ringcentral")
+_NAVEGADORES = ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe")
+
+
+def rango_llamada(name):
+    """3 Teams, 2 otra app de reuniones o llamadas, 1 un navegador, 0 cualquier otra."""
+    low = str(name or "").lower()
+    if es_teams(name):
+        return 3
+    if any(k in low for k in _APPS_LLAMADA):
+        return 2
+    if any(k in low for k in _NAVEGADORES):
+        return 1
+    return 0
+
+
+def apps_de_la_llamada(apps):
+    """De las entradas del registro que han tenido el micro durante la llamada, las que son la llamada: las de más
+    rango (rango_llamada). Vacío si no hay ninguna."""
+    apps = set(apps or ())
+    if not apps:
+        return set()
+    top = max(rango_llamada(a) for a in apps)
+    return {a for a in apps if rango_llamada(a) == top}
 
 
 def llamada_mic(entries, now=None, images=None, desde=None):

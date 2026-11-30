@@ -34,7 +34,7 @@ CLAVES_CAMBIOS = ("carpeta", "idioma", "contexto", "mic", "sys", "live", "preset
 # qué pasa con el audio al terminar (punto 17 del review; conservar.py): de serie, el de Ajustes (audio_defecto, desde
 # la ronda del 29/11/2026, punto 13), y se puede cambiar para esta reunión. Copiado y no importado, como IDIOMA_RE
 # (test_motor_lote2b: son las mismas políticas, y el de serie el mismo)
-CONSERVAR = {"guardar": "No se borra", "3-dias": "A la papelera a los 3 días",
+CONSERVAR = {"guardar": "No borrar", "3-dias": "A la papelera a los 3 días",
              "15-dias": "A la papelera a los 15 días", "60-dias": "A la papelera a los 60 días",
              "borrar": "A la papelera al terminar (con texto, resumen y las voces nombradas)"}
 CONSERVAR_DE_SERIE = "3-dias"

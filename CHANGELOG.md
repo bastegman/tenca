@@ -19,36 +19,42 @@ los avisos que no parecían de Tenca y los nombres de quién habla.
   micrófono (salvo los que lo tienen siempre abierto, como Krisp). Antes la llamada tenía que empezar como mucho 2 min
   después de pulsar Grabar; ahora vale hasta 30 min si antes se ha oído menos de 1 min de voz. Al colgar sale el aviso
   de Tenca, encima de todo y sin quitarte el foco, con la cuenta atrás de 30 s, una barra que se vacía y «No
-  terminar»; si no lo tocas, para. Ya no sale una notificación de Windows. Se apaga en Ajustes › Al grabar › «Al
-  colgar».
+  terminar»; si no lo tocas, para. Ya no sale una notificación de Windows. Si otra app tiene el micro a la vez (una
+  pestaña del navegador con el micrófono concedido, Discord en un canal de voz), manda la de la llamada: al colgar
+  Teams, para igual. Se apaga en Ajustes › Al grabar › «Al colgar».
 - **Los audios, a la papelera a los 3 días (de serie):** Ajustes › Al grabar › Audios: «Borrar al terminar», «Borrar a
   los 3 días», «Borrar a los 15 días», «Borrar a los 60 días» o «No borrar». Vale para las reuniones nuevas, también
   si ya tenías Tenca: cada una lleva el suyo desde que se graba y se cambia en la tarjeta de grabar o en su página.
   Las de antes no cambian salvo que pulses «Aplicarles también…», que pide confirmación con cuántas son y cuánto
-  ocupan. Siempre a la papelera de Windows; la transcripción, el resumen y las notas se quedan. «Al terminar» espera a
-  que pongas nombre a quién habla, como mucho 2 h.
+  ocupan; si alguna no se puede cambiar (abierta en otro programa o sin permiso), se dice cuántas y se quedan como
+  estaban. Siempre a la papelera de Windows; la transcripción, el resumen y las notas se quedan. «Borrar al terminar»
+  espera a que pongas nombre a quién habla (como mucho 2 h) y, si «Quién habla» falló por falta de memoria, a que se
+  vuelva a intentar.
 - **Avisos con la cara de Tenca:** el aviso de llamada, el de fin de llamada y los demás (grabación parada, poco
-  disco…) llevan el pájaro y «Tenca · …». Antes algunos salían como una notificación de Windows firmada por
-  PowerShell.
+  disco…) llevan el pájaro y «Tenca · …», y con «Al compartir pantalla» encendido no salen en lo que ven los demás.
+  Antes algunos salían como una notificación de Windows firmada por PowerShell.
 - **Tema:** Ajustes › Aspecto › «Como Windows» (de serie), «Claro» u «Oscuro», para la ventana, su barra de título y
   los avisos.
 - **Quién habla:** de la voz que más habla a la que menos, con minutos y porcentaje. Las que hablan poco (menos de 10
   s o del 3 % del tiempo) quedan plegadas y no piden nombre, tampoco en Hoy. «Oír» una voz ya no mueve la página.
   Guardar la huella ya no hace esperar: se calcula en segundo plano y, si falla, lo dice Ajustes › Voces.
-- **Personas de un proyecto:** quien se nombra en una reunión de un proyecto se busca solo en las reuniones de ese
-  proyecto y en las que no tienen proyecto (y pasa a todas si sale en otro). Al poner nombre salen primero las de ese
-  proyecto, luego las de todas las reuniones y, aparte, las de otros proyectos. En Ajustes › Voces, «Se reconoce en»:
-  todas las reuniones o un proyecto.
+- **Personas de un proyecto:** una persona nueva, nombrada en una reunión de un proyecto, queda de serie «solo en su
+  proyecto»: se busca en las reuniones de ese proyecto y en las que no tienen proyecto, y en las de otro proyecto sale
+  como «Persona N» hasta que la nombres allí; entonces pasa a todas. Antes se buscaba en todas. Al poner nombre salen
+  primero las de ese proyecto, luego las de todas las reuniones y, aparte, las de otros proyectos. En Ajustes › Voces,
+  «Se reconoce en»: todas las reuniones o un proyecto.
 - **El resumen, con los nombres de ahora:** al poner o cambiar un nombre, el resumen lo cambia al momento, sin volver
   a pedírselo a la IA. Si no se puede (voces juntadas o identificadas otra vez), lo avisa y «Regenerar» sale
   destacado. El resumen automático espera a que nombres a quien habla, como mucho 2 h; «Resumir ya» no espera.
 - **«Copiar ruta»,** en el menú «⋯» de la reunión: la ruta completa de la transcripción con los nombres de quién habla
   (`<reunión>.hablantes.txt`, que se rehace al copiarla y al nombrar a alguien) y la del resumen, para pegarlas en
-  otro programa. Sin quién habla, la de la transcripción, y el aviso lo dice.
+  otro programa. Sin quién habla, la de la transcripción; con quién habla pero sin ningún nombre puesto, la de
+  «Persona 1», «Persona 2»…; en los dos casos el aviso lo dice.
 - **Reuniones se abre en Hoy:** por días, con lo de antes arriba y lo que viene en Outlook abajo. La columna «Estado»
   sale de la tabla (lo guardado no se toca).
 - **Carpetas:** se ordenan arrastrándolas (o con ↑ ↓) y se ocultan del panel sin moverlas. Una reunión es una línea:
-  sus documentos se ven en su página. Las grabaciones nuevas se llaman «AAAA-MM-DD HH-MM - Nombre», sin segundos.
+  sus documentos se ven en su página. Los documentos sueltos se siguen viendo en el panel («Ordenar y ocultar» los
+  puede quitar). Las grabaciones nuevas se llaman «AAAA-MM-DD HH-MM - Nombre», sin segundos.
 - **Vocabulario en términos:** «caben unos N términos», cuántos sobran y cuáles no entran, desde que se abre.
 - **Outlook, de serie:** Tenca lee tu calendario de Outlook en este PC (asunto y convocados) para preparar las
   reuniones; no sale del PC. A quien ya tenía Tenca con Outlook apagado (era lo de serie) se le enciende una sola vez,
@@ -58,10 +64,14 @@ los avisos que no parecían de Tenca y los nombres de quién habla.
   mucho dos veces por reunión), y las huellas por rehacer que se pararon se retoman sin reiniciar Tenca.
 - **El modelo de las huellas de voz** se baja de una dirección fija (el mismo fichero de siempre) y se comprueba
   entero una sola vez; si no casa, se baja otra vez.
+- **«Copiar diagnóstico»** enseña también las líneas nuevas del registro (con qué app iba la llamada y cómo terminó,
+  lo que se reintenta al volver la memoria, el resumen que espera a los nombres, Outlook de serie, el modelo de
+  huellas, el audio de las reuniones de antes y la huella que falla), sin el nombre de la reunión ni de la persona.
 - **Desarrollo y CI:** `tests/test_ui_ronda1129.py` (la interfaz contra el motor, en `ui-smoke`), `test_aviso_barra`,
   `test_barra_titulo` (con la ventana real en `windows-real`), `test_resumen_voces`, `test_voces_proyecto`,
-  `test_deteccion_proyecto`, `test_sin_memoria` y `test_tema_avisos`. «Al grabar» en Ajustes ya no cabe entera en una
-  pantalla de 1500×920: el test pide el plan a la vista y como mucho 1,3 pantallas.
+  `test_deteccion_proyecto`, `test_sin_memoria`, `test_tema_avisos` y, en `test_directo_avisos`, Teams con otra app
+  con el micro a la vez. «Al grabar» en Ajustes ya no cabe entera en una pantalla de 1500×920: el test pide el plan a
+  la vista y como mucho 1,3 pantallas.
 
 ### El enlace para invitar a un café, sin correo (20/11/2026)
 

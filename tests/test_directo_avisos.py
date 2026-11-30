@@ -536,6 +536,67 @@ class FinDeLlamadaAppsTests(unittest.TestCase):
         self.assertIn("propone", acciones)
 
 
+class OtraAppConElMicroTests(unittest.TestCase):
+    """Revisión de la integración del 29/11/2026: una pestaña de Chrome con el micro concedido (o Discord en un canal de
+    voz) abierta a la vez que la reunión de Teams no impide que se pare al colgar Teams: manda la llamada (Teams), no
+    cualquier app con el micro. Con el registro de verdad (llamada_mic) y la cuenta del fin (FinDeLlamada)."""
+    now0 = 1_800_000_000.0
+    TEAMS = "MSTeams_8wekyb3d8bbwe"
+    CHROME = "C:#Program Files#Google#Chrome#Application#chrome.exe"
+    DISCORD = "C:#Users#u#AppData#Local#Discord#app-1.0.9#Discord.exe"
+    IMGS = {"chrome.exe", "discord.exe", "pythonw.exe", "ms-teams.exe"}
+
+    def ft(self, t):
+        return int((t + 11644473600) * 10_000_000)
+
+    def correr(self, otra):
+        """Graba 20 min con Teams y `otra` con el micro; cuelga Teams y `otra` sigue: las acciones de después."""
+        f, t = da.FinDeLlamada(), self.now0
+        desde = t - recording.LLAMADA_ANTES_S
+        otra_e = (otra, self.ft(t - 600), 0)  # abierta 10 min antes de grabar (menos de 1 h: cuenta)
+        teams_e = (self.TEAMS, self.ft(t + 30), 0)  # la reunión empieza al poco de grabar
+        for _ in range(int(20 * 60 / 8)):
+            t += 8.0
+            mic, apps = recording.llamada_mic([otra_e, teams_e], t, self.IMGS, desde)
+            self.assertEqual((mic, apps), ("uso", {otra, self.TEAMS}))
+            f.tic("a.wav", t, mic, lambda: set(), apps=apps)
+        teams_e = (self.TEAMS, teams_e[1], self.ft(t + 1))  # cuelga Teams
+        acciones = []
+        for _ in range(45):
+            t += 1.0
+            mic, apps = recording.llamada_mic([otra_e, teams_e], t, self.IMGS, desde)
+            self.assertEqual(apps, {otra})  # el micro sigue «en uso» por la otra
+            acciones.append(f.tic("a.wav", t, mic, lambda: set(), apps=apps))
+        return acciones, f
+
+    def test_teams_y_chrome_a_la_vez_al_colgar_teams_para(self):
+        acciones, f = self.correr(self.CHROME)
+        self.assertIn("propone", acciones)
+        self.assertIn("para", acciones)
+        self.assertEqual(f.nombre(), "Teams")  # el aviso: «La llamada de Teams ha terminado», no «de Chrome o Teams»
+
+    def test_teams_y_discord_a_la_vez_al_colgar_teams_para(self):
+        acciones, _ = self.correr(self.DISCORD)
+        self.assertIn("propone", acciones)
+
+    def test_el_rango_de_cada_app(self):
+        krisp = "C:#Program Files#Krisp#krisp.exe"
+        self.assertEqual([recording.rango_llamada(a) for a in (self.TEAMS, self.DISCORD, self.CHROME, krisp)],
+                         [3, 2, 1, 0])
+        self.assertEqual(recording.apps_de_la_llamada({self.TEAMS, self.CHROME, self.DISCORD}), {self.TEAMS})
+        self.assertEqual(recording.apps_de_la_llamada({self.CHROME}), {self.CHROME})
+        self.assertEqual(recording.apps_de_la_llamada(set()), set())
+
+    def test_si_la_reunion_es_la_del_navegador_sigue_mandando_el_navegador(self):
+        # solo Chrome (Meet): al colgar, para, como siempre; y con Chrome todavía en uso, no
+        f, t = da.FinDeLlamada(), 0.0
+        for _ in range(int(20 * 60 / 8)):
+            t += 8.0
+            f.tic("a.wav", t, "uso", lambda: set(), apps={self.CHROME})
+        acciones = [f.tic("a.wav", t + i, "uso", lambda: set(), apps={self.CHROME}) for i in range(1, 40)]
+        self.assertEqual(set(acciones), {None})
+
+
 class CalladaVozTests(unittest.TestCase):
     def test_cuenta_la_voz_del_micro(self):
         c = da.Callada()

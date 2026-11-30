@@ -6,6 +6,7 @@ Salio tal cual de server.py al partirlo (15/11/2026): App hereda de esta clase y
 import directo_avisos
 import engines
 import live
+import recording
 from api import WINDOW, captura_estado
 from biblioteca import traduccion_destinos
 from common import APP_NAME, ApiError, log
@@ -80,6 +81,7 @@ class Directo:
         if isinstance(b, dict) and "activado" in b:
             on = b.get("activado") is True
             self.settings.update(lambda d: d.update(ocultar_al_compartir=on))
+            recording.AVISO_OCULTAR[0] = on  # los avisos de notify (aviso.py --mensaje), igual que la ventana
             if WINDOW is not None:
                 WINDOW.set_capture(on)
             log(f"ajustes: ocultar {APP_NAME} al compartir pantalla {'activado' if on else 'desactivado'}")

@@ -269,6 +269,7 @@ class App(Grabar, Reuniones, Listas, Carpetas, Hoy, Textos, Directo, Ajustes, Vo
         self._aviso_resumen_local()
         self._outlook_de_serie()  # punto 14 de la ronda del 29/11/2026 (app_hoy)
         recording_mod.AVISO_ASPECTO[0] = tema_avisos(self.settings.get())  # el tema de los avisos de notify
+        recording_mod.AVISO_OCULTAR[0] = ocultar_al_compartir(self.settings.get())  # y si salen al compartir pantalla
         self._load_links()
         if not self.settings.get().get("carpetas_v"):  # la carpeta por reunion (07/11/2026): una vez
             cambios = []

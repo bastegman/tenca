@@ -938,4 +938,20 @@ class Carpetas:
         out = self.ruta({"path": rel})
         if sin_nombres:
             out["con_nombres"] = None
+        out["nombres"] = self._voces_con_nombre(rel) if out["con_nombres"] else 0
         return out
+
+    def _voces_con_nombre(self, rel):
+        """Cuántas voces de la reunión llevan nombre (una persona, o tú) en vez de «Persona N»: con ninguna, «Copiar
+        ruta» no dice «con los nombres» (el fichero lleva «Persona 1», «Persona 2»…). Las breves y «varios» no
+        cuentan."""
+        try:
+            data = self.jobs.speakers_for(safe(alias_of(rel), "reunion"))
+            if not data:
+                return 0
+            uid = (self.jobs.voices.user() or {}).get("id")
+            etq = resumen_voces.etiquetas(data, self.jobs.voices.names(), uid)
+            return sum(1 for e in etq.values() if e and e not in ("varios", "(breve)")
+                       and not resumen_voces._PERSONA.match(e))
+        except ApiError:
+            return 0
