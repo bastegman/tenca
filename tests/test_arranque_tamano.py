@@ -566,6 +566,7 @@ class LnkDeVerdadWindowsTests(unittest.TestCase):
 
     def test_el_de_inicio_lleva_oculta_y_lo_demas_igual(self):
         progs = os.path.join(self.base, "Programas")
+        os.makedirs(progs)  # el menú Inicio existe siempre; WScript.Shell no crea la carpeta
         out = self.run_ps(self.INSTALAR, self.FUNCS,
                           self.SAY + "$AppName = 'Tenca'; $LegacyNames = @(); $LegacyArranque = @(); "
                           "$AppId = 'Bernardo.Chuleta'; $Launcher = 'ABRIR TENCA.bat'; $script:antes = ''; "

@@ -308,10 +308,11 @@ def inicio_windows_al_dia():
             _startup_aprobado_copiar(os.path.basename(antiguos[0]), os.path.basename(destino))
         if origen and os.path.isfile(destino) and os.path.isfile(origen):
             with open(destino, "rb") as b:
-                if _copia_de_inicio(origen) != b.read():  # cambio el del menu Inicio, o aun no lleva --oculta
-                    _escribir_copia(origen, destino)
-                    log("arrancar con Windows: acceso directo actualizado (al entrar en Windows, en la bandeja, sin "
-                        "abrir la ventana)")
+                hay = b.read()  # cerrado antes de escribir: en Windows, con el fichero abierto no se puede cambiar
+            if _copia_de_inicio(origen) != hay:  # cambio el del menu Inicio, o aun no lleva --oculta
+                _escribir_copia(origen, destino)
+                log("arrancar con Windows: acceso directo actualizado (al entrar en Windows, en la bandeja, sin abrir "
+                    "la ventana)")
         if antiguos and os.path.isfile(destino):
             _startup_quitar(antiguos)
     except OSError as e:
