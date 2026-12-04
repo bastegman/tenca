@@ -278,7 +278,7 @@ def mostrar_pedido(data_dir):
         os.remove(path)
     except OSError:
         pass
-    if 0 <= hace < PENDING_MAX:
+    if -5.0 <= hace < PENDING_MAX:  # en Windows la fecha del fichero puede ir un poco por delante de time.time()
         log(f"   se ha pedido la ventana hace {hace:.0f} s, mientras arrancaba: se enseña")
         return True
     return False
