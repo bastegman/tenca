@@ -1296,3 +1296,32 @@ body.lat-sobre .sidebar { position: fixed; top: 56px; left: 0; bottom: 0; width:
 .qh-ayuda { font-size: 12.5px; }
 .qh .chk.sub { margin: 0; font-size: 12.5px; }
 @media (max-width: 760px) { .qh-fila { grid-template-columns: auto 92px auto 1fr; } .qh-nombre { grid-column: 2 / -1; } .qh-yo { grid-column: 2 / -1; } }
+
+/* ---------------------------------------------------------------- ventanas pequeñas (04/12/2026)
+   La ventana ya no abre siempre a 1500×920 sino a una parte del monitor (mínimo 900×600; un portátil al 150 % puede
+   dar ~800×560). Lo de la cabecera no se parte en dos líneas ni se sale por la derecha, y Ajustes cabe sin scroll
+   lateral. Por encima de 1.100 px no cambia nada (lo comprueba test_ui_tamanos, a 1280×720, 1024×640, 900×600 y 800×560) */
+.gsearch kbd, .rec-btn, .live-chip, .meet-chip, .subir-btn, .tb-btn { white-space: nowrap; flex: none; }
+.gsearch { min-width: 0; }
+.gsearch input { min-width: 0; }
+@media (max-width: 1100px) {  /* con el lateral aún abierto (1.001-1.100 px), la tabla de Reuniones cabe sin scroll */
+  .page { padding-left: 24px; padding-right: 24px; }
+  .db-table td.nm { min-width: 180px; }
+}
+@media (max-width: 1000px) {
+  .topbar { gap: 10px; padding: 0 12px; }
+  .lat-btn { margin-right: 0; }
+  .lat-btn + .brand { width: auto; flex: none; }
+  .gsearch kbd { display: none; }
+  #btnJobs { padding: 0 9px; }
+  #btnJobs > span { display: none; }  /* solo el icono y el número (title dice «Cola de transcripciones») */
+  .live-chip [data-rec-clock] { display: none; }  /* el reloj ya va en «Parar · …» */
+  .meet-chip { padding: 0 10px; font-size: 12.5px; }
+  .meet-chip .mc-en { display: none; }  /* «Teams · Tomar Notas»: el icono del teléfono ya dice que es una llamada */
+  .rec-btn { padding: 0 12px; }
+}
+@media (max-width: 900px) {
+  .aj-grid { grid-template-columns: 136px minmax(0, 1fr); }
+  .aj-main { padding: 6px 16px 16px; }
+  .pj-tabla { min-width: 540px; }
+}

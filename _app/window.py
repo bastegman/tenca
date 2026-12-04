@@ -219,6 +219,9 @@ FRACCION = 0.85        # del area de trabajo del monitor, la primera vez
 HOLGURA = 16           # px logicos: los bordes invisibles de Windows 10/11 (~7 por lado) y una ventana encajada a media
 #                        pantalla sobresalen un poco del area de trabajo; no por eso deja de caber
 GEOMETRIA_FILE = "ventana.json"
+# otra copia, abierta a mano mientras esta (la del arranque con Windows, oculta) aun no contestaba, pide la ventana
+# dejando este fichero en DATA_DIR (instancia.show_running); la ventana lo mira al crearse (_mostrar_pedido)
+MOSTRAR_PEDIDO = "mostrar.pedido"
 
 
 def _cabe(r, a, margen):
@@ -244,13 +247,14 @@ def geometria(areas, dpi, guardada=None, preferida=0):
     try:
         r = tuple(int(g[k]) for k in ("x", "y", "ancho", "alto"))
         mismo_dpi = int(g.get("dpi") or 0) == int(dpi or 96)
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, OverflowError):  # OverflowError: Infinity en el json
         r, mismo_dpi = None, False
     if r and mismo_dpi and r[2] > 0 and r[3] > 0:
         for a in areas:
-            if _cabe(r, a, round(HOLGURA * esc)):
-                mn = minimo(a)
-                return {"x": r[0], "y": r[1], "ancho": max(r[2], mn[0]), "alto": max(r[3], mn[1]), "min": mn,
+            mn = minimo(a)
+            rr = (r[0], r[1], max(r[2], mn[0]), max(r[3], mn[1]))  # mas pequena que el minimo de ahora: crece
+            if _cabe(rr, a, round(HOLGURA * esc)):  # y tiene que seguir cabiendo
+                return {"x": rr[0], "y": rr[1], "ancho": rr[2], "alto": rr[3], "min": mn,
                         "max": bool(g.get("max")), "origen": "guardada"}
     a = areas[preferida if 0 <= (preferida or 0) < len(areas) else 0]
     mn = minimo(a)
@@ -259,6 +263,25 @@ def geometria(areas, dpi, guardada=None, preferida=0):
     pequena = a[2] < round(TAM_MIN[0] * esc) or a[3] < round(TAM_MIN[1] * esc)
     return {"x": a[0] + (a[2] - ancho) // 2, "y": a[1] + (a[3] - alto) // 2, "ancho": ancho, "alto": alto, "min": mn,
             "max": pequena, "origen": "calculada"}
+
+
+def mostrar_pedido(data_dir):
+    """¿Otra copia (el acceso directo pulsado a mano) ha pedido la ventana mientras esta arrancaba y aun no
+    contestaba? Deja MOSTRAR_PEDIDO en DATA_DIR (instancia.show_running) y se va. Se consume siempre; una de hace mas
+    de PENDING_MAX s no cuenta (de otra sesion)."""
+    path = os.path.join(data_dir, MOSTRAR_PEDIDO)
+    try:
+        hace = time.time() - os.path.getmtime(path)
+    except OSError:
+        return False
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    if 0 <= hace < PENDING_MAX:
+        log(f"   se ha pedido la ventana hace {hace:.0f} s, mientras arrancaba: se enseña")
+        return True
+    return False
 
 
 def leer_geometria(data_dir):
@@ -494,9 +517,10 @@ class Window:
         except Exception:
             log_exc()
         finally:
+            pedido = self._mostrar_pedido()  # otra copia se canso de esperar a que esta contestara (arranque lento)
             with self._lock:
                 self.shown_once, self._pending_since = True, None
-                front, self.want_front = self.want_front, False
+                front, self.want_front = self.want_front or pedido, False
             if front:  # el acceso directo se pulso otra vez mientras se abria
                 log("   se ha vuelto a abrir mientras arrancaba: la ventana se trae al frente")
                 try:
@@ -517,6 +541,8 @@ class Window:
         if not (WINDOWS and self.hwnd) or self.quitting:
             return False
         log("   sin icono en la bandeja: la ventana queda minimizada en la barra de tareas")
+        self._vista = True  # restaurarla desde la barra de tareas no pasa por show(): la marca, aqui
+        self.set_capture(self._capture_pref(), quiet_off=True)
 
         def aqui():
             import ctypes
@@ -562,6 +588,49 @@ class Window:
         except Exception:
             log_exc()
             return None
+
+    def _mostrar_pedido(self):
+        return mostrar_pedido(self.data_dir)
+
+    def _encajar(self):
+        """Antes de ensenar una ventana creada oculta: si ya no cabe entera en ningun monitor (se creo con otros
+        monitores: el portatil en el dock al entrar en Windows), el tamano y el sitio de la primera vez en el monitor
+        del raton. True si cabia o se ha puesto."""
+        form = getattr(self.w, "native", None) if self.w is not None else None
+        if form is None:
+            return True
+        try:
+            areas, raton = monitores()
+            if not areas:
+                return True
+            dpi = dpi_de(self._form_hwnd(form))
+            estado = _estado_form(getattr(form, "WindowState", None))
+            b = form.Bounds if estado == "Normal" else form.RestoreBounds
+            r = (int(b.X), int(b.Y), int(b.Width), int(b.Height))
+            if any(_cabe(r, a, round(HOLGURA * dpi / 96)) for a in areas):
+                return True
+            g = geometria(areas, dpi, None, raton)
+            log(f"ventana: ya no cabe ({r[2]}×{r[3]} en ({r[0]}, {r[1]})); pasa a {g['ancho']}×{g['alto']} en "
+                f"({g['x']}, {g['y']}){' maximizada' if g['max'] else ''}")
+            wf = _winforms()
+
+            def aqui():
+                if _estado_form(getattr(form, "WindowState", None)) != "Normal":
+                    form.WindowState = wf.FormWindowState.Normal
+                form.MinimumSize = wf.Size(*g["min"])
+                form.SetBounds(g["x"], g["y"], g["ancho"], g["alto"])
+                if g["max"]:
+                    form.WindowState = wf.FormWindowState.Maximized
+            if getattr(form, "InvokeRequired", False):
+                import System
+                form.Invoke(System.Action(aqui))
+            else:
+                aqui()
+            self.geometria = dict(g, dpi=dpi)
+            return True
+        except Exception:
+            log_exc()
+            return False
 
     def _comprobar_geometria(self):
         """Ya creada: si WinForms la ha dejado de otro tamaño o en otro sitio que el puesto en before_show (al ensenarla
@@ -959,10 +1028,13 @@ class Window:
             log(f"la ventana propia no se ha enseñado en {PENDING_MAX:.0f} s: se abre en Edge")
             return False
         try:
-            self.w.show()  # Show() + Activate()
-            if self.oculta and not self._vista:  # la primera vez tras crearse oculta: pywebview la hizo «layered»
-                self._vista = True              # (Opacity 0 y 1) al crearla; la marca de no capturar, otra vez
+            if self.oculta and not self._vista:  # la primera vez tras crearse oculta (puede ser horas despues)
+                self._vista = True
+                # pywebview la hizo «layered» (Opacity 0 y 1) al crearla: la marca de no capturar otra vez, antes de
+                # que se vea el primer fotograma; y los monitores pueden haber cambiado (dock, tapa): que quepa
                 self.set_capture(self._capture_pref(), quiet_off=True)
+                self._encajar()
+            self.w.show()  # Show() + Activate()
             self._to_front()
             return True
         except Exception:

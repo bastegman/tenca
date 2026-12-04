@@ -113,7 +113,7 @@ from app_ajustes import (  # noqa: F401 (fachada: server.X sigue valiendo)
 from app_voces import (  # noqa: F401 (fachada: server.X sigue valiendo)
     Voces)
 from app_conservar import Conservar  # punto 17 del review: qué pasa con el audio de cada reunión
-from window import Window, set_app_id
+from window import Window, mostrar_pedido, set_app_id
 # fachada: lo que server.py importaba antes de partirse (15/11/2026) y ya no usa aqui sigue siendo server.X (tests y
 # ramas que lo parchean o lo leen)
 import contextlib  # noqa: F401,E402
@@ -595,7 +595,7 @@ def main():
         else:
             WINDOW = None
             _compartir("WINDOW")
-            if oculta:
+            if oculta and not mostrar_pedido(DATA_DIR):
                 log("no se pudo crear la ventana propia (detalle arriba); arranque con Windows: no se abre nada (el "
                     "acceso directo la abre en Edge)")
             else:
@@ -609,7 +609,7 @@ def main():
         return
     WINDOW = None
     _compartir("WINDOW")
-    if oculta and not no_browser:
+    if oculta and not no_browser and not mostrar_pedido(DATA_DIR):
         log("arranque con Windows: sin ventana propia, no se abre Edge (el acceso directo la abre)")
     elif not no_browser:
         threading.Timer(0.3, open_ui, kwargs={"inicio": True}).start()

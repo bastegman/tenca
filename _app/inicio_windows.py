@@ -103,11 +103,11 @@ def lnk_con_arg(data, arg=ARG_OCULTA):
     except struct.error:
         return None
     ini, fin = campos[0x20]
-    viejo = data[ini + 2:fin].decode("utf-16-le" if uni else "latin-1", "replace") if fin > ini else ""
+    viejo = data[ini + 2:fin].decode("utf-16-le" if uni else "latin-1", "surrogatepass") if fin > ini else ""
     if arg in viejo.split():
         return bytes(data)
     nuevo = f"{viejo.rstrip()} {arg}" if viejo.strip() else arg
-    raw = nuevo.encode("utf-16-le") if uni else nuevo.encode("latin-1", "replace")
+    raw = nuevo.encode("utf-16-le", "surrogatepass") if uni else nuevo.encode("latin-1", "replace")
     n = len(raw) // 2 if uni else len(raw)
     if n > 0xFFFF:
         return None
@@ -125,16 +125,17 @@ def _copia_de_inicio(origen):
 
 
 def _escribir_copia(origen, destino):
+    """Escribe la copia en su sitio, como hacia shutil.copy2. Sin fichero temporal al lado: en la carpeta Inicio,
+    Windows abre al entrar todo lo que haya (un «Tenca.lnk.tmp» que quedara preguntaria con que abrirlo); y con la
+    carpeta redirigida a otra unidad un rename desde fuera no vale."""
     data = _copia_de_inicio(origen)
     os.makedirs(os.path.dirname(destino), exist_ok=True)
-    tmp = destino + ".tmp"
-    with open(tmp, "wb") as f:
+    with open(destino, "wb") as f:
         f.write(data)
     try:
-        shutil.copystat(origen, tmp)  # como copy2: las fechas del de Inicio
+        shutil.copystat(origen, destino)  # como copy2: las fechas del de Inicio
     except OSError:
         pass
-    os.replace(tmp, destino)
 
 
 def lanzado_desde_lnk():

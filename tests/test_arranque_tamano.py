@@ -116,6 +116,22 @@ class GeometriaTests(unittest.TestCase):
         grande_en_pequena = {"x": 0, "y": 0, "ancho": 1500, "alto": 920, "dpi": 96}
         self.assertEqual(window.geometria(solo_portatil, 96, grande_en_pequena)["origen"], "calculada")
 
+    def test_guardada_mas_pequena_que_el_minimo_junto_al_borde_recalcula(self):
+        a = (0, 0, 1366, 728)
+        guardada = {"x": 976, "y": 100, "ancho": 380, "alto": 400, "dpi": 96}  # crecería a 900 y se saldría
+        g = window.geometria([a], 96, guardada)
+        self.assertEqual(g["origen"], "calculada")
+        self.cabe(g, a)
+        lejos = dict(guardada, x=100)  # crece a 900×600 y sigue cabiendo: guardada, con el mínimo
+        g = window.geometria([a], 96, lejos)
+        self.assertEqual((g["origen"], g["ancho"], g["alto"]), ("guardada", 900, 600))
+
+    def test_infinito_en_el_json(self):
+        a = (0, 0, 1920, 1040)
+        for raro in (float("inf"), float("nan"), 1e999):
+            g = window.geometria([a], 96, {"x": 0, "y": 0, "ancho": raro, "alto": 700, "dpi": 96})
+            self.assertEqual(g["origen"], "calculada", raro)
+
     def test_otro_dpi_recalcula(self):
         a = (0, 0, 1920, 1032)
         guardada = {"x": 100, "y": 50, "ancho": 1500, "alto": 900, "dpi": 96}
@@ -258,6 +274,48 @@ class VentanaTests(unittest.TestCase):
             v.request_show()
         marca.assert_called_once_with(False, quiet_off=True)  # el ajuste (aquí apagado), una vez
         self.assertEqual(w.hechos, ["show", "show"])
+
+    def test_oculta_la_marca_va_antes_del_primer_fotograma(self):
+        v, w = self.ventana(oculta=True)
+        orden = []
+        w.show = lambda: orden.append("show")
+        with mock.patch.object(v, "set_capture", side_effect=lambda *a, **k: orden.append("marca")):
+            v.request_show()
+        self.assertEqual(orden, ["marca", "show"])
+
+    def test_oculta_si_cambiaron_los_monitores_se_encaja_al_ensenarla(self):
+        v, w = self.ventana(oculta=True, monitores=([(0, 0, 2560, 1400)], 0))  # al entrar, en el dock
+        self.assertEqual(w.native.puesto[2:], (1500, 920))
+        with mock.patch.object(window, "monitores", return_value=([(0, 0, 1366, 728)], 0)):  # ya sin el dock
+            self.assertEqual(v.request_show(), "shown")
+        g = window.geometria([(0, 0, 1366, 728)], 96)
+        self.assertEqual(w.native.puesto, (g["x"], g["y"], g["ancho"], g["alto"]))
+        self.assertIn("show", w.hechos)
+        with mock.patch.object(window, "monitores", return_value=([(0, 0, 2560, 1400)], 0)):
+            v2, w2 = self.ventana(oculta=True, monitores=([(0, 0, 2560, 1400)], 0))
+            antes = w2.native.puesto
+            v2.request_show()  # mismos monitores: no se toca
+        self.assertEqual(w2.native.puesto, antes)
+
+    def test_pedida_por_otra_copia_mientras_arrancaba_se_ensena(self):
+        import instancia
+        with mock.patch.object(instancia, "log"):
+            self.assertTrue(instancia.pedir_ventana(self.datos))
+        _, w = self.ventana(oculta=True)
+        self.assertIn("show", w.hechos)
+        self.assertFalse(os.path.exists(os.path.join(self.datos, window.MOSTRAR_PEDIDO)))  # consumida
+        _, w = self.ventana(oculta=True)  # la siguiente vez, ya no
+        self.assertEqual(w.hechos, [])
+
+    def test_peticion_vieja_no_cuenta(self):
+        path = os.path.join(self.datos, window.MOSTRAR_PEDIDO)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("1")
+        viejo = time.time() - window.PENDING_MAX - 5
+        os.utime(path, (viejo, viejo))
+        _, w = self.ventana(oculta=True)
+        self.assertEqual(w.hechos, [])
+        self.assertFalse(os.path.exists(path))
 
     def test_sin_oculta_como_siempre(self):
         _, w = self.ventana(oculta=False)
@@ -636,6 +694,21 @@ class ArranqueOcultoE2ETests(unittest.TestCase):
         n = len(a.eventos_de("show"))
         self.assertTrue(a.mostrar().get("ok"))
         self.assertTrue(a.esperar(lambda: len(a.eventos_de("show")) > n, 20))
+        self.assertIsNone(p1.poll())
+
+    def test_a_mano_mientras_la_oculta_aun_no_contesta(self):
+        """Revisor (P1): al entrar en Windows la copia oculta tarda más de lo que espera el acceso directo (8 s) en
+        contestar; el clic a mano no se pierde: la ventana sale al crearse."""
+        a = self.arranques()
+        p1 = a.lanzar(chuleta_falso_args="--oculta", chuleta_falso_importar=14)  # importar pywebview, lento
+        time.sleep(1.0)
+        p2 = a.lanzar()  # el menú Inicio, a mano
+        self.assertTrue(a.esperar(lambda: p2.poll() is not None, 60), a.log()[-3000:])
+        self.assertTrue(a.esperar(lambda: a.eventos_de("ventana"), 90), a.log()[-3000:])
+        self.assertTrue(a.esperar(lambda: a.eventos_de("show"), 20), a.log()[-3000:])
+        self.assertEqual(len(a.eventos_de("oculta")), 1)
+        self.assertEqual(a.eventos_de("edge"), [])
+        self.assertIn("mientras arrancaba: se enseña", a.log())
         self.assertIsNone(p1.poll())
 
     def test_sin_ventana_propia_oculta_no_abre_edge(self):

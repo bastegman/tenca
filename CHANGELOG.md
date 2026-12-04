@@ -24,6 +24,11 @@ está en este repositorio. «Desarrollo y CI» es para quien mantiene el reposit
   maximizada. Al cerrarla (u ocultarla, o al apagar) recuerda su tamaño, su sitio y si estaba maximizada, y la
   siguiente vez se abre igual si sigue cabiendo entera en algún monitor con el mismo escalado; si no (otro monitor,
   otra resolución), vuelve al cálculo. Se guarda en `%LOCALAPPDATA%\AudiosApp\ventana.json`.
+- **La interfaz, en ventanas pequeñas:** a 900×600 y hasta 800×560 nada se parte ni se sale: la cabecera queda en
+  una línea también en una llamada y grabando (sin «Ctrl K», la Cola solo con su icono y su número, «EN VIVO» sin el
+  reloj, que ya va en «Parar · …», y el aviso de la llamada como «Teams · Tomar Notas»), la tabla de Reuniones cabe
+  con el lateral abierto y Ajustes, sin scroll lateral. Por encima de 1.100 px de ancho se ve igual que antes.
+  `test_ui_tamanos` lo comprueba a 1280×720, 1024×640, 900×600 y 800×560 en 26 vistas.
 
 ### Al colgar para sola, los audios a la papelera a los 3 días y los nombres bien puestos (29/11/2026)
 

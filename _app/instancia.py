@@ -320,6 +320,20 @@ def _holder_is_port_owner():
         return False
 
 
+def pedir_ventana(data_dir):
+    """Deja en DATA_DIR la peticion de ensenar la ventana (window.MOSTRAR_PEDIDO) para una copia que aun no contesta:
+    si es la del arranque con Windows, que se crea oculta, la ensena al crearse (Window._mostrar_pedido)."""
+    from window import MOSTRAR_PEDIDO
+    try:
+        os.makedirs(data_dir, exist_ok=True)
+        with open(os.path.join(data_dir, MOSTRAR_PEDIDO), "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+        return True
+    except OSError:
+        log_exc()
+        return False
+
+
 def show_running(no_browser, estado="app"):
     """Esta copia sobra (la app ya corre, o se esta abriendo en otra copia): le pide su ventana y termina. Sin
     respuesta de la otra (`estado` distinto de "app": aun no sirve), nada: su ventana saldra sola al terminar de
@@ -328,6 +342,8 @@ def show_running(no_browser, estado="app"):
     if estado != "app":
         log(f"otra copia tiene la marca y no contesta ({estado}): si se está abriendo, su ventana saldrá sola · pid "
             f"{os.getpid()}")
+        if not no_browser:
+            pedir_ventana(DATA_DIR)  # la del arranque con Windows (oculta) no saldria sola: que la ensene al crearla
         pid, hace = instance_holder(DATA_DIR, PORT)
         if pid:
             log(f"   la otra copia: pid {pid}, desde hace {hace} s")

@@ -1266,7 +1266,8 @@ async function importFiles(files, folder) {
 function renderMeetChip() {
   const c = $('#meetChip'), m = S.rec && S.rec.meeting;
   c.classList.toggle('hidden', !m || !!S.rec.recording);
-  if (m) c.innerHTML = `${I.phone}${esc(m)} en llamada · <b><i class="recdot"></i>Tomar Notas</b>`;
+  // el texto en un solo hijo del chip (inline-flex con gap): así «en llamada» se puede ocultar en ventana estrecha
+  if (m) c.innerHTML = `${I.phone}<span>${esc(m)}<span class="mc-en"> en llamada</span> · </span><b><i class="recdot"></i>Tomar Notas</b>`;
   // con qué grabaría: el mismo plan que Ctrl+Alt+R y la tarjeta (/api/grabar/plan), una vez por llamada
   if (m && !S.rec.recording && S.meetPlanDe !== m) {
     S.meetPlanDe = m;
