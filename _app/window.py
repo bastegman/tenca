@@ -543,7 +543,8 @@ class Window:
         if not (WINDOWS and self.hwnd) or self.quitting:
             return False
         log("   sin icono en la bandeja: la ventana queda minimizada en la barra de tareas")
-        self._vista = True  # restaurarla desde la barra de tareas no pasa por show(): la marca, aqui
+        # restaurarla desde la barra de tareas no pasa por show(): la marca, aqui (show() la vuelve a poner igual, y
+        # encaja y maximiza, si se abre por el acceso directo)
         self.set_capture(self._capture_pref(), quiet_off=True)
 
         def aqui():

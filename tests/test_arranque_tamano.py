@@ -244,8 +244,10 @@ class VentanaTests(unittest.TestCase):
     def setUp(self):
         self.datos = tempfile.mkdtemp(prefix="tenca-ventana-")
         self.addCleanup(shutil.rmtree, self.datos, True)
+        # _minimizada, de serie con un doble: en Windows (CI) haría ShowWindow sobre el hwnd de mentira de _Handle
         for p in (mock.patch.object(window, "log"), mock.patch.object(window, "_winforms", return_value=_WF),
-                  mock.patch.object(window, "dpi_de", return_value=96)):
+                  mock.patch.object(window, "dpi_de", return_value=96),
+                  mock.patch.object(window.Window, "_minimizada", return_value=False)):
             p.start()
             self.addCleanup(p.stop)
 
