@@ -118,8 +118,11 @@ grabaciones, transcripciones y notas se guardan en la carpeta de Tenca, `%USERPR
    pone en los iconos ocultos, la flecha `^`, y se puede arrastrar junto al reloj). Cerrar la ventana la deja ahí, en
    segundo plano (el atajo `Ctrl+Alt+R` sigue funcionando): un clic en el icono o el acceso directo la vuelven a abrir.
    Para salir del todo: clic derecho en el icono → Salir (o ⚙ Ajustes → Ayuda → Apagar Tenca). El mismo menú tiene
-   «Arrancar con Windows» (copia el acceso directo del menú Inicio en la carpeta Inicio de Windows; apagado por
-   defecto). Sin WebView2 (la app se abre en Edge) no hay icono: se apaga desde Ajustes.
+   «Arrancar con Windows» (copia el acceso directo del menú Inicio en la carpeta Inicio de Windows con `--oculta`:
+   al entrar en Windows Tenca arranca solo con su icono, sin abrir la ventana; apagado por defecto). Sin WebView2 (la
+   app se abre en Edge) no hay icono: se apaga desde Ajustes.
+   La ventana se abre a la medida de la pantalla (el 85 % del área de trabajo del monitor, como mucho 1500×920) y
+   recuerda su tamaño y su sitio mientras sigan cabiendo en algún monitor.
 5. Para actualizar, descarga el zip del último Release (como en el paso 1), descomprímelo y ejecuta su `INSTALAR.bat`:
    encuentra la instalación anterior (por Aplicaciones instaladas, por su acceso directo o en su carpeta propia, también
    con los nombres anteriores de la app, «Chuleta» y «Notas») y la actualiza en su carpeta con tus grabaciones (nunca

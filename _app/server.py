@@ -42,6 +42,7 @@ from api import (  # noqa: F401 (fachada: server.X sigue valiendo)
 from diagnostico import (  # noqa: F401 (fachada: server.X sigue valiendo)
     DIAG_CHECKS, DIAG_CODES, diag_codes, diag_exceptions, DIAG_FREE, _DIAG_HEAD, _DIAG_INNER, diag_line, DIAG_LINES,
     DIAG_MAX, _diag_meeting_app, DIAG_MODELS, _DIAG_RX, _diag_rx, _diag_value, KEY_LIKE, masked, scrub)
+from inicio_windows import arranque_de_windows  # «Arrancar con Windows» sin abrir la ventana (04/12/2026)
 from inicio_windows import (  # noqa: F401 (fachada: server.X sigue valiendo)
     inicio_windows_al_dia, inicio_windows_leer, inicio_windows_poner, _lnk_apunta_a, _lnk_cadenas, shell_folder,
     _startup_antiguos, STARTUP_APPROVED, _startup_aprobado_copiar, _startup_lnks, _startup_quitar)
@@ -493,6 +494,9 @@ def main():
     setup_logging(DATA_DIR)
     fallos.ganchos()  # lo que se escape de un hilo o del principal, a server.log (punto 33)
     no_browser = "--no-browser" in sys.argv
+    # el acceso directo de la carpeta Inicio (--oculta, o de respaldo el propio .lnk): la app arranca en la bandeja sin
+    # abrir la ventana, y si ya corre no la ensena
+    oculta = arranque_de_windows()
     os.environ["CHULETA_DATOS"] = DATA_DIR  # el aviso flotante (proceso hijo) lee ahi sesion.token, tambien con --data
     # instancia unica, antes que el puerto: un segundo lanzamiento (doble clic, o el acceso directo otra vez porque la
     # ventana tarda) lo sabe al instante, aunque la primera copia aun no conteste
@@ -513,11 +517,15 @@ def main():
                 log("   la versión anterior se ha cerrado pero su marca de instancia sigue: se continúa sin ella")
                 instancia = None
     if instancia is False and estado != "otra_version":  # esta app ya corre o se esta abriendo en otra copia
+        if oculta:
+            log(f"arranque con Windows: {APP_NAME} ya estaba abierta; no se enseña su ventana · pid {os.getpid()}")
+            return
         show_running(no_browser, estado)
         return
     srv = None if estado == "app" else reserve_port()  # el puerto, antes de App() (P1-13)
     if srv is None:
-        show_running(no_browser)
+        if not oculta:
+            show_running(no_browser)
         return
     fallos.instalar(DATA_DIR)  # ya es LA app: faulthandler a fallos-graves.log (punto 33)
     try:
@@ -572,7 +580,7 @@ def main():
     WINDOW = None if no_browser else Window(ui_url(), DATA_DIR, ico,
                                             hide_from_capture=lambda: ocultar_al_compartir(Handler.app.settings.get()),
                                             tema=lambda: tema_avisos(Handler.app.settings.get()),
-                                            tray=make_tray(ico))
+                                            tray=make_tray(ico), oculta=oculta)
     _compartir("WINDOW")
     inicio_windows_al_dia()
     if WINDOW is not None and WINDOW.available:
@@ -585,10 +593,14 @@ def main():
                 return
             log("la ventana se ha cerrado sin apagar: la app sigue en segundo plano")
         else:
-            log("no se pudo abrir la ventana propia (detalle arriba): se abre en Edge")
             WINDOW = None
             _compartir("WINDOW")
-            open_ui(inicio=True)
+            if oculta:
+                log("no se pudo crear la ventana propia (detalle arriba); arranque con Windows: no se abre nada (el "
+                    "acceso directo la abre en Edge)")
+            else:
+                log("no se pudo abrir la ventana propia (detalle arriba): se abre en Edge")
+                open_ui(inicio=True)
         try:
             while True:  # el servidor sigue en su hilo; con consola, Ctrl+C sale
                 time.sleep(1)
@@ -597,7 +609,9 @@ def main():
         return
     WINDOW = None
     _compartir("WINDOW")
-    if not no_browser:
+    if oculta and not no_browser:
+        log("arranque con Windows: sin ventana propia, no se abre Edge (el acceso directo la abre)")
+    elif not no_browser:
         threading.Timer(0.3, open_ui, kwargs={"inicio": True}).start()
     try:
         srv.serve_forever()

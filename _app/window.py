@@ -17,6 +17,14 @@ ventana mas de Edge. Si pywebview no esta instalado o no puede crear la ventana,
   - Desde que se crea Window hasta que la ventana se ensena (evento shown) esta «en camino» (pending): en un PC lento
     son decenas de segundos y el usuario vuelve a pulsar el acceso directo. Si en ese rato otra copia pide
     /api/mostrar, no se abre Edge (la doble apertura del 02/11/2026): la ventana sale sola y se trae al frente.
+  - Arranque con Windows (04/12/2026): el acceso directo de la carpeta Inicio pasa --oculta (inicio_windows.py) y la
+    ventana se crea oculta (hidden de pywebview): la app queda en la bandeja hasta que se abre a mano (icono, menu
+    Inicio, ABRIR TENCA.bat) o la abre ella misma (avisos del directo, fin de llamada...), que pasan por show() como
+    tras cerrar con la X. Sin icono en la bandeja sale minimizada en la barra de tareas: nunca invisible del todo.
+  - Tamano (04/12/2026): la primera vez, el 85 % del area de trabajo del monitor (sin la barra de tareas), con tope de
+    1500×920 y minimo de 900×600 en px logicos, centrada; si el area es menor que el minimo, el minimo baja y se
+    maximiza. Al ocultar o apagar se guarda en DATA_DIR\\ventana.json y la siguiente vez se restaura si sigue cabiendo
+    entera en algun monitor con el mismo DPI (si no, otra vez el calculo). Se aplica en before_show, sobre la Form.
   - Ocultarse al compartir pantalla (como otras apps de notas): SetWindowDisplayAffinity con WDA_EXCLUDEFROMCAPTURE en
     la ventana de nivel superior, que tapa tambien lo que pinta WebView2 dentro (comprobado con capturas en
     windows-real).
@@ -202,6 +210,152 @@ def get_dark_title(hwnd):
         else None
 
 
+# --- el tamano de la ventana (04/12/2026: «el tamaño de la pantalla suele estar mal, que sea responsive»). Antes,
+# 1500×920 siempre: con el escalado de Windows al 125-150 % en un portatil no cabia. Todo en px del proceso (los que dan
+# GetMonitorInfo y la Form; pywebview deja el proceso «system DPI aware») y la escala = DPI de la ventana / 96
+TAM_MAX = (1500, 920)  # px logicos (CSS): mas no hace falta
+TAM_MIN = (900, 600)   # px logicos: lo minimo en que la interfaz se ve entera (test_ui_tamanos)
+FRACCION = 0.85        # del area de trabajo del monitor, la primera vez
+HOLGURA = 16           # px logicos: los bordes invisibles de Windows 10/11 (~7 por lado) y una ventana encajada a media
+#                        pantalla sobresalen un poco del area de trabajo; no por eso deja de caber
+GEOMETRIA_FILE = "ventana.json"
+
+
+def _cabe(r, a, margen):
+    """¿El rectangulo r (x, y, ancho, alto) cabe entero en el area a, con `margen` px de holgura por cada lado?"""
+    return (r[0] >= a[0] - margen and r[1] >= a[1] - margen and r[0] + r[2] <= a[0] + a[2] + margen
+            and r[1] + r[3] <= a[1] + a[3] + margen)
+
+
+def geometria(areas, dpi, guardada=None, preferida=0):
+    """Donde y como de grande se abre la ventana. areas: [(x, y, ancho, alto)] el area de trabajo de cada monitor (sin
+    la barra de tareas) en px del proceso; dpi: el de la ventana (96 = 100 %); guardada: lo de ventana.json o None;
+    preferida: el monitor de la primera vez (el del raton). Devuelve {x, y, ancho, alto, min: (ancho, alto), max,
+    origen: "guardada"|"calculada"} en px del proceso, o None sin monitores (entonces, lo de pywebview)."""
+    areas = [tuple(int(v) for v in a) for a in areas or () if len(a) == 4 and a[2] > 0 and a[3] > 0]
+    if not areas:
+        return None
+    esc = (dpi or 96) / 96.0
+
+    def minimo(a):  # el minimo de la interfaz, o el area entera si es mas pequena: nunca se sale de la pantalla
+        return min(round(TAM_MIN[0] * esc), a[2]), min(round(TAM_MIN[1] * esc), a[3])
+
+    g = guardada if isinstance(guardada, dict) else {}
+    try:
+        r = tuple(int(g[k]) for k in ("x", "y", "ancho", "alto"))
+        mismo_dpi = int(g.get("dpi") or 0) == int(dpi or 96)
+    except (KeyError, TypeError, ValueError):
+        r, mismo_dpi = None, False
+    if r and mismo_dpi and r[2] > 0 and r[3] > 0:
+        for a in areas:
+            if _cabe(r, a, round(HOLGURA * esc)):
+                mn = minimo(a)
+                return {"x": r[0], "y": r[1], "ancho": max(r[2], mn[0]), "alto": max(r[3], mn[1]), "min": mn,
+                        "max": bool(g.get("max")), "origen": "guardada"}
+    a = areas[preferida if 0 <= (preferida or 0) < len(areas) else 0]
+    mn = minimo(a)
+    ancho = max(mn[0], min(round(a[2] * FRACCION), round(TAM_MAX[0] * esc), a[2]))
+    alto = max(mn[1], min(round(a[3] * FRACCION), round(TAM_MAX[1] * esc), a[3]))
+    pequena = a[2] < round(TAM_MIN[0] * esc) or a[3] < round(TAM_MIN[1] * esc)
+    return {"x": a[0] + (a[2] - ancho) // 2, "y": a[1] + (a[3] - alto) // 2, "ancho": ancho, "alto": alto, "min": mn,
+            "max": pequena, "origen": "calculada"}
+
+
+def leer_geometria(data_dir):
+    try:
+        with open(os.path.join(data_dir, GEOMETRIA_FILE), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def guardar_geometria(data_dir, d):
+    """ventana.json, entero o nada (un apagado a medias no deja un fichero roto: se escribe aparte y se cambia)."""
+    path = os.path.join(data_dir, GEOMETRIA_FILE)
+    try:
+        os.makedirs(data_dir, exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        log_exc()
+        return False
+
+
+def monitores():
+    """([(x, y, ancho, alto)] el area de trabajo de cada monitor en px del proceso, indice del monitor del raton).
+    Solo Windows; fuera, ([], 0)."""
+    if not WINDOWS:
+        return [], 0
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                        ("dwFlags", wintypes.DWORD)]
+
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+        u.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+        u.MonitorFromPoint.restype = wintypes.HMONITOR
+        proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT),
+                                  wintypes.LPARAM)
+        u.EnumDisplayMonitors.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), proc, wintypes.LPARAM]
+        hs, areas = [], []
+
+        def cb(h, _hdc, _r, _l):
+            mi = MONITORINFO()
+            mi.cbSize = ctypes.sizeof(MONITORINFO)
+            if u.GetMonitorInfoW(h, ctypes.byref(mi)):
+                w = mi.rcWork
+                hs.append(h)
+                areas.append((w.left, w.top, w.right - w.left, w.bottom - w.top))
+            return True
+        u.EnumDisplayMonitors(None, None, proc(cb), 0)
+        pt = wintypes.POINT()
+        u.GetCursorPos(ctypes.byref(pt))
+        h = u.MonitorFromPoint(pt, 1)  # MONITOR_DEFAULTTOPRIMARY
+        return areas, (hs.index(h) if h in hs else 0)
+    except Exception:
+        log_exc()
+        return [], 0
+
+
+def dpi_de(hwnd):
+    """El DPI de la ventana (el que usa pywebview para pasar de px logicos a los del proceso); 96 si no se sabe."""
+    if not (WINDOWS and hwnd):
+        return 96
+    try:
+        import ctypes
+        d = int(ctypes.windll.user32.GetDpiForWindow(ctypes.c_void_p(hwnd)))
+        return d if d > 0 else 96
+    except Exception:
+        return 96
+
+
+def _estado_form(v):
+    """WindowState de WinForms tal como llegue de pythonnet (enum, «FormWindowState.X» o numero): Normal, Minimized o
+    Maximized."""
+    s = str(v if v is not None else "")
+    return {"0": "Normal", "1": "Minimized", "2": "Maximized"}.get(s, s.rsplit(".", 1)[-1])
+
+
+def _winforms():
+    """Size, FormStartPosition y FormWindowState de WinForms (pythonnet, ya cargado por pywebview). Solo Windows; los
+    tests lo cambian por dobles."""
+    import clr
+    clr.AddReference("System.Windows.Forms")
+    clr.AddReference("System.Drawing")
+    from System.Drawing import Size
+    from System.Windows.Forms import FormStartPosition, FormWindowState
+    return type("WinForms", (), {"Size": Size, "FormStartPosition": FormStartPosition,
+                                 "FormWindowState": FormWindowState})
+
+
 def renderer(wv):
     """El motor con que pywebview pintara la ventana: «edgechromium» (WebView2) o, si falta el runtime de WebView2,
     «mshtml» (el de Internet Explorer: la interfaz sale en blanco). None si no se sabe (entonces decide start(), que
@@ -238,8 +392,13 @@ def close_reason(v):
 class Window:
     """La ventana de la app. run() en el hilo principal; show() y destroy() valen desde cualquier hilo."""
 
-    def __init__(self, url, data_dir, ico_path, webview=None, tray=None, hide_from_capture=None, tema=None):
+    def __init__(self, url, data_dir, ico_path, webview=None, tray=None, hide_from_capture=None, tema=None,
+                 oculta=False):
         self.url, self.data_dir, self.ico_path = url, data_dir, ico_path
+        # arranque con Windows (--oculta): se crea sin ensenarse y queda en la bandeja hasta que se abre
+        self.oculta = bool(oculta)
+        self._vista = False  # con oculta: ya se ha ensenado alguna vez
+        self.geometria = None  # la aplicada al abrir (geometria()), para el log y los tests
         # ocultarse al compartir pantalla: un bool o una funcion que lo lee del ajuste (server.py); None, no se toca
         self.hide_from_capture = hide_from_capture
         self.capture_applied, self.capture_error = None, None  # lo que hay puesto ahora (None: aun nada)
@@ -286,8 +445,12 @@ class Window:
                 log(f"la ventana propia necesita WebView2 y pywebview usaría «{motor}» (¿falta el runtime de "
                     "WebView2?): se abre en Edge")
                 return False
-            self.w = wv.create_window(APP_NAME, self.url, width=1500, height=920, min_size=(900, 600),
-                                      text_select=True, zoomable=True)
+            # el tamano de verdad lo pone _aplicar_geometria en before_show (con la Form ya creada y su DPI); esto es
+            # lo de antes, por si no hubiera before_show
+            kw_tam = {"width": TAM_MAX[0], "height": TAM_MAX[1], "min_size": TAM_MIN}
+            if self.oculta:
+                kw_tam["hidden"] = True
+            self.w = wv.create_window(APP_NAME, self.url, text_select=True, zoomable=True, **kw_tam)
             self.w.events.closing += self._on_closing
             self.w.events.shown += self._on_shown
             before_show = getattr(self.w.events, "before_show", None)  # en el hilo de la ventana, antes de ensenarla
@@ -323,7 +486,11 @@ class Window:
                 self.set_capture(self._capture_pref(), quiet_off=True)
             if self.title_dark is None:  # igual con la barra de título
                 self.apply_title_theme()
-            log(f"ventana abierta ({'WebView2' if WINDOWS else 'pywebview'}; hwnd {self.hwnd})")
+            self._comprobar_geometria()
+            if self.oculta:
+                log(f"arranque con Windows: {APP_NAME} queda en la bandeja, sin abrir la ventana (hwnd {self.hwnd})")
+            else:
+                log(f"ventana abierta ({'WebView2' if WINDOWS else 'pywebview'}; hwnd {self.hwnd})")
         except Exception:
             log_exc()
         finally:
@@ -333,9 +500,120 @@ class Window:
             if front:  # el acceso directo se pulso otra vez mientras se abria
                 log("   se ha vuelto a abrir mientras arrancaba: la ventana se trae al frente")
                 try:
-                    self._to_front()
+                    if self.oculta:  # creada oculta: hay que ensenarla (show() la pide al hilo de la ventana)
+                        self.show()
+                    else:
+                        self._to_front()
                 except Exception:
                     log_exc()
+            elif self.oculta and not self.has_tray:  # sin icono, oculta del todo no la encontraria nadie
+                self._minimizada()
+
+    def _minimizada(self):
+        """Arranque oculto sin icono en la bandeja: la ventana minimizada en la barra de tareas, sin quitar el foco a
+        nadie (SW_SHOWMINNOACTIVE). En el hilo de la ventana (Invoke): asi va despues del Hide() con que pywebview
+        termina de crear una ventana oculta."""
+        form = getattr(self.w, "native", None) if self.w is not None else None
+        if not (WINDOWS and self.hwnd) or self.quitting:
+            return False
+        log("   sin icono en la bandeja: la ventana queda minimizada en la barra de tareas")
+
+        def aqui():
+            import ctypes
+            ctypes.windll.user32.ShowWindow(ctypes.c_void_p(self.hwnd), 7)
+        try:
+            if form is not None and getattr(form, "InvokeRequired", False):
+                import System
+                form.Invoke(System.Action(aqui))
+            else:
+                aqui()
+            return True
+        except Exception:
+            log_exc()
+            return False
+
+    # --- el tamano y el sitio de la ventana
+    def _form_hwnd(self, form):
+        try:
+            return int(form.Handle.ToInt64())
+        except Exception:
+            return self.hwnd
+
+    def _aplicar_geometria(self, form):
+        """En before_show (hilo de la ventana, la Form creada y aun sin ensenar): el tamano y el sitio de geometria(),
+        con lo guardado en ventana.json si sigue cabiendo. El minimo baja si el area de trabajo es mas pequena. Devuelve
+        la geometria aplicada o None (fuera de Windows o sin poder leer los monitores: lo de pywebview)."""
+        try:
+            areas, raton = monitores()
+            dpi = dpi_de(self._form_hwnd(form))
+            g = geometria(areas, dpi, leer_geometria(self.data_dir), raton)
+            if g is None:
+                return None
+            wf = _winforms()
+            form.MinimumSize = wf.Size(*g["min"])
+            form.StartPosition = wf.FormStartPosition.Manual
+            form.SetBounds(g["x"], g["y"], g["ancho"], g["alto"])
+            if g["max"]:
+                form.WindowState = wf.FormWindowState.Maximized
+            self.geometria = dict(g, dpi=dpi)
+            log(f"ventana: {g['ancho']}×{g['alto']} en ({g['x']}, {g['y']}){' maximizada' if g['max'] else ''} "
+                f"({g['origen']}; DPI {dpi}; {len(areas)} monitor{'es' if len(areas) != 1 else ''})")
+            return g
+        except Exception:
+            log_exc()
+            return None
+
+    def _comprobar_geometria(self):
+        """Ya creada: si WinForms la ha dejado de otro tamaño o en otro sitio que el puesto en before_show (al ensenarla
+        por primera vez reescala segun el DPI las Form con AutoScaleMode), se vuelve a poner, una vez y en el hilo de la
+        ventana; queda en el log con lo que habia. True si estaba bien o se ha corregido."""
+        g, form = self.geometria, getattr(self.w, "native", None) if self.w is not None else None
+        if not g or g.get("max") or form is None:
+            return True
+        try:
+            b = form.Bounds
+            hay = (int(b.X), int(b.Y), int(b.Width), int(b.Height))
+            quiero = (g["x"], g["y"], g["ancho"], g["alto"])
+            if hay == quiero:
+                return True
+            log(f"ventana: ha quedado {hay[2]}×{hay[3]} en ({hay[0]}, {hay[1]}); se vuelve a poner {quiero[2]}×"
+                f"{quiero[3]} en ({quiero[0]}, {quiero[1]})")
+            wf = _winforms()
+
+            def aqui():
+                form.MinimumSize = wf.Size(*g["min"])
+                form.SetBounds(*quiero)
+            if getattr(form, "InvokeRequired", False):
+                import System
+                form.Invoke(System.Action(aqui))
+            else:
+                aqui()
+            return True
+        except Exception:
+            log_exc()
+            return False
+
+    def _guardar_geometria(self):
+        """Al ocultar o apagar: el tamano y el sitio normales (los de antes de maximizar o minimizar) y si estaba
+        maximizada, en ventana.json. Lee propiedades de la Form que WinForms guarda (sin tocar el hilo de la ventana:
+        se llama tambien desde el apagado, con ese hilo esperando)."""
+        form = getattr(self.w, "native", None) if self.w is not None else None
+        if form is None or not self.shown_once:
+            return False
+        try:
+            estado = _estado_form(getattr(form, "WindowState", None))
+            b = form.Bounds if estado == "Normal" else form.RestoreBounds
+            r = [int(b.X), int(b.Y), int(b.Width), int(b.Height)]
+            if r[2] <= 0 or r[3] <= 0 or r[0] <= -30000 or r[1] <= -30000:  # minimizada sin sitio normal: nada
+                return False
+            d = {"x": r[0], "y": r[1], "ancho": r[2], "alto": r[3], "dpi": dpi_de(self._form_hwnd(form)),
+                 "max": estado == "Maximized"}
+            if d == leer_geometria(self.data_dir):
+                return True
+            return guardar_geometria(self.data_dir, d)
+        except Exception:
+            log_exc()
+            return False
 
     def _hook_native(self):
         """Manejadores propios de FormClosing y FormClosed en la Form de WinForms, despues de los de pywebview: son los
@@ -352,6 +630,8 @@ class Window:
         except Exception:
             log_exc()
             return False
+        if not self.shown_once:  # antes de ensenarla (o de crearla oculta): su tamano y su sitio (solo Windows)
+            self._aplicar_geometria(form)
         self._create_tray(form)
         # antes de ensenarla: que ni el primer fotograma salga en una reunion en la que ya se esta compartiendo
         self.set_capture(self._capture_pref(), quiet_off=True)
@@ -555,6 +835,7 @@ class Window:
         if self.ended:
             return
         self.ended = self.quitting = True
+        self._guardar_geometria()
         self._close_tray()  # aqui, en el hilo de la ventana: el apagado (otro hilo) esperaria a este, que espera
         texto = "Windows cierra la sesión o se apaga" if motivo == "WindowsShutDown" else "Windows ha pedido cerrar"
         log(f"{texto}: apagado limpio")
@@ -594,6 +875,7 @@ class Window:
         return self._hide()
 
     def _hide(self):
+        self._guardar_geometria()  # antes de ocultarla: la proxima vez se abre igual
         try:
             self.w.hide()
             log("ventana oculta: la app sigue en segundo plano (el acceso directo la vuelve a abrir)")
@@ -678,6 +960,9 @@ class Window:
             return False
         try:
             self.w.show()  # Show() + Activate()
+            if self.oculta and not self._vista:  # la primera vez tras crearse oculta: pywebview la hizo «layered»
+                self._vista = True              # (Opacity 0 y 1) al crearla; la marca de no capturar, otra vez
+                self.set_capture(self._capture_pref(), quiet_off=True)
             self._to_front()
             return True
         except Exception:
@@ -696,6 +981,8 @@ class Window:
 
     def destroy(self):
         """Cierra de verdad (apagar): run() vuelve en el hilo principal. Antes, el icono de la bandeja."""
+        if not (self.quitting or self.ended) and self.alive:
+            self._guardar_geometria()  # apagar: el tamano y el sitio de ahora, para la proxima vez
         self.quitting = True
         self._close_tray()
         if self.alive and self.w:

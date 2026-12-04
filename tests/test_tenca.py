@@ -820,7 +820,8 @@ class MigracionWindowsTests(unittest.TestCase):
                       + q(startup))
         self.assertEqual(os.listdir(startup), ["Tenca.lnk"], out)
         with open(os.path.join(progs, "Tenca.lnk"), "rb") as a, open(os.path.join(startup, "Tenca.lnk"), "rb") as b:
-            self.assertEqual(a.read(), b.read())  # la misma copia que pone la app (inicio_windows_al_dia no la toca)
+            # la misma copia; la app le añade --oculta al arrancar (inicio_windows_al_dia, test_arranque_tamano)
+            self.assertEqual(a.read(), b.read())
         self.assertIn("sigue activado", out)
 
     def test_arranque_no_toca_un_notas_lnk(self):

@@ -514,10 +514,10 @@ class VentanaRealTests(unittest.TestCase):
         self.out = open(os.path.join(self.data, "consola.txt"), "wb")
         self.p = None
 
-    def start(self, code=None, **env):
+    def start(self, code=None, args=(), **env):
         cmd = ["-c", code] if code else [os.path.join(APP, "server.py")]
-        self.p = subprocess.Popen([sys.executable, *cmd, "--port", str(self.port), "--data", self.data], cwd=APP,
-                                  stdout=self.out, stderr=subprocess.STDOUT, env=dict(os.environ, **env))
+        self.p = subprocess.Popen([sys.executable, *cmd, "--port", str(self.port), "--data", self.data, *args],
+                                  cwd=APP, stdout=self.out, stderr=subprocess.STDOUT, env=dict(os.environ, **env))
 
     def tearDown(self):
         if self.p is not None and self.p.poll() is None:
@@ -708,6 +708,79 @@ class VentanaRealTests(unittest.TestCase):
         while time.time() < end and not cond():
             time.sleep(0.2)
         return cond()
+
+    def rect_y_area(self, hwnd):
+        """(GetWindowRect de la ventana, rcWork del monitor en que está, DPI de la ventana), en px del proceso de la
+        prueba: hay que mirarlos con la misma conciencia de DPI que la app (pywebview la pone «system aware»)."""
+        from ctypes import wintypes
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                        ("dwFlags", wintypes.DWORD)]
+        u = ctypes.WinDLL("user32")
+        u.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+        u.MonitorFromWindow.restype = wintypes.HMONITOR
+        u.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+        u.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        r = wintypes.RECT()
+        u.GetWindowRect(hwnd, ctypes.byref(r))
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        u.GetMonitorInfoW(u.MonitorFromWindow(hwnd, 2), ctypes.byref(mi))
+        w = mi.rcWork
+        return (r.left, r.top, r.right, r.bottom), (w.left, w.top, w.right, w.bottom), u.GetDpiForWindow(hwnd)
+
+    def test_arranque_con_windows_oculta_y_cabe_en_la_pantalla(self):
+        """04/12/2026: con --oculta (el acceso directo de la carpeta Inicio) la app arranca con su icono en la bandeja
+        y la ventana creada pero sin enseñar; el icono la enseña, del tamaño del área de trabajo (no 1500×920 fijo);
+        oculta con la X guarda su tamaño y su sitio, y el siguiente arranque (normal) la abre así, visible."""
+        ctypes.windll.user32.SetProcessDPIAware()  # como la app: mismos px para comparar
+        self.start(args=("--oculta",))
+        hwnd = int(self.wait_log(r"queda en la bandeja, sin abrir la ventana \(hwnd (\d+)\)").group(1))
+        tray = int(self.wait_log(r"icono en la bandeja \(hwnd (\d+)\)").group(1))
+        m = self.wait_log(r"ventana: (\d+)×(\d+) en \((-?\d+), (-?\d+)\)( maximizada)? \(calculada")
+        u = ctypes.WinDLL("user32")
+        u.IsWindowVisible.argtypes = [ctypes.c_void_p]
+        time.sleep(4)  # la página carga en la ventana oculta; nada la enseña sola
+        self.assertFalse(u.IsWindowVisible(hwnd), self.read_log()[-3000:])
+        self.assertEqual(self.app_windows(self.p.pid), [], self.read_log()[-3000:])
+        self.assertEqual(self.edge_app_pids(), [])
+        self.assertNotIn("ventana abierta (WebView2", self.read_log())
+        for boton in (0x0201, 0x0202):  # clic en el icono de la bandeja
+            self.send(tray, 0x0800, 0, boton)
+        self.assertTrue(self.esperar(lambda: u.IsWindowVisible(hwnd)), self.read_log()[-3000:])
+        (l, t, r, b), (wl, wt, wr, wb), dpi = self.rect_y_area(hwnd)
+        h = round(16 * dpi / 96)  # bordes invisibles de Windows 10/11
+        detalle = f"ventana {(l, t, r, b)} área {(wl, wt, wr, wb)} DPI {dpi}\n" + self.read_log()[-2000:]
+        self.assertTrue(l >= wl - h and t >= wt - h and r <= wr + h and b <= wb + h, detalle)
+        if not m.group(5):
+            self.assertEqual((r - l, b - t), (int(m.group(1)), int(m.group(2))), detalle)
+        print(f"\n  ventana: {r - l}×{b - t} en un área de {wr - wl}×{wb - wt} (DPI {dpi})")
+        normal = (l, t, r - l, b - t)
+        u.IsZoomed.argtypes = [ctypes.c_void_p]
+        self.send(hwnd, 0x0112, 0xF030, 0)  # SC_MAXIMIZE: el botón de maximizar
+        self.assertTrue(self.esperar(lambda: u.IsZoomed(hwnd)), self.read_log()[-3000:])
+        ok, _ = self.send(hwnd, 0x0112, 0xF060, 0)  # la X: oculta y guarda el tamaño normal y «maximizada»
+        self.assertTrue(ok)
+        json_path = os.path.join(self.data, "ventana.json")
+        self.assertTrue(self.esperar(lambda: os.path.isfile(json_path)), self.read_log()[-3000:])
+        with open(json_path, encoding="utf-8") as f:
+            guardada = json.load(f)
+        self.assertEqual((guardada["x"], guardada["y"], guardada["ancho"], guardada["alto"], guardada["max"]),
+                         normal + (True,), guardada)
+        self.assertEqual(self.http("/api/apagar", b"{}").get("ok"), True)
+        self.assertEqual(self.p.wait(30), 0, self.read_log()[-3000:])
+        self.out.close()
+        self.out = open(os.path.join(self.data, "consola-2.txt"), "wb")
+        self.start()  # el acceso directo de siempre: visible, maximizada como se dejó y con su tamaño normal debajo
+        hwnd = int(self.wait_log(r"ventana abierta \(WebView2; hwnd (\d+)\)").group(1))
+        self.wait_log(r"ventana: \d+×\d+ en .* maximizada \(guardada")
+        self.assertTrue(self.esperar(lambda: u.IsWindowVisible(hwnd)), self.read_log()[-3000:])
+        self.assertTrue(u.IsZoomed(hwnd))
+        self.send(hwnd, 0x0112, 0xF120, 0)  # SC_RESTORE
+        self.assertTrue(self.esperar(lambda: not u.IsZoomed(hwnd)), self.read_log()[-3000:])
+        (l2, t2, r2, b2), _, _ = self.rect_y_area(hwnd)
+        self.assertEqual((l2, t2, r2 - l2, b2 - t2), normal, self.read_log()[-2000:])
 
     def test_bandeja_la_x_oculta_y_el_icono_la_vuelve_a_abrir(self):
         """Ítem 2: con la ventana propia, la app tiene icono en la bandeja. La X la oculta sin el aviso de

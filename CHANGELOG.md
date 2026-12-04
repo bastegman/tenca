@@ -10,6 +10,21 @@ nada de ningún proyecto concreto.
 empresa. Entre paréntesis va el número de cada hallazgo, el mismo que citan los commits; el informe de la auditoría no
 está en este repositorio. «Desarrollo y CI» es para quien mantiene el repositorio: no cambia nada en la app instalada.
 
+### Al entrar en Windows, sin abrir la ventana; y la ventana, a la medida de la pantalla (04/12/2026)
+
+- **Arrancar con Windows, sin ventana:** al iniciar sesión Tenca arranca con su icono en la bandeja y no abre la
+  ventana; se abre como siempre con el icono, el menú Inicio o `ABRIR TENCA.bat`, y ella misma la sigue abriendo
+  cuando hace falta (el aviso de fin de llamada, «Cambiar» del aviso flotante). El acceso directo de la carpeta Inicio
+  lleva ahora `--oculta`; el que ya tenías se pone al día solo la primera vez que se abre esta versión (INSTALAR.bat
+  la abre al terminar). Si un arranque así encuentra Tenca ya abierta, no la enseña. Sin icono en la bandeja (no se
+  pudo poner), la ventana queda minimizada en la barra de tareas; sin la ventana propia (Edge), no se abre nada.
+- **La ventana, a la medida de la pantalla:** antes salía siempre de 1500×920 y en un portátil con el escalado de
+  Windows al 125-150 % no cabía. Ahora, la primera vez, el 85 % del área de trabajo del monitor donde está el ratón
+  (sin la barra de tareas), como mucho 1500×920 y como poco 900×600, centrada; en una pantalla más pequeña que eso,
+  maximizada. Al cerrarla (u ocultarla, o al apagar) recuerda su tamaño, su sitio y si estaba maximizada, y la
+  siguiente vez se abre igual si sigue cabiendo entera en algún monitor con el mismo escalado; si no (otro monitor,
+  otra resolución), vuelve al cálculo. Se guarda en `%LOCALAPPDATA%\AudiosApp\ventana.json`.
+
 ### Al colgar para sola, los audios a la papelera a los 3 días y los nombres bien puestos (29/11/2026)
 
 Lo que salió de usar Tenca en reuniones de verdad: la grabación que no paraba al colgar, los audios que se acumulan,

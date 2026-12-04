@@ -112,8 +112,9 @@ def captura(rect, nombre):
     return {"bitblt": bool(ok), "lineas": int(lines), "magenta": round(float(magenta.mean()), 4), "rect": rect}
 
 
+OCULTA = bool(os.environ.get("TENCA_PROBE_OCULTA"))  # arranque con Windows: creada oculta y enseñada después
 w = window.Window(f"http://127.0.0.1:{srv.server_address[1]}/", tempfile.mkdtemp(prefix="tenca-captura-datos-"),
-                  os.path.join(app_dir, "static", "tenca.ico"), hide_from_capture=True)
+                  os.path.join(app_dir, "static", "tenca.ico"), hide_from_capture=True, oculta=OCULTA)
 res = {"build": window.windows_build(), "soporte": window.capture_support()}
 
 
@@ -123,6 +124,10 @@ def driver():
         while time.time() < fin and not (w.shown_once and w.hwnd):
             time.sleep(0.2)
         res["ensenada"] = bool(w.shown_once and w.hwnd)
+        if OCULTA:  # como el icono de la bandeja o el acceso directo
+            time.sleep(2)
+            res["visible_antes"] = bool(u.IsWindowVisible(w.hwnd))
+            res["show"] = w.show()
         loaded = getattr(getattr(w.w, "events", None), "loaded", None)
         while time.time() < fin and loaded is not None and not loaded.is_set():
             time.sleep(0.2)
@@ -162,6 +167,37 @@ with open(out, "w", encoding="utf-8") as f:  # otra vez, con lo que devolvio run
 
 @unittest.skipUnless(WIN and os.environ.get("NOTAS_VENTANA_REAL"), "solo Windows con NOTAS_VENTANA_REAL=1")
 class OcultarAlCompartirWindowsTests(unittest.TestCase):
+    def test_creada_oculta_y_ensenada_despues_tampoco_sale(self):
+        """04/12/2026, arranque con Windows (--oculta): la ventana se crea oculta (pywebview la hace «layered» con
+        Opacity 0 y 1) y se enseña después con el icono o el acceso directo; tampoco sale en una captura."""
+        res = self.correr(TENCA_PROBE_OCULTA="1")
+        self.assertNotIn("error", res, res.get("error"))
+        self.assertIs(res.get("visible_antes"), False, res)  # creada oculta: no se ve hasta que se pide
+        self.assertTrue(res.get("show"), res)
+        self.assertEqual(res["marca_al_abrir"], 0x11, res)
+        self.assertGreater(res["sin_marca"]["magenta"], 0.5, f"la captura no ve la ventana ni sin la marca: {res}")
+        self.assertLess(res["con_marca"]["magenta"], 0.02, res)
+        self.assertLess(res["otra_vez_con_marca"]["magenta"], 0.02, res)
+
+    def correr(self, **env):
+        try:
+            import webview  # noqa: F401
+            import numpy  # noqa: F401
+        except ImportError as e:
+            self.skipTest(f"sin {e.name}")
+        os.makedirs(ART, exist_ok=True)
+        out = os.path.join(tempfile.mkdtemp(prefix="tenca-captura-"), "resultado.json")
+        p = subprocess.run([sys.executable, "-c", PROBE, APP, out, ART], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=300, env=dict(os.environ, **env))
+        self.assertTrue(os.path.isfile(out), f"sin resultado (rc {p.returncode}):\n{p.stdout[-2000:]}\n"
+                                             f"{p.stderr[-3000:]}")
+        with open(out, encoding="utf-8") as f:
+            res = json.load(f)
+        nombre = "ocultar_captura_oculta.json" if env else "ocultar_captura.json"
+        with open(os.path.join(ART, nombre), "w", encoding="utf-8") as f:
+            json.dump(res, f, ensure_ascii=False, indent=1)
+        return res
+
     def test_la_ventana_real_no_sale_en_una_captura(self):
         try:
             import webview  # noqa: F401

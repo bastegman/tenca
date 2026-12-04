@@ -2,6 +2,12 @@
 """«Arrancar con Windows»: el acceso directo de la carpeta Inicio (copia del del menu Inicio que pone INSTALAR.bat),
 los de nombres anteriores de la app y su estado en StartupApproved.
 
+Desde el 04/12/2026 la copia lleva ademas el argumento --oculta (ARG_OCULTA): al entrar en Windows la app arranca en
+la bandeja sin abrir la ventana. Se pone parcheando los argumentos del .lnk (lnk_con_arg; el resto del fichero, con su
+icono y su AppUserModelID, igual) y la app lo deja asi al arrancar (inicio_windows_al_dia) aunque INSTALAR.bat la
+vuelva a copiar tal cual. De respaldo, arranque_de_windows() reconoce tambien el acceso directo sin el argumento: la
+shell dice en STARTUPINFO con que .lnk se ha abierto el proceso, y si es uno de la carpeta Inicio, es el arranque.
+
 Salio tal cual de server.py al partirlo (15/11/2026); server.py lo reexporta."""
 import os
 import re
@@ -64,6 +70,122 @@ def _lnk_cadenas(data):
     except struct.error:
         return None
     return out
+
+
+ARG_OCULTA = "--oculta"  # server.py: arrancar sin abrir la ventana (solo el icono de la bandeja)
+
+
+def lnk_con_arg(data, arg=ARG_OCULTA):
+    """Los bytes del acceso directo `data` (.lnk, MS-SHLLINK) con `arg` al final de sus argumentos
+    (COMMAND_LINE_ARGUMENTS de su StringData; si no tenia, se ponen y se marca HasArguments). Lo demas (destino,
+    carpeta de trabajo, icono y los bloques de ExtraData, con el AppUserModelID) queda igual. Si ya lo lleva, los
+    mismos bytes. None si no es un .lnk que se entienda."""
+    if len(data) < 76 or data[:4] != b"\x4c\x00\x00\x00":
+        return None
+    flags = struct.unpack_from("<I", data, 20)[0]
+    uni = bool(flags & 0x80)  # IsUnicode
+    pos = 76
+    try:
+        if flags & 0x1:
+            pos += 2 + struct.unpack_from("<H", data, pos)[0]
+        if flags & 0x2:
+            pos += struct.unpack_from("<I", data, pos)[0]
+        campos = {}
+        for bit in (0x4, 0x8, 0x10, 0x20, 0x40):
+            if flags & bit:
+                n = struct.unpack_from("<H", data, pos)[0] * (2 if uni else 1)
+                if pos + 2 + n > len(data):
+                    return None
+                campos[bit] = (pos, pos + 2 + n)
+                pos += 2 + n
+            elif bit == 0x20:
+                campos[bit] = (pos, pos)  # donde iria
+    except struct.error:
+        return None
+    ini, fin = campos[0x20]
+    viejo = data[ini + 2:fin].decode("utf-16-le" if uni else "latin-1", "replace") if fin > ini else ""
+    if arg in viejo.split():
+        return bytes(data)
+    nuevo = f"{viejo.rstrip()} {arg}" if viejo.strip() else arg
+    raw = nuevo.encode("utf-16-le") if uni else nuevo.encode("latin-1", "replace")
+    n = len(raw) // 2 if uni else len(raw)
+    if n > 0xFFFF:
+        return None
+    out = bytearray(data[:ini]) + struct.pack("<H", n) + raw + data[fin:]
+    struct.pack_into("<I", out, 20, flags | 0x20)  # HasArguments
+    return bytes(out)
+
+
+def _copia_de_inicio(origen):
+    """Los bytes que tiene que tener la copia de la carpeta Inicio: los del acceso directo del menu Inicio con
+    --oculta (o tal cual, si no se entiende el .lnk: entonces vale el respaldo de arranque_de_windows)."""
+    with open(origen, "rb") as f:
+        data = f.read()
+    return lnk_con_arg(data) or data
+
+
+def _escribir_copia(origen, destino):
+    data = _copia_de_inicio(origen)
+    os.makedirs(os.path.dirname(destino), exist_ok=True)
+    tmp = destino + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    try:
+        shutil.copystat(origen, tmp)  # como copy2: las fechas del de Inicio
+    except OSError:
+        pass
+    os.replace(tmp, destino)
+
+
+def lanzado_desde_lnk():
+    """La ruta del acceso directo con que se ha abierto este proceso, o None: al abrir un .lnk, la shell pone su ruta
+    en STARTUPINFO.lpTitle con STARTF_TITLEISLINKNAME. Solo Windows."""
+    if not WINDOWS:
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class STARTUPINFOW(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR), ("lpDesktop", wintypes.LPWSTR),
+                        ("lpTitle", wintypes.LPWSTR), ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
+                        ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD), ("dwXCountChars", wintypes.DWORD),
+                        ("dwYCountChars", wintypes.DWORD), ("dwFillAttribute", wintypes.DWORD),
+                        ("dwFlags", wintypes.DWORD), ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD),
+                        ("lpReserved2", ctypes.c_void_p), ("hStdInput", wintypes.HANDLE),
+                        ("hStdOutput", wintypes.HANDLE), ("hStdError", wintypes.HANDLE)]
+        si = STARTUPINFOW()
+        si.cb = ctypes.sizeof(STARTUPINFOW)
+        ctypes.windll.kernel32.GetStartupInfoW(ctypes.byref(si))
+        if si.dwFlags & 0x800 and si.lpTitle:  # STARTF_TITLEISLINKNAME
+            return si.lpTitle
+    except Exception:
+        log_exc()
+    return None
+
+
+def es_de_inicio(lnk, carpetas):
+    """¿El acceso directo `lnk` esta en alguna de las carpetas Inicio de Windows (`carpetas`)? Sin mayusculas."""
+    if not lnk or not lnk.lower().endswith(".lnk"):
+        return False
+    d = os.path.normcase(os.path.normpath(os.path.dirname(lnk))).casefold()
+    return any(c and d == os.path.normcase(os.path.normpath(c)).casefold() for c in carpetas)
+
+
+def arranque_de_windows(argv=None):
+    """¿Este arranque es el de «Arrancar con Windows» (sin abrir la ventana)? Si lleva --oculta, o, de respaldo, si se
+    ha abierto con un acceso directo de la carpeta Inicio (la del usuario o la de todos) que aun no lo lleve (lo copio
+    INSTALAR.bat tal cual y la app aun no lo ha puesto al dia)."""
+    import sys
+    if ARG_OCULTA in (sys.argv if argv is None else argv):
+        return True
+    lnk = lanzado_desde_lnk()
+    if not lnk:
+        return False
+    appdata = os.environ.get("APPDATA")
+    usuario = shell_folder(0x07) or (
+        appdata and os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup"))
+    return es_de_inicio(lnk, (usuario, shell_folder(0x18)))  # CSIDL_STARTUP, CSIDL_COMMON_STARTUP
 
 
 def _lnk_apunta_a(path, carpeta):
@@ -157,9 +279,8 @@ def inicio_windows_poner(activado):
         return None
     try:
         if activado and os.path.isfile(origen):
-            os.makedirs(os.path.dirname(destino), exist_ok=True)
-            shutil.copy2(origen, destino)
-            log("arrancar con Windows: activado")
+            _escribir_copia(origen, destino)  # con --oculta: al entrar en Windows, solo en la bandeja
+            log("arrancar con Windows: activado (al entrar en Windows, en la bandeja, sin abrir la ventana)")
         elif not activado and os.path.isfile(destino):
             os.remove(destino)
             log("arrancar con Windows: desactivado")
@@ -174,21 +295,22 @@ def inicio_windows_poner(activado):
 
 def inicio_windows_al_dia():
     """Al arrancar: si esta activado y el acceso directo del menu Inicio ha cambiado (lo rehace INSTALAR.bat al
-    actualizar), la copia de la carpeta Inicio se pone igual. Si la copia aun lleva un nombre anterior de la app
-    («Chuleta.lnk»), pasa a ser «<APP_NAME>.lnk» (sigue activado) y la antigua se quita."""
+    actualizar) o la copia aun no lleva --oculta (las de antes del 04/12/2026, o la que acaba de copiar INSTALAR.bat),
+    la copia de la carpeta Inicio se pone igual que la del menu Inicio con --oculta. Si la copia aun lleva un nombre
+    anterior de la app («Chuleta.lnk»), pasa a ser «<APP_NAME>.lnk» (sigue activado) y la antigua se quita."""
     origen, destino = _startup_lnks()
     try:
         antiguos = _startup_antiguos(destino) if destino else []
         if origen and os.path.isfile(origen) and (antiguos and not os.path.isfile(destino)):
-            os.makedirs(os.path.dirname(destino), exist_ok=True)
-            shutil.copy2(origen, destino)
+            _escribir_copia(origen, destino)
             log(f"arrancar con Windows: sigue activado, ahora como «{APP_NAME}»")
             _startup_aprobado_copiar(os.path.basename(antiguos[0]), os.path.basename(destino))
         if origen and os.path.isfile(destino) and os.path.isfile(origen):
-            with open(origen, "rb") as a, open(destino, "rb") as b:
-                if a.read() != b.read():
-                    shutil.copy2(origen, destino)
-                    log("arrancar con Windows: acceso directo actualizado")
+            with open(destino, "rb") as b:
+                if _copia_de_inicio(origen) != b.read():  # cambio el del menu Inicio, o aun no lleva --oculta
+                    _escribir_copia(origen, destino)
+                    log("arrancar con Windows: acceso directo actualizado (al entrar en Windows, en la bandeja, sin "
+                        "abrir la ventana)")
         if antiguos and os.path.isfile(destino):
             _startup_quitar(antiguos)
     except OSError as e:
