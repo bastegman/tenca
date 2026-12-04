@@ -364,9 +364,25 @@ class VentanaTests(unittest.TestCase):
         self.assertTrue(any("se vuelve a poner" in str(c) for c in window.log.call_args_list))
 
     def test_pantalla_pequena_maximizada(self):
-        _, w = self.ventana(monitores=([(0, 0, 1024, 560)], 0))
-        self.assertEqual(w.native.WindowState, "Maximized")
+        with mock.patch.object(window.Window, "_maximizar") as maxi:
+            v, w = self.ventana(monitores=([(0, 0, 1024, 560)], 0))
+        self.assertTrue(v.geometria["max"])
+        maxi.assert_called_once()  # al ensenarse; en WindowState antes no se queda (windows-real)
+        self.assertEqual(w.native.WindowState, "Normal")
         self.assertEqual(w.native.MinimumSize, ("Size", 900, 560))
+
+    def test_oculta_se_maximiza_al_ensenarla_y_no_antes(self):
+        window.guardar_geometria(self.datos, {"x": 10, "y": 10, "ancho": 1000, "alto": 700, "dpi": 96, "max": True})
+        with mock.patch.object(window.Window, "_maximizar") as maxi:
+            v, w = self.ventana(oculta=True, monitores=([(0, 0, 1920, 1040)], 0))
+            maxi.assert_not_called()  # oculta: maximizarla la ensenaria
+            orden = []
+            w.show = lambda: orden.append("show")
+            maxi.side_effect = lambda: orden.append("max")
+            with mock.patch.object(window, "monitores", return_value=([(0, 0, 1920, 1040)], 0)):
+                v.request_show()
+                v.request_show()
+        self.assertEqual(orden, ["show", "max", "show"])
 
     def test_fuera_de_windows_no_toca_nada(self):
         _, w = self.ventana(monitores=([], 0))
@@ -391,8 +407,10 @@ class VentanaTests(unittest.TestCase):
         self.assertEqual(w.hechos, ["destroy"])
         self.assertEqual(window.leer_geometria(self.datos),
                          {"x": 200, "y": 100, "ancho": 1300, "alto": 800, "dpi": 96, "max": True})
-        _, w2 = self.ventana(monitores=([(0, 0, 1920, 1040)], 0))
-        self.assertEqual(w2.native.WindowState, "Maximized")
+        with mock.patch.object(window.Window, "_maximizar") as maxi:
+            v2, w2 = self.ventana(monitores=([(0, 0, 1920, 1040)], 0))
+        self.assertTrue(v2.geometria["max"])
+        maxi.assert_called_once()
         self.assertEqual(w2.native.puesto, (200, 100, 1300, 800))
 
     def test_minimizada_sin_sitio_normal_no_guarda(self):
@@ -660,7 +678,9 @@ class ArranqueOcultoE2ETests(unittest.TestCase):
         with open(os.path.join(cls.fake_dir, "webview", "__init__.py"), "w", encoding="utf-8") as f:
             f.write(FAKE)
         cls.sin_webview = os.path.join(cls.tmp, "sin-webview")  # sin pywebview: la app va a Edge
-        os.makedirs(cls.sin_webview)
+        os.makedirs(os.path.join(cls.sin_webview, "webview"))  # (en windows-real el de verdad está instalado)
+        with open(os.path.join(cls.sin_webview, "webview", "__init__.py"), "w", encoding="utf-8") as f:
+            f.write("raise ImportError('pywebview no está (prueba)')\n")
 
     @classmethod
     def tearDownClass(cls):

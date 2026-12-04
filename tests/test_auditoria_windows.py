@@ -776,7 +776,7 @@ class VentanaRealTests(unittest.TestCase):
         hwnd = int(self.wait_log(r"ventana abierta \(WebView2; hwnd (\d+)\)").group(1))
         self.wait_log(r"ventana: \d+×\d+ en .* maximizada \(guardada")
         self.assertTrue(self.esperar(lambda: u.IsWindowVisible(hwnd)), self.read_log()[-3000:])
-        self.assertTrue(u.IsZoomed(hwnd))
+        self.assertTrue(self.esperar(lambda: u.IsZoomed(hwnd)), self.read_log()[-3000:])  # al enseñarse
         self.send(hwnd, 0x0112, 0xF120, 0)  # SC_RESTORE
         self.assertTrue(self.esperar(lambda: not u.IsZoomed(hwnd)), self.read_log()[-3000:])
         (l2, t2, r2, b2), _, _ = self.rect_y_area(hwnd)

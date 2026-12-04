@@ -127,6 +127,7 @@ def driver():
         if OCULTA:  # como el icono de la bandeja o el acceso directo
             time.sleep(2)
             res["visible_antes"] = bool(u.IsWindowVisible(w.hwnd))
+            res["minimizada_antes"] = bool(u.IsIconic(w.hwnd))  # sin icono en la bandeja: minimizada, no oculta
             res["show"] = w.show()
         loaded = getattr(getattr(w.w, "events", None), "loaded", None)
         while time.time() < fin and loaded is not None and not loaded.is_set():
@@ -172,7 +173,9 @@ class OcultarAlCompartirWindowsTests(unittest.TestCase):
         Opacity 0 y 1) y se enseña después con el icono o el acceso directo; tampoco sale en una captura."""
         res = self.correr(TENCA_PROBE_OCULTA="1")
         self.assertNotIn("error", res, res.get("error"))
-        self.assertIs(res.get("visible_antes"), False, res)  # creada oculta: no se ve hasta que se pide
+        # creada oculta y sin icono en la bandeja (esta sonda no lo pone): minimizada en la barra de tareas, sin
+        # enseñarse en la pantalla hasta que se pide
+        self.assertTrue(res.get("minimizada_antes") or res.get("visible_antes") is False, res)
         self.assertTrue(res.get("show"), res)
         self.assertEqual(res["marca_al_abrir"], 0x11, res)
         self.assertGreater(res["sin_marca"]["magenta"], 0.5, f"la captura no ve la ventana ni sin la marca: {res}")

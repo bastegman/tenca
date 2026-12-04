@@ -510,6 +510,8 @@ class Window:
             if self.title_dark is None:  # igual con la barra de título
                 self.apply_title_theme()
             self._comprobar_geometria()
+            if not self.oculta:  # (oculta: al ensenarla por primera vez, en show())
+                self._maximizar()
             if self.oculta:
                 log(f"arranque con Windows: {APP_NAME} queda en la bandeja, sin abrir la ventana (hwnd {self.hwnd})")
             else:
@@ -579,8 +581,8 @@ class Window:
             form.MinimumSize = wf.Size(*g["min"])
             form.StartPosition = wf.FormStartPosition.Manual
             form.SetBounds(g["x"], g["y"], g["ancho"], g["alto"])
-            if g["max"]:
-                form.WindowState = wf.FormWindowState.Maximized
+            # maximizada: al ensenarla (_maximizar). Puesta aqui en WindowState no se queda (medido en windows-real:
+            # la ventana salia normal)
             self.geometria = dict(g, dpi=dpi)
             log(f"ventana: {g['ancho']}×{g['alto']} en ({g['x']}, {g['y']}){' maximizada' if g['max'] else ''} "
                 f"({g['origen']}; DPI {dpi}; {len(areas)} monitor{'es' if len(areas) != 1 else ''})")
@@ -618,15 +620,36 @@ class Window:
                 if _estado_form(getattr(form, "WindowState", None)) != "Normal":
                     form.WindowState = wf.FormWindowState.Normal
                 form.MinimumSize = wf.Size(*g["min"])
-                form.SetBounds(g["x"], g["y"], g["ancho"], g["alto"])
-                if g["max"]:
-                    form.WindowState = wf.FormWindowState.Maximized
+                form.SetBounds(g["x"], g["y"], g["ancho"], g["alto"])  # maximizada: _maximizar, al ensenarla
             if getattr(form, "InvokeRequired", False):
                 import System
                 form.Invoke(System.Action(aqui))
             else:
                 aqui()
             self.geometria = dict(g, dpi=dpi)
+            return True
+        except Exception:
+            log_exc()
+            return False
+
+    def _maximizar(self):
+        """Si la geometria de esta apertura es «maximizada» (guardada asi, o una pantalla menor que el minimo), ya
+        ensenada: ShowWindow(SW_MAXIMIZE) en el hilo de la ventana (WinForms pone su WindowState con el WM_SIZE).
+        Nunca sobre una ventana oculta: la ensenaria."""
+        g, form = self.geometria, getattr(self.w, "native", None) if self.w is not None else None
+        if not (WINDOWS and g and g.get("max") and self.hwnd) or self.quitting:
+            return False
+
+        def aqui():
+            import ctypes
+            ctypes.windll.user32.ShowWindow(ctypes.c_void_p(self.hwnd), 3)  # SW_MAXIMIZE
+        try:
+            if form is not None and getattr(form, "InvokeRequired", False):
+                import System
+                form.Invoke(System.Action(aqui))
+            else:
+                aqui()
+            log("   ventana maximizada, como se dejó")
             return True
         except Exception:
             log_exc()
@@ -1034,7 +1057,10 @@ class Window:
                 # que se vea el primer fotograma; y los monitores pueden haber cambiado (dock, tapa): que quepa
                 self.set_capture(self._capture_pref(), quiet_off=True)
                 self._encajar()
-            self.w.show()  # Show() + Activate()
+                self.w.show()  # Show() + Activate()
+                self._maximizar()
+            else:
+                self.w.show()
             self._to_front()
             return True
         except Exception:
