@@ -67,13 +67,17 @@ jobs:
       - name: Salida de audio (BlackHole 2ch si el runner no tiene ninguna)
         if: ${{ !cancelled() }}
         run: bash mac/ci_salida_audio.sh "$RUNNER_TEMP/venv-lock/bin/python"
-      - name: Tap del audio del sistema sin permiso (ceros y el detector lo ve, o audio si ya hay permiso)
+      - name: Tap del audio del sistema sin permiso (sin datos o ceros y el estado lo dice, o audio si hay permiso)
         if: ${{ !cancelled() }}
+        timeout-minutes: 8
         run: |
           "$RUNNER_TEMP/venv-lock/bin/python" mac/ci_tap.py
+          # el agregado solo con el tap (sin la salida como subdispositivo: no arranca el micro de unos cascos)
+          "$RUNNER_TEMP/venv-lock/bin/python" mac/ci_tap.py --agregado solo_tap
       - name: Intento de captura real con filas en TCC.db (no rompe el job)
         if: ${{ !cancelled() }}
         continue-on-error: true
+        timeout-minutes: 5
         run: |
           bash mac/ci_tcc.sh "$RUNNER_TEMP/venv-lock/bin/python"
           "$RUNNER_TEMP/venv-lock/bin/python" mac/ci_tap.py --espera audio

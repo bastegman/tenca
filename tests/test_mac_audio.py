@@ -57,13 +57,40 @@ class Falsos:
         self.canales_pedidos = []    # lo que se pide a soundcard al abrir el agregado
         self.delante = None          # delante(i, k): lo que llevan esas entradas si se leen todos los canales
         self.atascado = False        # la lectura no entrega nada (como soundcard en Mac: cola vacia para siempre)
+        self.permiso = True          # el tono propio llega al tap; False: el tap da ceros tambien con el tono sonando
+        self.tonos = []              # (samplerate, senal) de cada tono emitido por la salida predeterminada
+        self.tono_pend = 0           # bloques del tap que aun llevan el tono
+        self.tono_error = False      # abrir la salida para el tono falla
+        self.bloquea_abrir = None    # threading.Event: arrancar la lectura del agregado espera a que se ponga
+        self.bloquea_cerrar = None   # lo mismo al parar la lectura
+        self.err_agg_solo = 0        # error al crear el agregado sin subdispositivos (solo el tap)
+        self.liberados = []          # direcciones que han pasado por CFRelease
+        self.cffi = self._cffi()
         self.ids = iter(range(70, 1000))
         self.CoreAudio, self.Foundation = self._coreaudio(), self._foundation()
         self.soundcard, self.coreaudio = self._soundcard()
 
     def modulos(self):
         return {"CoreAudio": self.CoreAudio, "Foundation": self.Foundation, "soundcard": self.soundcard,
-                "soundcard.coreaudio": self.coreaudio}
+                "soundcard.coreaudio": self.coreaudio, "cffi": self.cffi}
+
+    def _cffi(self):
+        # CFRelease de mentira: con el cffi de verdad (CI de Mac) liberaria direcciones inventadas
+        f = self
+        m = types.ModuleType("cffi")
+
+        class FFI:
+            def cdef(self, _):
+                pass
+
+            def dlopen(self, ruta):
+                assert ruta.endswith("CoreFoundation"), ruta
+                return types.SimpleNamespace(CFRelease=f.liberados.append)
+
+            def cast(self, _, n):
+                return n
+        m.FFI = FFI
+        return m
 
     # --- CoreAudio (pyobjc) ---
     def _coreaudio(self):
@@ -105,7 +132,8 @@ class Falsos:
         def create_agg(conf, _):
             f.log.append("crea agregado")
             f.confs.append(conf)
-            return (f.err_agg, 0) if f.err_agg else (0, next(f.ids))
+            err = f.err_agg_solo if f.err_agg_solo and "subdevices" not in conf else f.err_agg
+            return (err, 0) if err else (0, next(f.ids))
 
         m.CATapDescription = Desc
         m.AudioHardwareCreateProcessTap = create_tap
@@ -140,10 +168,29 @@ class Falsos:
         sc = types.ModuleType("soundcard")
         ca = types.ModuleType("soundcard.coreaudio")
 
+        class Player:
+            def __init__(self, samplerate):
+                self.sr = samplerate
+
+            def __enter__(self):
+                if f.tono_error:
+                    raise OSError("no se puede abrir la salida")
+                return self
+
+            def __exit__(self, *a):
+                pass
+
+            def play(self, data, wait=True):
+                assert not wait, "play(wait=True) espera sin tope a la unidad"
+                f.tonos.append((self.sr, np.array(data)))
+                if f.permiso:
+                    f.tono_pend = 10  # los 100 ms del tono, en los bloques que se lean a partir de ahora
+
         def default_speaker():
             if f.salida is None:
                 raise AssertionError("Core Audio does not have the requested property")
-            return types.SimpleNamespace(id=f.salida, name=f.salidas[f.salida][1])
+            return types.SimpleNamespace(id=f.salida, name=f.salidas[f.salida][1],
+                                         player=lambda samplerate, channels=None, blocksize=None: Player(samplerate))
 
         def get_property(target, selector, ctype, scope=None):
             if selector == mac_audio.P_CONF:
@@ -164,7 +211,7 @@ class Falsos:
             if selector == mac_audio.P_BUNDLE:
                 if p[2] is None:
                     raise AssertionError("Core Audio does not have the requested property")
-                return [p[2]]
+                return [p[2] or None]  # "" = la propiedad existe pero es NULL
             raise AssertionError(selector)
 
         class Rec:
@@ -172,12 +219,16 @@ class Falsos:
                 self.dev_id, self.channels = dev_id, channels
 
             def __enter__(self):
+                if f.bloquea_abrir is not None and self.dev_id != "micro":
+                    f.bloquea_abrir.wait(TOPE)  # AudioOutputUnitStart esperando a un aviso que nadie contesta
                 f.log.append(f"abre {self.dev_id}")
                 if f.atascado and self.dev_id != "micro":
                     self._queue = collections.deque()  # siempre vacia: record() se quedaria esperando sin tope
                 return self
 
             def __exit__(self, *a):
+                if f.bloquea_cerrar is not None and self.dev_id != "micro":
+                    f.bloquea_cerrar.wait(TOPE)
                 f.log.append(f"cierra {self.dev_id}")
 
             def record(self, numframes=None):
@@ -199,7 +250,11 @@ class Falsos:
                     k = self.channels - 2
                     d = f.delante(i, k) if f.delante else np.zeros((480, k), np.float32)
                     return np.concatenate([d, f.fuente(i)], axis=1)
-                return f.fuente(i)
+                d = f.fuente(i)
+                if f.tono_pend > 0:  # el tono propio suena: con permiso el tap lo ve sumado a lo demas
+                    f.tono_pend -= 1
+                    d = np.asarray(d, np.float32) + np.float32(0.001)
+                return d
 
         class Mic:
             def __init__(self, id):
@@ -214,6 +269,8 @@ class Falsos:
 
         ca.default_speaker = default_speaker
         ca._CoreAudio = types.SimpleNamespace(get_property=get_property, CFString_to_str=lambda x: x[0])
+        # direccion del CFStringRef: 0 si es NULL; si no, una inventada por valor (se mira en liberados)
+        ca._ffi = types.SimpleNamespace(cast=lambda t, v: 0 if v is None else 1000 + len(v))
         ca._Microphone = Mic
         sc.coreaudio = ca
         sc.default_microphone = lambda: Mic("micro")
@@ -380,6 +437,14 @@ class ProcesosTests(unittest.TestCase):
                              [(4321, "com.example.reunion"), (99, None)])
             self.assertEqual(len(mac_audio.procesos_con_salida()), 3)
 
+    def test_libera_cada_cfstring_y_un_bundle_nulo_no_se_lee(self):
+        f = Falsos(procesos=[(500, 4321, "com.example.reunion", True), (502, 77, "", True)])
+        with mock.patch.dict(sys.modules, f.modulos()):
+            self.assertEqual(mac_audio.procesos_con_salida(), [(4321, "com.example.reunion"), (77, None)])
+            self.assertEqual(f.liberados, [1000 + len("com.example.reunion")])  # el NULL no se libera
+            self.assertEqual(mac_audio.salida_predeterminada()[1], "UID-ALTAVOCES")
+            self.assertEqual(f.liberados[-1], 1000 + len("UID-ALTAVOCES"))
+
     def test_proceso_que_se_va_a_mitad_se_salta(self):
         f = Falsos(procesos=[(500, 4321, "com.example.reunion", True)])
         with mock.patch.dict(sys.modules, f.modulos()):
@@ -404,12 +469,18 @@ class FuenteSistemaTests(unittest.TestCase):
             s.join(TOPE)
             self.assertFalse(s.is_alive(), "el hilo de la fuente no se ha parado")
 
-    def arrancar(self, f, check_s=None):
+    RAPIDO = {"VENTANA_S": 0.05, "MIN_PRUEBA_S": 0.01, "TONO_TOPE_S": 1.0, "ARRANQUE_S": 0.2, "CIERRE_S": 0.5,
+              "REINTENTO_S": 0.1, "REINTENTO_MAX_S": 0.4}
+
+    def arrancar(self, f, check_s=None, modo=None):
         p = mock.patch.dict(sys.modules, f.modulos())
         p.start()
         self.addCleanup(p.stop)  # despues de tearDown (los hilos ya parados)
         log = []
-        s = mac_audio.FuenteSistema(log=log.append)
+        s = mac_audio.FuenteSistema(log=log.append, modo=modo)
+        for k, v in self.RAPIDO.items():
+            setattr(s, k, v)
+        s.reintento_s = s.REINTENTO_S
         if check_s is not None:
             s.CHECK_S = check_s
         s.log_lineas = log
@@ -420,6 +491,7 @@ class FuenteSistemaTests(unittest.TestCase):
     def test_mete_los_bloques_en_la_linea_de_tiempo(self):
         bloques = [np.random.default_rng(i).uniform(-0.5, 0.5, (480, 2)).astype(np.float32) for i in range(50)]
         f = Falsos(fuente=lambda i: bloques[i], limite=50)
+        f.permiso = False  # que el tono de prueba no se sume: se compara el audio exacto
         reloj = iter(range(100000 + 480, 10 ** 9, 480))  # cada bloque llega justo a su hora: sin cortes que recolocar
         with mock.patch.object(recorder, "now_pos", lambda: next(reloj)):
             s = self.arrancar(f)
@@ -485,52 +557,189 @@ class FuenteSistemaTests(unittest.TestCase):
         self.assertTrue(esperar(lambda: f.lecturas >= 3, tope=5.0))  # reintenta cada 1 s
         self.assertTrue(esperar(lambda: s.error is None))
 
-    def test_ceros_con_alguien_sonando_avisa_del_permiso(self):
-        # 4 s de ceros: se rehace el tap (por si se ha atascado); otros 4 s: falta el permiso. Y no se rehace mas
-        f = Falsos(fuente=lambda i: np.zeros((480, 2), np.float32), limite=1500,
+    def test_sin_permiso_el_tap_no_ve_ni_el_tono_propio(self):
+        # el tono no llega al tap: se rehace el tap una vez (por si se ha atascado), otra vez no llega: falta el permiso
+        f = Falsos(fuente=lambda i: np.zeros((480, 2), np.float32), pausa=0.001,
                    procesos=[(500, 4321, "com.example.reunion", True)])
+        f.permiso = False
         s = self.arrancar(f)
-        self.assertTrue(esperar(lambda: f.lecturas >= 1500))
         self.assertTrue(esperar(lambda: s.sin_permiso))
-        self.assertEqual(len(f.confs), 2)
+        self.assertIs(s.permiso, False)
+        self.assertGreaterEqual(len(f.confs), 2)
+        self.assertEqual(s.tonos[:2], [("inicio", False), ("inicio", False)])
         self.assertTrue(any("se rehace el tap por si" in x for x in s.log_lineas))
+        self.assertTrue(any(x.startswith("⚠") and "tono de prueba" in x for x in s.log_lineas), s.log_lineas)
         st = s.status()
         self.assertIs(st["sin_permiso"], True)
         self.assertIn("Solo audio del sistema", st["note"])
         self.assertIn("Privacidad y seguridad", st["note"])
-        self.assertTrue(any("com.example.reunion" in x for x in s.log_lineas))
 
-    def test_ceros_sin_nadie_sonando_no_avisa(self):
+    def test_el_tono_sale_de_este_proceso_y_no_se_oye(self):
+        f = Falsos(limite=300, pausa=0.001)
+        s = self.arrancar(f)
+        self.assertTrue(esperar(lambda: f.tonos))
+        sr, x = f.tonos[0]
+        self.assertEqual(sr, 48000)
+        self.assertEqual(len(x), int(mac_audio.TONO_S * 48000))
+        self.assertAlmostEqual(float(np.abs(x).max()), 10 ** (mac_audio.TONO_DBFS / 20), delta=1e-5)
+        self.assertLess(abs(float(x[0])), 1e-6)    # fundidos: sin chasquido al empezar ni al acabar
+        self.assertLess(abs(float(x[-1])), 1e-5)
+        self.assertTrue(esperar(lambda: s.permiso is True))
+
+    def test_llamada_callada_con_la_salida_abierta_no_es_sin_permiso(self):
+        # todos callados (ceros) con la app de la reunion con la salida abierta: el tono propio si llega, hay permiso.
+        # Ni se rehace el tap ni se avisa, tampoco cuando el detector de ceros sospecha (se comprueba otra vez con tono)
+        f = Falsos(fuente=lambda i: np.zeros((480, 2), np.float32), pausa=0.001,
+                   procesos=[(500, 4321, "com.example.reunion", True)])
+        s = self.arrancar(f)
+        self.assertTrue(esperar(lambda: ("atasco", True) in s.tonos), s.tonos)
+        self.assertEqual(s.tonos[0], ("inicio", True))
+        self.assertIs(s.permiso, True)
+        self.assertFalse(s.sin_permiso)
+        self.assertEqual(len(f.confs), 1)
+        self.assertNotIn("sin_permiso", s.status())
+        self.assertFalse(any(x.startswith("⚠") for x in s.log_lineas), s.log_lineas)
+
+    def test_sin_permiso_rehace_el_tap_cada_vez_mas_espaciado_y_se_recupera(self):
+        f = Falsos(fuente=lambda i: np.zeros((480, 2), np.float32), pausa=0.001)
+        f.permiso = False
+        s = self.arrancar(f)
+        self.assertTrue(esperar(lambda: s.sin_permiso))
+        n = len(f.confs)
+        self.assertTrue(esperar(lambda: len(f.confs) >= n + 3))       # 0,1 s, 0,2 s, 0,4 s
+        self.assertEqual(s.reintento_s, s.REINTENTO_MAX_S)
+        self.assertTrue(any("se rehace el tap por si se ha concedido" in x for x in s.log_lineas))
+        self.assertTrue(s.sin_permiso)
+        f.permiso = True                                               # el usuario pulsa «Permitir»
+        self.assertTrue(esperar(lambda: not s.sin_permiso))
+        self.assertIs(s.permiso, True)
+        self.assertNotIn("sin_permiso", s.status())
+        self.assertTrue(any("vuelve a llegar audio" in x for x in s.log_lineas))
+
+    def test_vuelve_el_audio_quita_el_aviso(self):
+        visto = []
+        f = Falsos(fuente=lambda i: np.zeros((480, 2), np.float32) if i < 1000 else np.full((480, 2), 0.01, np.float32),
+                   limite=1300, pausa=0.001, procesos=[(500, 4321, "com.example.reunion", True)])
+        f.permiso = False
+        f.al_leer = lambda i: visto.append(s.sin_permiso) if i == 990 else None
+        s = self.arrancar(f)
+        s.REINTENTO_S = s.reintento_s = 30.0  # sin reintentos en medio: vuelve por el audio, no por rehacer el tap
+        self.assertTrue(esperar(lambda: f.lecturas >= 1300))
+        self.assertTrue(esperar(lambda: s.permiso is True))
+        self.assertEqual(visto, [True])
+        self.assertFalse(s.sin_permiso)
+        self.assertFalse(s.rehecho_por_ceros)  # el siguiente episodio vuelve a rehacer el tap primero
+        self.assertTrue(any("vuelve a llegar audio" in x for x in s.log_lineas))
+
+    def test_tap_atascado_se_rehace_y_no_avisa(self):
+        # ceros con permiso (un tap atascado, visto en macOS 26): el tono no llega; al rehacer el tap vuelve el audio
+        f = Falsos(pausa=0.001, procesos=[(500, 4321, "com.example.reunion", True)])
+        f.fuente = lambda i: np.zeros((480, 2), np.float32) if len(f.confs) < 2 else np.full((480, 2), 0.01, np.float32)
+        f.permiso = False
+        s = self.arrancar(f)
+        self.assertTrue(esperar(lambda: s.permiso is True))
+        self.assertEqual(len(f.confs), 2)
+        self.assertFalse(any(x.startswith("⚠") for x in s.log_lineas), s.log_lineas)
+
+    def test_sin_tono_decide_por_los_ceros_con_alguien_sonando(self):
+        # si la salida no se puede abrir para el tono, se decide como antes: 4 s de ceros con una salida abierta,
+        # se rehace el tap y otros 4 s: falta el permiso
+        f = Falsos(fuente=lambda i: np.zeros((480, 2), np.float32), limite=1500,
+                   procesos=[(500, 4321, "com.example.reunion", True)])
+        f.tono_error = True
+        s = self.arrancar(f)
+        self.assertTrue(esperar(lambda: f.lecturas >= 1500))
+        self.assertTrue(esperar(lambda: s.sin_permiso))
+        self.assertEqual(len(f.confs), 2)
+        self.assertTrue(s.tono_roto)
+        self.assertTrue(any("no se puede emitir el tono" in x for x in s.log_lineas))
+        self.assertTrue(any(x.startswith("⚠") and "com.example.reunion" in x for x in s.log_lineas), s.log_lineas)
+
+    def test_ceros_sin_nadie_sonando_y_sin_tono_no_avisa(self):
         f = Falsos(fuente=lambda i: np.zeros((480, 2), np.float32), limite=600,
                    procesos=[(500, 4321, "com.example.callado", False)])
+        f.tono_error = True
         s = self.arrancar(f)
         self.assertTrue(esperar(lambda: f.lecturas >= 600))
         time.sleep(0.05)
         self.assertFalse(s.sin_permiso)
         self.assertNotIn("sin_permiso", s.status())
 
-    def test_vuelve_el_audio_quita_el_aviso(self):
-        visto = []
-        f = Falsos(fuente=lambda i: np.zeros((480, 2), np.float32) if i < 1000 else np.full((480, 2), 0.01, np.float32),
-                   limite=1300, procesos=[(500, 4321, "com.example.reunion", True)])
-        f.al_leer = lambda i: visto.append(s.sin_permiso) if i == 990 else None
+    def test_arranque_colgado_no_cuelga_la_fuente(self):
+        # AudioOutputUnitStart no vuelve (la CI sin nadie que conteste el aviso): el estado lo dice, la parada se
+        # atiende enseguida y, si algun dia vuelve, ese hilo cierra la lectura y destruye agregado y tap, en orden
+        f = Falsos()
+        f.bloquea_abrir = threading.Event()
         s = self.arrancar(f)
-        self.assertTrue(esperar(lambda: f.lecturas >= 1300))
-        self.assertTrue(esperar(lambda: s.detector.estado == "ok"))
-        self.assertEqual(visto, [True])
-        self.assertFalse(s.sin_permiso)
-        self.assertFalse(s.rehecho_por_ceros)  # el siguiente episodio de ceros vuelve a rehacer el tap primero
-        self.assertTrue(any("vuelve a llegar audio" in x for x in s.log_lineas))
+        self.assertTrue(esperar(lambda: s.diag == "no_arranca"))
+        self.assertIn(mac_audio.NOTA_NO_ARRANCA, s.status()["note"])
+        self.assertNotIn("sin_permiso", s.status())
+        t0 = time.monotonic()
+        s.stopping = True
+        s.join(2.0)
+        self.assertFalse(s.is_alive())
+        self.assertLess(time.monotonic() - t0, 1.0)
+        self.assertNotIn("destruye tap 70", f.log)  # el tap no se destruye con la lectura a medio arrancar
+        f.bloquea_abrir.set()
+        self.assertTrue(esperar(lambda: "destruye tap 70" in f.log))
+        self.assertEqual(f.log, ["crea tap", "crea agregado", "abre 71", "cierra 71", "destruye agregado 71",
+                                 "destruye tap 70"])
 
-    def test_tap_atascado_se_rehace_y_no_avisa(self):
-        # ceros con audio sonando y permiso (un tap atascado): al rehacerlo vuelve el audio; no se dice «sin permiso»
-        f = Falsos(fuente=lambda i: np.zeros((480, 2), np.float32) if i < 450 else np.full((480, 2), 0.01, np.float32),
-                   limite=900, procesos=[(500, 4321, "com.example.reunion", True)])
+    def test_arranque_lento_sigue_leyendo_cuando_vuelve(self):
+        # el usuario tarda en contestar al aviso: la lectura arranca tarde y se graba sin rehacer nada
+        f = Falsos(limite=20)
+        f.bloquea_abrir = threading.Event()
         s = self.arrancar(f)
-        self.assertTrue(esperar(lambda: f.lecturas >= 900))
-        self.assertTrue(esperar(lambda: s.detector.estado == "ok"))
-        self.assertEqual(len(f.confs), 2)
-        self.assertFalse(any(x.startswith("⚠") for x in s.log_lineas), s.log_lineas)
+        self.assertTrue(esperar(lambda: s.diag == "no_arranca"))
+        f.bloquea_abrir.set()
+        self.assertTrue(esperar(lambda: f.lecturas >= 20))
+        self.assertTrue(esperar(lambda: s.permiso is True))
+        self.assertEqual(s.diag, "datos")
+        self.assertEqual(len(f.confs), 1)
+
+    def test_cierre_colgado_no_cuelga_la_fuente(self):
+        f = Falsos(limite=5)
+        f.bloquea_cerrar = threading.Event()
+        self.addCleanup(f.bloquea_cerrar.set)
+        s = self.arrancar(f)
+        self.assertTrue(esperar(lambda: f.lecturas >= 5))
+        t0 = time.monotonic()
+        s.stopping = True
+        s.join(2.0)
+        self.assertFalse(s.is_alive())
+        self.assertLess(time.monotonic() - t0, s.CIERRE_S + 0.5)
+        self.assertTrue(any("no vuelve" in x for x in s.log_lineas), s.log_lineas)
+
+    def test_agregado_solo_con_el_tap(self):
+        f = Falsos(limite=5)
+        s = self.arrancar(f, modo="solo_tap")
+        self.assertTrue(esperar(lambda: f.lecturas >= 5))
+        conf = f.confs[0]
+        self.assertNotIn("subdevices", conf)
+        self.assertNotIn("master", conf)
+        self.assertEqual(conf["taps"], [{"uid": "TAP-1"}])
+        self.assertEqual(s.modo, "solo_tap")
+
+    def test_agregado_solo_con_el_tap_que_no_se_crea_vuelve_al_de_la_salida(self):
+        f = Falsos(limite=5)
+        f.err_agg_solo = -50
+        s = self.arrancar(f, modo="solo_tap")
+        self.assertTrue(esperar(lambda: f.lecturas >= 5))
+        self.assertEqual(s.modo, "con_salida")
+        self.assertNotIn("subdevices", f.confs[0])
+        self.assertEqual(f.confs[1]["master"], "UID-ALTAVOCES")
+        self.assertIn("destruye tap 70", f.log)  # el tap del intento fallido no se queda vivo
+
+    def test_agregado_solo_con_el_tap_sin_datos_vuelve_al_de_la_salida(self):
+        f = Falsos()
+        f.atascado = True
+        s = self.arrancar(f, modo="solo_tap")
+        s.SIN_DATOS_S = s.sin_datos_s = 0.1
+        self.assertTrue(esperar(lambda: len(f.confs) >= 2))
+        self.assertEqual(s.modo, "con_salida")
+        self.assertEqual(f.confs[1]["master"], "UID-ALTAVOCES")
+        self.assertTrue(esperar(lambda: s.diag == "sin_datos"))
+        self.assertIn(mac_audio.NOTA_SIN_DATOS, s.status()["note"])
 
     def test_con_cascos_con_micro_lee_los_canales_del_tap(self):
         # el agregado lleva delante las entradas de la salida (el micro de unos AirPods): no son lo que suena
@@ -540,6 +749,37 @@ class FuenteSistemaTests(unittest.TestCase):
         self.assertTrue(esperar(lambda: f.lecturas >= 5))
         self.assertEqual(f.canales_pedidos, [[1, 2]])
         self.assertEqual(s.canales, [1, 2])
+
+
+class EstadoMicroTests(unittest.TestCase):
+    def objc(self, estado=None, falla=False):
+        llamadas = []
+
+        class AVCaptureDevice:
+            @staticmethod
+            def authorizationStatusForMediaType_(t):
+                llamadas.append(t)
+                if falla:
+                    raise RuntimeError("sin AVFoundation")
+                return estado
+        m = types.ModuleType("objc")
+        m.loadBundle = lambda nombre, g, bundle_path: llamadas.append((nombre, bundle_path))
+        m.lookUpClass = lambda n: AVCaptureDevice if n == "AVCaptureDevice" else None
+        return m, llamadas
+
+    def test_estados(self):
+        for st, nombre in ((0, "sin_decidir"), (1, "restringido"), (2, "denegado"), (3, "autorizado"), (9, None)):
+            m, llamadas = self.objc(st)
+            with mock.patch.object(sys, "platform", "darwin"), mock.patch.dict(sys.modules, {"objc": m}):
+                self.assertEqual(mac_audio.estado_micro(), nombre)
+            self.assertEqual(llamadas, [("AVFoundation", "/System/Library/Frameworks/AVFoundation.framework"), "soun"])
+
+    def test_si_falla_o_fuera_de_mac_none(self):
+        m, _ = self.objc(falla=True)
+        with mock.patch.object(sys, "platform", "darwin"), mock.patch.dict(sys.modules, {"objc": m}):
+            self.assertIsNone(mac_audio.estado_micro())
+        with mock.patch.object(sys, "platform", "linux"):
+            self.assertIsNone(mac_audio.estado_micro())
 
 
 class CanalesTests(unittest.TestCase):

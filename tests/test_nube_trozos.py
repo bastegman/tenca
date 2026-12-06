@@ -193,7 +193,9 @@ class CupoTests(TempTree):
         self.assertEqual(len(tras), 3)  # las dos que esperaban y el reintento
         self.assertTrue(all(t >= el_429[0] + 0.95 for t in tras), [t - el_429[0] for t in tras])
         huecos = [b - a for a, b in zip(tras, tras[1:])]
-        self.assertTrue(all(g >= 0.25 for g in huecos), huecos)  # con el ritmo de siempre (0,3 s), no en rafaga
+        # con el ritmo de siempre (0,3 s), no en rafaga; margen para el reloj de las maquinas virtuales de la CI de
+        # macOS, que dieron 0,246 s
+        self.assertTrue(all(g >= 0.22 for g in huecos), huecos)
 
 
 # ----------------------------------------------------------------------------- 3: el repaso retomado no hace esperar

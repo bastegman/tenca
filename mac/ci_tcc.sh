@@ -34,6 +34,21 @@ base=$("$PY" -c 'import os, sys; print(os.path.realpath(getattr(sys, "_base_exec
 for c in "$real" "$base"; do
   [ -n "$c" ] && clientes+=("$c")
 done
+# Los antepasados de este script (el bash del paso, Runner.Worker, Runner.Listener…): el Python del paso siguiente
+# cuelga del mismo bash, y TCC mira el proceso «responsable», que suele ser uno de ellos. Solo comm (la ruta del
+# ejecutable): la linea entera de ps puede llevar el entorno de procesos que cambian su titulo.
+pid=$$
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+  if [ -z "$pid" ] || [ "$pid" -le 1 ]; then
+    break
+  fi
+  exe=$(ps -o comm= -p "$pid" 2>/dev/null)
+  echo "antepasado $pid: $exe"
+  case "$exe" in
+    /*) clientes+=("$exe") ;;
+  esac
+done
 servicios=(kTCCServiceAudioCapture kTCCServiceMicrophone)
 ahora=$(date +%s)
 
