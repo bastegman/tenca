@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 from support import APP
 
@@ -149,6 +150,54 @@ class ClicJustoAlCerrarseTests(unittest.TestCase):
         self.assertEqual(res.get("resultado"), "tiempo")
         self.assertLess(time.time() - t0, 10)
         self.assertEqual(self.srv.posts, [])
+
+
+class PreguntaDeTencaTests(unittest.TestCase):
+    """aviso.py --pregunta: el Sí/No de salir con trabajos en marcha, con la cara de Tenca (cabecera, tema y un botón
+    que dice sí; la ✕ o el tiempo dicen no), en vez del MessageBox de Windows. Tk de verdad."""
+
+    def lanzar(self, *extra):
+        tmp = tempfile.mkdtemp(prefix="tenca-pregunta-")
+        est = os.path.join(tmp, "estado.json")
+        p = subprocess.Popen([sys.executable, AVISO, "--pregunta", "--titulo", "Hay 2 trabajos en marcha", "--sub",
+                              "Se cancelan. Podrás relanzarlos.", "--boton", "Salir", "--aspecto", "oscuro",
+                              "--puerto", "9", "--estado", est, *extra],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        e, fin = None, time.time() + 15
+        while e is None and time.time() < fin and p.poll() is None:
+            try:
+                with open(est, encoding="utf-8") as f:
+                    e = json.load(f)
+            except (OSError, ValueError):
+                time.sleep(0.1)
+        out, err = p.communicate(timeout=30)
+        res = json.loads(out.strip().splitlines()[-1]) if out.strip() else {}
+        if res.get("resultado") == "error":
+            self.skipTest(f"Tk no abre una ventana aquí: {out.strip()[:200]}")
+        return res, e, err
+
+    def test_el_boton_dice_que_si(self):
+        res, e, err = self.lanzar("--segundos", "5", "--auto-grabar-ms", "900")
+        self.assertEqual(res, {"resultado": "si"}, err[-500:])
+        self.assertIsNotNone(e, err[-500:])
+        self.assertEqual((e["cabecera"], e["tema"], e["titulo"]),
+                         ("Tenca · antes de salir", "oscuro", "Hay 2 trabajos en marcha"))
+        self.assertEqual(e["sub"], "Se cancelan. Podrás relanzarlos.")
+        self.assertIn("si", e["botones"])
+        self.assertNotIn("cambiar", e["botones"])  # ni «Cambiar» ni el punto rojo de grabar
+
+    def test_sin_contestar_es_que_no(self):
+        res, _, err = self.lanzar("--segundos", "1")
+        self.assertEqual(res, {"resultado": "tiempo"}, err[-500:])
+
+    def test_pregunta_de_tenca_de_verdad(self):
+        import apagado
+        with mock.patch.object(apagado, "log"):
+            r = apagado.pregunta_de_tenca("Hay 1 trabajo en marcha", "Se cancelan.", "Salir", segundos=1)
+        if r is None:
+            self.skipTest("Tk no abre una ventana aquí")
+        self.assertIs(r, False)  # nadie la contesta: no
 
 
 if __name__ == "__main__":

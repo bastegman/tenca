@@ -484,6 +484,59 @@ class SalirTests(unittest.TestCase):
         self.salir(a, si=True)
         a.apagar.assert_called_once()
 
+    def salir_windows(self, app, tenca, si=True):
+        """En Windows: la pregunta, con el aviso de Tenca (pregunta_de_tenca); si no se puede (None), la de Windows."""
+        import apagado
+        with mock.patch.object(server.Handler, "app", app), mock.patch.object(apagado, "WINDOWS", True), \
+                mock.patch.object(apagado, "pregunta_de_tenca", return_value=tenca) as de_tenca, \
+                mock.patch.object(apagado, "ask_yes_no", return_value=si) as de_windows, \
+                mock.patch.object(apagado, "log"):
+            apagado.tray_salir()
+        return de_tenca, de_windows
+
+    def test_con_trabajos_en_windows_pregunta_el_aviso_de_tenca(self):
+        a = self.app(jobs=("running", "queued"))
+        de_tenca, de_windows = self.salir_windows(a, True)
+        a.apagar.assert_called_once_with({"origen": "bandeja"})
+        de_windows.assert_not_called()
+        titulo, texto, boton = de_tenca.call_args[0]
+        self.assertEqual((titulo, boton), ("Hay 2 trabajos en marcha", "Salir"))
+        a = self.app(jobs=("running",))
+        de_tenca, de_windows = self.salir_windows(a, False)  # la ✕ o el tiempo: no sale
+        a.apagar.assert_not_called()
+        de_windows.assert_not_called()
+        self.assertEqual(de_tenca.call_args[0][0], "Hay 1 trabajo en marcha")
+        a = self.app(jobs=("running",))
+        de_tenca, de_windows = self.salir_windows(a, None, si=True)  # sin el aviso de Tenca: el de Windows
+        de_windows.assert_called_once()
+        a.apagar.assert_called_once()
+
+    def test_grabando_en_windows_lo_dice_el_aviso_de_tenca(self):
+        import apagado
+        import recording
+        a = self.app(grabando=True)
+        with mock.patch.object(server.Handler, "app", a), mock.patch.object(apagado, "WINDOWS", True), \
+                mock.patch.object(recording, "_aviso_de_tenca", return_value=True) as de_tenca, \
+                mock.patch.object(apagado, "log"):
+            apagado.tray_salir()
+        a.apagar.assert_not_called()
+        self.assertEqual(de_tenca.call_args[0][0], f"{server.APP_NAME} está grabando")
+
+    def test_pregunta_de_tenca_lee_la_respuesta(self):
+        import apagado
+        import recording
+        for salida, esperado in (('{"resultado": "si"}', True), ('{"resultado": "cerrar"}', False),
+                                 ('{"resultado": "tiempo"}', False), ('{"resultado": "error"}', None), ("", None)):
+            r = mock.Mock(stdout=salida + "\n")
+            with mock.patch.object(apagado.subprocess, "run", return_value=r) as run, \
+                    mock.patch.object(recording, "tk_disponible", return_value=True), \
+                    mock.patch.object(apagado, "log"), mock.patch.object(apagado, "log_exc"):
+                self.assertIs(apagado.pregunta_de_tenca("¿Salir?", "Texto", "Salir"), esperado, salida)
+            cmd = run.call_args[0][0]
+            self.assertTrue(cmd[1].endswith("aviso.py") and "--pregunta" in cmd and "--boton=Salir" in cmd, cmd)
+        with mock.patch.object(recording, "tk_disponible", return_value=False):
+            self.assertIsNone(apagado.pregunta_de_tenca("¿Salir?", "Texto", "Salir"))
+
     def test_apagar_dice_desde_donde(self):
         a = server.App.__new__(server.App)
         a.rec, a.jobs = None, mock.Mock(lock=threading.Lock(), list=[])
