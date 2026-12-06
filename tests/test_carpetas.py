@@ -888,6 +888,35 @@ class MoverConSuCarpetaTests(TempTree):
         self.assertIn("resumiendo", cm.exception.msg)
         self.assertNotIn("OBS", cm.exception.msg)
 
+    def get(self, ruta):
+        """GET por HTTP, con el Handler de verdad (lo que hace la página): ahí se resuelve el alias."""
+        import urllib.request
+        srv = server.Server(("127.0.0.1", 0), server.Handler)
+        port = srv.server_address[1]
+        saved = (server.PORT, server.URL, server.Handler.app, server.Handler.token)
+        server.PORT, server.URL = port, f"http://127.0.0.1:{port}/"
+        server.Handler.app, server.Handler.token = self.a, "prueba-alias"
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            req = urllib.request.Request(server.URL + ruta.lstrip("/"), headers={"X-Chuleta-Token": "prueba-alias"})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=5) as r:
+                return json.load(r)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            server.PORT, server.URL, server.Handler.app, server.Handler.token = saved
+
+    def test_copiar_ruta_del_resumen_con_la_ruta_vieja(self):
+        """«Copiar ruta del resumen» (GET /api/ruta) desde una página que aún tiene la ruta de antes de moverla: la de
+        su sitio nuevo, como el POST, y no un 404."""
+        import urllib.parse
+        new = self.move(folder="Beta")
+        r = self.get("/api/ruta?path=" + urllib.parse.quote(self.rel))
+        base = os.path.join(self.root, "Beta", "2026-11-07 Comité", self.STEM)
+        self.assertEqual(os.path.normcase(r["resumen"]), os.path.normcase(base + ".resumen.md"))
+        self.assertEqual(os.path.normcase(r["transcripcion"]), os.path.normcase(base + ".txt"))
+        self.assertEqual(r, self.a.ruta({"path": new}))
+
 
 # ----------------------------------------------------------------------------- la interfaz: la carpeta se ve como ella
 
