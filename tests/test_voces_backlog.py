@@ -11,14 +11,18 @@ el código de antes del cambio de modelo (tests/voces_titanet/voces.json) y cont
 """
 import json
 import os
+import queue
 import shutil
 import tempfile
+import threading
+import types
 import unittest
 import unittest.mock
 
 import numpy as np
 
 from support import HERE, server  # noqa: F401  (pone _app en sys.path)
+from test_enganches import RehacerBase
 import voices  # noqa: E402
 
 VIEJO = os.path.join(HERE, "voces_titanet", "voces.json")
@@ -235,6 +239,54 @@ class SidecarHomonimoTests(Base):
         voices.rehacer_huellas(v, self.buscar_en(a1, a2), lambda audio, h, side: calculadas.append(
             (os.path.basename(os.path.dirname(audio)), h)) or (vec(1), 1.))
         self.assertEqual(calculadas, [("B", "h3")])
+
+
+class RetencionResumenTests(RehacerBase):
+    """Rehacer huellas no espera a un resumen (poco: en la nube o el agente del PC), pero sí a lo que encadena una
+    transcripción. Las retenciones de la reunión se descuentan por retención de resumen, no por reunión."""
+
+    def correr(self, job, mientras):
+        jobs = self.app.jobs
+        jobs.queues, jobs.on_idle = {"resumen": queue.Queue()}, None
+        vistos, fin = [], threading.Event()
+
+        def resumir(j):
+            vistos.extend(mientras(j))
+            j.status = "done"
+            fin.set()
+        jobs._run_summary = resumir
+        threading.Thread(target=jobs._worker, args=("resumen",), daemon=True).start()
+        jobs.queues["resumen"].put(job)
+        self.assertTrue(fin.wait(10))
+        for _ in range(200):  # el hilo suelta la reunion justo despues
+            if not (getattr(jobs, "held", None) or {}).get(job.path):
+                break
+            threading.Event().wait(0.01)
+        return vistos
+
+    def test_resumen_y_a_la_vez_lo_que_encadena_su_transcripcion(self):
+        job = types.SimpleNamespace(path="x.wav", kind="summary", status="queued", live=False, finished=None)
+        self.app.jobs.list = [job]
+
+        def mientras(j):
+            j.status = "running"
+            solo = self.app._rehacer_ocupado()
+            self.app.jobs._hold("x.wav")  # p. ej. el directo de esa reunion, hasta encadenar voces y resumen
+            otro = self.app._rehacer_ocupado()
+            self.app.jobs._release("x.wav")
+            return [solo, otro]
+        self.assertEqual(self.correr(job, mientras), [None, "transcribiendo"])
+        self.assertIsNone(self.app._rehacer_ocupado())
+
+    def test_resumen_terminado_escribiendo_sus_destinos(self):
+        job = types.SimpleNamespace(path="x.wav", kind="summary", status="queued", live=False, finished=None)
+        self.app.jobs.list = [job]
+
+        def mientras(j):
+            j.status = "done"  # ya resumido: escribe los destinos con la reunion aun retenida
+            return [self.app._rehacer_ocupado()]
+        self.assertEqual(self.correr(job, mientras), [None])
+        self.assertEqual(getattr(self.app.jobs, "held_resumen", {}), {})
 
 
 if __name__ == "__main__":

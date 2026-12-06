@@ -316,16 +316,17 @@ class Voces:
             return "grabando"
         with self.jobs.lock:
             vivos = [j for j in self.jobs.list if j.status in ("queued", "running")]
-            held = list(getattr(self.jobs, "held", None) or {})
+            held = dict(getattr(self.jobs, "held", None) or {})
+            de_resumen = dict(getattr(self.jobs, "held_resumen", None) or {})
         if any(getattr(j, "live", False) for j in vivos):
             return "directo"
         if any(j.kind == "voces" for j in vivos):
             return "identificando_voces"
         # una transcripcion (Whisper en el PC) y lo que encadena al acabar (las voces aun no estan en cola): tambien
         # ocupan el PC (revision 1, P2-2). Un resumen no (en la nube o el agente del PC: poco), aunque su hilo tambien
-        # retenga la reunion (held) mientras corre (revision 2, P2-A)
-        resumiendo = {j.path for j in vivos if j.kind == "summary"}
-        if any(j.kind != "summary" for j in vivos) or any(r not in resumiendo for r in held):
+        # retenga la reunion (held) mientras corre y mientras escribe sus destinos (revision 2, P2-A): se descuentan
+        # sus retenciones (held_resumen), no la reunion entera (lo que encadena su transcripcion a la vez, si cuenta)
+        if any(j.kind != "summary" for j in vivos) or any(n > de_resumen.get(r, 0) for r, n in held.items()):
             return "transcribiendo"
         if any(a.get("recording") for a in list(getattr(self.library, "flat", None) or [])):
             return "grabando"

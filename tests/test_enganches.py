@@ -332,7 +332,7 @@ class RehacerAlArrancarTests(RehacerBase):
         """Revisión 2 (P2-A): el hilo de la cola retiene la reunión (held) también mientras resume."""
         jobs = self.app.jobs
         jobs.list = [types.SimpleNamespace(path="x.wav", kind="summary", status="running", live=False)]
-        jobs._hold("x.wav")  # lo que hace Jobs._worker antes de _run_summary
+        jobs._hold("x.wav", resumen=True)  # lo que hace Jobs._worker antes de _run_summary
         self.assertIsNone(self.app._rehacer_ocupado())
         jobs._hold("y.wav")  # otra reunión retenida sin resumen (lo que encadena una transcripción): sí
         self.assertEqual(self.app._rehacer_ocupado(), "transcribiendo")
