@@ -50,6 +50,7 @@ LADO = 18.0         # el icono de la barra de menus, en puntos (el alto util de 
 SALIR_ESPERA_S = 12.0  # macOS pide salir: lo que el hilo principal espera a que el apagado limpio termine el proceso
 AE_SALIR = (0x61657674, 0x71756974)  # 'aevt' 'quit' (kCoreEventClass, kAEQuitApplication)
 PREGUNTA_S = 120    # una pregunta sin contestar en este tiempo es un «No» (el hilo de «Salir» no espera para siempre)
+_PREGUNTA = threading.Lock()  # una pregunta abierta cada vez
 ICONO = os.path.join("~", "Applications", "Tenca.app", "Contents", "Resources", "Tenca.icns")  # mac/instalar.sh
 # los textos llegan como argumentos (argv), nunca dentro del script; «No» es el boton por defecto (Intro) y el de
 # Escape (cancel button: error -128); si el icono no se puede cargar, el de precaucion
@@ -81,6 +82,9 @@ def pregunta(titulo, texto, si="Sí", no="No", espera=PREGUNTA_S, run=None):
     TENCA_SIN_DIALOGO, o si osascript falla; entonces quien pregunta sigue como sin pregunta."""
     if not os.environ.get("TENCA_LANZADOR") or os.environ.get("TENCA_SIN_DIALOGO"):
         return None
+    if not _PREGUNTA.acquire(blocking=False):  # otro clic en «Salir» con la pregunta abierta: no se apila otra
+        log(f"   pregunta «{titulo}»: ya hay una abierta")
+        return False
     import subprocess
     run = run or subprocess.run
     try:
@@ -89,6 +93,8 @@ def pregunta(titulo, texto, si="Sí", no="No", espera=PREGUNTA_S, run=None):
     except Exception:  # noqa: BLE001 (sin osascript o colgado: como sin pregunta)
         log_exc()
         return None
+    finally:
+        _PREGUNTA.release()
     res = (r.stdout or "").strip()
     if r.returncode != 0 or res not in ("si", "no"):
         err = (r.stderr or "").strip()[:200]

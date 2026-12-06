@@ -591,11 +591,11 @@ function directoAvisos(rec, d, mine) {
   }
   // en Mac, sin el permiso del micro (/api/rec/status → micro_permiso) el micro da ceros: se dice ya y por qué, no
   // «¿silenciado?» al cabo de un minuto
-  const permiso = mine && rec ? rec.micro_permiso : null;
+  const permiso = mine && rec && rec.mic ? rec.micro_permiso : null;  // (grabando sin micro no hace falta)
   if (permiso === 'denegado' || permiso === 'restringido') {
     out.push({ id: 'mic', texto: `macOS no deja a ${APP_NAME} usar el micro`,
       nota: permiso === 'denegado'
-        ? `Tu voz no se está grabando. Actívalo en Ajustes del Sistema › Privacidad y seguridad › Micrófono › ${APP_NAME}.`
+        ? `Tu voz no se está grabando. Actívalo en Ajustes del Sistema › Privacidad y seguridad › Micrófono › ${APP_NAME} y vuelve a empezar la grabación.`
         : 'Tu voz no se está grabando: un perfil instalado en este Mac no deja usar el micro.',
       botones: permiso === 'denegado' ? [{ act: 'mac-ajustes-micro', label: 'Abrir Ajustes',
         title: `Privacidad y seguridad › Micrófono: activa ${APP_NAME}` }] : [] });

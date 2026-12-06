@@ -69,6 +69,7 @@ IGUALES = ["Solo en Windows", "Lee el título de la ventana de la reunión de Te
 class TxtPlatTests(unittest.TestCase):
     def txt(self, plataforma, textos):
         code = (bloque_plataforma() + f"\nPLATAFORMA = {json.dumps(plataforma)};\n"
+                "MAC_DATOS = '~/Library/Application Support/Tenca/datos';\n"
                 f"console.log(JSON.stringify({json.dumps(textos)}.map(txtPlat)));")
         r = subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -141,7 +142,9 @@ class ObservadorEnNavegadorTests(unittest.TestCase):
         pg = self.browser.new_page()
         self.addCleanup(pg.close)
         pg.set_content(PAGINA)
-        pg.add_script_tag(content=bloque_plataforma() + f"\ntxtPlatVigilar({json.dumps(plataforma)});")
+        # (APP_NAME es de app.js, fuera del bloque: txtPlatVigilar lo usa para la carpeta de datos de Mac)
+        pg.add_script_tag(content="let APP_NAME = 'Tenca';\n" + bloque_plataforma()
+                          + f"\ntxtPlatVigilar({json.dumps(plataforma)});")
         return pg
 
     def leer(self, pg):

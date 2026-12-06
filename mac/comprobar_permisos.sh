@@ -1,7 +1,8 @@
 #!/bin/sh
 # Comprobacion de un minuto de los permisos de Tenca en este Mac. Se ejecuta DESPUES de grabar (la primera vez, y otra
-# vez tras actualizar Tenca), con Tenca abierta y sin grabar: no graba, no abre nada y no pide permisos. Solo lee y,
-# en el paso 5, pide a Tenca su prueba del audio del sistema (unos 15 s; no suena nada ni se guarda audio).
+# vez tras actualizar Tenca), con Tenca abierta y sin grabar: no graba ni abre nada. Solo lee y, en el paso 5, pide a
+# Tenca su prueba del audio del sistema (unos 15 s; no suena nada ni se guarda audio). Si el permiso de audio del
+# sistema aún no está decidido (o se perdió al cambiar Tenca.app), esa prueba hace que macOS lo pregunte: «Permitir».
 #
 #   curl -fsSL https://raw.githubusercontent.com/bastegman/tenca/<sha>/mac/comprobar_permisos.sh | sh
 #
@@ -15,8 +16,9 @@
 #      prompt» (macOS no deja ni preguntar).
 #   4. En recorder.log, la ultima grabacion sin «sin permiso de audio del sistema».
 #   5. La prueba de Tenca (POST /api/mac/probar-audio, en un proceso hijo suyo: con el permiso de Tenca): «llega
-#      audio» con los dos agregados. Si «solo el tap» tambien vale, la grabadora puede dejar de meter la salida en el
-#      agregado (mac_audio.AGREGADO = "solo_tap": unos AirPods no pasan al perfil de llamada mientras se graba).
+#      audio» con los dos agregados. Si «solo el tap» tambien vale, es candidato para que la grabadora deje de meter la
+#      salida en el agregado (mac_audio.AGREGADO = "solo_tap": unos AirPods no pasan al perfil de llamada); antes de
+#      cambiarlo, una grabacion larga con ese modo (6 s no dicen nada de la deriva de reloj en una hora).
 MINUTOS="${1:-60}"
 APP="$HOME/Applications/Tenca.app"
 

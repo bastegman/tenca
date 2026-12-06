@@ -41,6 +41,7 @@ class RutaDatosTests(unittest.TestCase):
             self.assertEqual(common.ruta_datos("recorder.log"), "%LOCALAPPDATA%\\AudiosApp\\recorder.log")
             self.assertEqual(common.ruta_datos(), "%LOCALAPPDATA%\\AudiosApp")
 
+    @unittest.skipIf(sys.platform == "win32", "rutas de Mac: hacen falta las de POSIX (os.sep = /)")
     def test_en_mac_la_de_verdad_con_la_casa_abreviada(self):
         casa = os.path.expanduser("~")
         datos = os.path.join(casa, "Library", "Application Support", "Tenca", "datos")
@@ -142,23 +143,26 @@ class AvisoMicroTests(unittest.TestCase):
         return json.loads(r.stdout)
 
     def test_denegado_avisa_ya_con_abrir_ajustes(self):
-        a = self.avisos({"micro_permiso": "denegado", "callada": {}})
+        a = self.avisos({"micro_permiso": "denegado", "mic": {"db": -100}, "callada": {}})
         self.assertEqual([x["id"] for x in a], ["mic"])
         self.assertEqual(a[0]["texto"], "macOS no deja a Tenca usar el micro")
         self.assertIn("Privacidad y seguridad › Micrófono", a[0]["nota"])
+        self.assertIn("vuelve a empezar la grabación", a[0]["nota"])  # la entrada abierta no se reabre sola
         self.assertEqual([(b["act"], b["label"]) for b in a[0]["botones"]], [("mac-ajustes-micro", "Abrir Ajustes")])
         # con la fuente callada también: un solo aviso del micro, el del permiso (no «¿silenciado?»)
-        a = self.avisos({"micro_permiso": "denegado", "callada": {"mic": 90}})
+        a = self.avisos({"micro_permiso": "denegado", "mic": {"db": -100}, "callada": {"mic": 90}})
         self.assertEqual([x["texto"] for x in a if x["id"] == "mic"], ["macOS no deja a Tenca usar el micro"])
+        # grabando sin micro (solo el audio del sistema), el permiso del micro no importa: ningún aviso
+        self.assertEqual(self.avisos({"micro_permiso": "denegado", "sys": {"db": -20}, "callada": {}}), [])
 
     def test_restringido_sin_boton_y_lo_demas_como_siempre(self):
-        a = self.avisos({"micro_permiso": "restringido"})
+        a = self.avisos({"micro_permiso": "restringido", "mic": {"db": -100}})
         self.assertEqual((a[0]["id"], a[0]["botones"]), ("mic", []))
         self.assertIn("perfil", a[0]["nota"])
         for permiso in ("autorizado", "sin_decidir", None):
             a = self.avisos({"micro_permiso": permiso, "callada": {"mic": 75}})
             self.assertEqual(a[0]["texto"], "El micro no recibe sonido desde hace 1 min")
-        self.assertEqual(self.avisos({"micro_permiso": "denegado"}, mine=False), [])  # otra app graba
+        self.assertEqual(self.avisos({"micro_permiso": "denegado", "mic": {}}, mine=False), [])  # otra app graba
 
     def test_el_boton_llama_a_ajustes_y_el_medidor_lo_dice(self):
         with open(os.path.join(STATIC, "directo.js"), encoding="utf-8") as f:
@@ -184,10 +188,20 @@ class PreguntaSalirTests(unittest.TestCase):
         self.assertEqual(args[:2], ["/usr/bin/osascript", "-e"])
         self.assertEqual(args[3:7], ['Salir de Tenca"; do shell script "x', "Hay 2 trabajos en marcha", "Sí", "No"])
         self.assertNotIn("Salir de Tenca", args[2])  # el texto nunca entra en el script
-        self.assertTrue(args[7].endswith("/Applications/Tenca.app/Contents/Resources/Tenca.icns"))
+        self.assertTrue(args[7].replace("\\", "/").endswith("/Applications/Tenca.app/Contents/Resources/Tenca.icns"))
         self.assertEqual(args[8], str(mac_ventana.PREGUNTA_S))
         self.assertIn("default button n cancel button n", args[2])  # «No» con Intro y con Escape
         self.assertIs(self.pregunta({"TENCA_LANZADOR": "1"}, "no")[0], False)
+
+    def test_con_una_pregunta_abierta_no_se_apila_otra(self):
+        self.assertTrue(mac_ventana._PREGUNTA.acquire(blocking=False))
+        try:
+            r, run = self.pregunta({"TENCA_LANZADOR": "1"})
+        finally:
+            mac_ventana._PREGUNTA.release()
+        self.assertIs(r, False)
+        run.assert_not_called()
+        self.assertIs(self.pregunta({"TENCA_LANZADOR": "1"})[0], True)  # cerrada la anterior, se pregunta
 
     def test_sin_poder_preguntar_none(self):
         for entorno in ({}, {"TENCA_LANZADOR": "1", "TENCA_SIN_DIALOGO": "1"}):
@@ -211,6 +225,23 @@ class PreguntaSalirTests(unittest.TestCase):
                 mock.patch.object(mac_ventana, "pregunta") as p:
             self.assertIs(apagado.ask_yes_no("t", "x"), True)  # Linux: como antes
             p.assert_not_called()
+
+    @unittest.skipUnless(CI_MAC, "solo en la CI de macOS: ensena un dialogo de verdad 3 s")
+    def test_en_la_ci_el_dialogo_se_ve_delante(self):
+        # medida (no rompe): ¿el dialogo de osascript queda delante aunque el clic lo recibiera otro proceso?
+        res = {}
+        with mock.patch.dict(os.environ, {"TENCA_LANZADOR": "1"}):
+            os.environ.pop("TENCA_SIN_DIALOGO", None)
+            h = threading.Thread(target=lambda: res.setdefault("r", mac_ventana.pregunta("Salir de Tenca", "Delante",
+                                                                                         espera=3)))
+            h.start()
+            time.sleep(1.5)
+            front = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
+            info = subprocess.run(["lsappinfo", "info", "-only", "name", front], capture_output=True,
+                                  text=True).stdout.strip() if front else ""
+            h.join(30)
+        sys.stderr.write(f"\nMEDIDA DIALOGO_DELANTE: {info or front or '(nada)'} · respuesta {res.get('r')}\n")
+        self.assertIs(res.get("r"), False)
 
     @unittest.skipUnless(CI_MAC, "solo en la CI de macOS: ensena un dialogo de verdad 1 s")
     def test_en_la_ci_el_dialogo_de_verdad_se_rinde_y_es_no(self):
@@ -271,12 +302,13 @@ class PruebaAudioTests(unittest.TestCase):
     def test_con_permiso_los_dos_agregados(self):
         def bien(f, np):
             f.permiso = True
+            f.tonos = [("inicio", True)]
             f.push(np.full(480, 0.01, dtype="float32"))
         rc, r = self.correr(bien)
         self.assertEqual(rc, 0)
         self.assertTrue(r["agregados"]["con_salida"]["ok"] and r["agregados"]["solo_tap"]["ok"])
         self.assertTrue(r["solo_tap_vale"])
-        self.assertIn("solo el tap: llega audio", r["texto"])
+        self.assertIn("solo el tap: llega audio (tono propio visto", r["texto"])
         self.assertEqual(r["micro"], "autorizado")
 
     def test_solo_tap_que_vuelve_a_la_salida_no_vale_y_sin_permiso_se_dice(self):
@@ -287,6 +319,7 @@ class PruebaAudioTests(unittest.TestCase):
         rc, r = self.correr(vuelve)
         self.assertEqual(rc, 0)
         self.assertTrue(r["agregados"]["con_salida"]["ok"])
+        self.assertIn("con la salida: llega audio (audio de lo que suena)", r["texto"])  # sin tono visto: no lo dice
         self.assertFalse(r["solo_tap_vale"])
         self.assertIn("ha vuelto a «con_salida»", r["texto"])
 
@@ -315,6 +348,13 @@ class PruebaAudioTests(unittest.TestCase):
                 g.mac_probar_audio({})
             self.assertIn("grabando", cm.exception.msg)
             g.rec = None
+            g.PRUEBA_AUDIO.acquire()  # otra prueba en marcha: no se lanza otra
+            try:
+                with self.assertRaises(ApiError) as cm:
+                    g.mac_probar_audio({})
+                self.assertIn("en marcha", cm.exception.msg)
+            finally:
+                g.PRUEBA_AUDIO.release()
             salida = json.dumps({"rc": 0, "texto": "con la salida: llega audio", "solo_tap_vale": False})
             with mock.patch.object(app_grabar.subprocess, "run",
                                    return_value=mock.Mock(stdout="ruido\n" + salida + "\n")) as run:

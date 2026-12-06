@@ -3314,7 +3314,7 @@ const TXT_MAC = [
   [/cifrado con (la|tu) cuenta de Windows/g, 'cifrado con una clave del Llavero de este Mac'],
   [/fuera de OneDrive/g, 'fuera de iCloud'],
 ];
-const MAC_DATOS = '~/Library/Application Support/Tenca/datos';  // mac_sistema.datos_dir
+let MAC_DATOS = '';  // ~/Library/Application Support/<nombre>/datos (mac_sistema.datos_dir): txtPlatVigilar la pone
 const TXT_ATRIBUTOS = ['title', 'placeholder', 'aria-label'];
 // lo que es del usuario: árbol, transcripción, resumen, notas, traducción en directo, resultados de búsqueda y de la
 // paleta, documentos y lo editable
@@ -3340,6 +3340,7 @@ function txtPlatAtributo(el, a) {
 }
 function txtPlatVigilar(plataforma) {
   PLATAFORMA = plataforma || PLATAFORMA;
+  MAC_DATOS = `~/Library/Application Support/${APP_NAME}/datos`;
   if (PLATAFORMA !== 'mac' || txtObservador) return;
   txtPlatNodo(document.body);
   // cada cambio vuelve a pasar por aquí, también el que hace el propio observador: txtPlat deja igual lo ya cambiado
@@ -3396,7 +3397,7 @@ window.addEventListener('unhandledrejection', e => {
 
 /* Mientras /api/config no contesta, se dice (con los segundos) en vez de dejar la pagina en blanco. */
 function esperandoHtml(seg) {
-  return `<div class="page"><div class="card empty">Arrancando… el servidor de ${esc(APP_NAME)} tarda en contestar (${seg} s).<br><span class="muted">Si pasa de un minuto, mira <code>${/Mac/.test(navigator.platform) ? `${MAC_DATOS}/server.log` : '%LOCALAPPDATA%\\AudiosApp\\server.log'}</code> o cierra la ventana y vuelve a abrir ${esc(APP_NAME)}.</span></div></div>`;
+  return `<div class="page"><div class="card empty">Arrancando… el servidor de ${esc(APP_NAME)} tarda en contestar (${seg} s).<br><span class="muted">Si pasa de un minuto, mira <code>${/Mac/.test(navigator.platform) ? `~/Library/Application Support/${esc(APP_NAME)}/datos/server.log` : '%LOCALAPPDATA%\\AudiosApp\\server.log'}</code> o cierra la ventana y vuelve a abrir ${esc(APP_NAME)}.</span></div></div>`;
 }
 async function init() {
   const t0 = Date.now();

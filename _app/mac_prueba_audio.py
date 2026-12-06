@@ -35,7 +35,8 @@ def resumen(modo, r):
     nombre = {"con_salida": "con la salida", "solo_tap": "solo el tap"}.get(modo, modo)
     if r.get("ok"):
         pico = r.get("pico_dbfs")
-        return f"{nombre}: llega audio ({'tono propio visto' if r.get('permiso') else 'audio'}" + (
+        tono = any(len(t) > 1 and t[1] is True for t in r.get("tonos") or [])  # (motivo, visto) de cada prueba
+        return f"{nombre}: llega audio ({'tono propio visto' if tono else 'audio de lo que suena'}" + (
             f", pico {pico} dBFS)" if pico is not None else ")")
     if r.get("usado") and r.get("usado") != modo:
         return f"{nombre}: no vale (la fuente ha vuelto a «{r['usado']}»)"

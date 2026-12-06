@@ -25,7 +25,7 @@ from carpetas import (display_rel, fecha_subida, fit_meeting_dir, free_dir, por_
                       rec_folder_origin, ruta_txt)
 # el plan la busca con globals().get (la regla de la rama de carpetas), como rec_folder_origin: tiene que estar aqui
 from carpetas import meeting_dir_preview  # noqa: F401
-from common import MAC, APP_NAME, ApiError, clean_name, log, log_exc, ruta_datos
+from common import APP_NAME, ApiError, clean_name, log, log_exc
 from instancia import open_ui
 from listas import (LIVE_PRESETS, SIN_AUDIO, _con_o_sin, _norm_dir, _project_dir, ajustes_previstos, check_perfil,
                     find_vocab, list_vocab, perfil_de, perfil_folder, read_vocab, update_perfil)
@@ -34,6 +34,7 @@ from paquete import desktop_dir
 from recording import (LLAMADA_ANTES_S, Cortes, RecorderProcess, cue, disco_al_empezar, llamada_mic_estado, notify,
                        teams_mic_estado)
 from rutas import APP_DIR, BUILD, DATA_DIR, LINKS, alias_of, in_app_dir, rel_of, root_name, safe
+from common import MAC, ruta_datos  # noqa: E402,I100 (aparte: lo de Mac y las rutas que se le dicen al usuario)
 
 
 # Lo que rec_start espera a que la grabadora cree el WAV con su cabecera antes de escribir la del .md y arrancar el
@@ -438,6 +439,7 @@ class Grabar:
         return {"ok": True}
 
     PRUEBA_AUDIO_S = 90  # la prueba lee 6 s con cada agregado y se corta sola a los 60 s
+    PRUEBA_AUDIO = threading.Lock()  # una prueba cada vez; mientras dura, no se empieza a grabar (rec_start)
 
     def mac_probar_audio(self, b):
         """Mac: la prueba del audio del sistema del primer uso (mac/comprobar_permisos.sh la pide con el token de la
@@ -445,16 +447,20 @@ class Grabar:
         dos agregados y el tono propio que no se oye. Nunca grabando. Devuelve su JSON."""
         if not MAC:
             raise ApiError("Esto solo existe en Mac.")
-        if self.rec and self.rec.alive():
-            raise ApiError("Está grabando: haz la prueba cuando pares.")
-        log("   prueba del audio del sistema (comprobar_permisos.sh)")
+        if not self.PRUEBA_AUDIO.acquire(blocking=False):
+            raise ApiError("Ya hay una prueba del audio del sistema en marcha.")
         try:
+            if self.rec and self.rec.alive():
+                raise ApiError("Está grabando: haz la prueba cuando pares.")
+            log("   prueba del audio del sistema (comprobar_permisos.sh)")
             r = subprocess.run([sys.executable, os.path.join(APP_DIR, "mac_prueba_audio.py"), "--datos", DATA_DIR],
                                cwd=APP_DIR, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                timeout=self.PRUEBA_AUDIO_S, stdin=subprocess.DEVNULL)
             res = json.loads((r.stdout or "").strip().splitlines()[-1])
         except (OSError, subprocess.SubprocessError, ValueError, IndexError) as e:
             raise ApiError(f"La prueba del audio del sistema no ha terminado bien ({e.__class__.__name__}).")
+        finally:
+            self.PRUEBA_AUDIO.release()
         log(f"   prueba del audio del sistema: {res.get('texto') or res.get('motivo')}")
         return res
 
