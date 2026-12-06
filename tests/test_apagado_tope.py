@@ -156,6 +156,99 @@ class CierreDeConsolaTests(unittest.TestCase):
         main = src[src.index("def main():"):]
         self.assertIn("poner_cierre_de_consola()", main[:main.index("WINDOW.run()")])
 
+    def test_cerrar_la_consola_usa_el_apagado_de_consola(self):
+        with mock.patch.object(apagado, "log"), mock.patch.object(apagado, "shutdown_consola") as apagar:
+            self.assertTrue(apagado.cierre_de_consola(apagado.CTRL_CLOSE_EVENT))
+        apagar.assert_called_once_with("consola cerrada")
+
+
+class Grabadora:
+    """Un doble de recording.Recorder: stop() tarda `tarda` s; colgada, no termina (ni deja de estar viva)."""
+
+    def __init__(self, tarda=0.0, colgada=False):
+        self.vivo, self.tarda, self.colgada = True, tarda, colgada
+        self.llamado = threading.Event()
+
+    def alive(self):
+        return self.vivo
+
+    def stop(self, timeout=10):
+        self.llamado.set()
+        if self.colgada:
+            time.sleep(30)
+            return 0
+        time.sleep(self.tarda)
+        self.vivo = False
+        return 0
+
+
+class ConsolaPrimeroLaGrabacionTests(unittest.TestCase):
+    """Cerrar la consola de Tenca.bat grabando o con trabajos: Windows termina el proceso a los ~5 s. Lo primero se
+    cierra la grabacion y, si quedo cerrada, se borra el token enseguida (antes de trabajos, medidor y destinos, que
+    pueden tardar): la sesion siguiente dice que termino bien. Si la grabacion no se cierra a tiempo, el token no se
+    borra hasta que lo este: si Windows corta antes, la sesion siguiente dice que termino sin apagar (es verdad)."""
+
+    def apagar_consola(self, app, preparar):
+        orden, salida = [], threading.Event()
+        app.shutdown_prepare = mock.Mock(side_effect=lambda: (orden.append("preparar"), preparar()))
+        borrar = mock.Mock(side_effect=lambda *a: orden.append("token"))
+        exit_fn = mock.Mock(side_effect=lambda code: salida.set())
+        with mock.patch.object(server.Handler, "app", app), mock.patch.object(server, "SERVER", None), \
+                mock.patch.object(server, "WINDOW", None), mock.patch.object(logging, "shutdown"), \
+                mock.patch.object(apagado, "remove_token", borrar), mock.patch.object(apagado, "log") as log, \
+                mock.patch.object(apagado, "CONSOLA_GRABACION_S", 0.3):
+            hilo = threading.Thread(target=apagado.shutdown_consola, args=("consola cerrada",),
+                                    kwargs={"exit_fn": exit_fn}, daemon=True)
+            hilo.start()
+            yield orden, borrar, log
+            salida.wait(8)
+        self.assertTrue(salida.is_set(), "no ha llegado a os._exit")
+
+    def app(self, rec):
+        return mock.Mock(rec=rec, rec_lock=threading.Lock())
+
+    def test_grabando_la_grabacion_y_el_token_antes_que_lo_lento(self):
+        rec, lento = Grabadora(tarda=0.1), threading.Event()
+        t0 = time.monotonic()
+        for orden, borrar, _ in self.apagar_consola(self.app(rec), lambda: lento.wait(5)):
+            fin = time.monotonic() + 3
+            while not borrar.called and time.monotonic() < fin:
+                time.sleep(0.02)
+            dura = time.monotonic() - t0
+            lento.set()
+        self.assertTrue(rec.llamado.is_set())
+        self.assertEqual(orden, ["token", "preparar"])  # el token, sin esperar a trabajos ni medidor
+        self.assertLess(dura, 1.5)
+
+    def test_sin_grabar_el_token_tambien_va_primero(self):
+        for orden, _, _ in self.apagar_consola(self.app(None), lambda: None):
+            pass
+        self.assertEqual(orden, ["token", "preparar"])
+
+    def test_una_grabacion_que_no_se_cierra_no_borra_el_token_antes(self):
+        rec, lento = Grabadora(colgada=True), threading.Event()
+        for orden, borrar, log in self.apagar_consola(self.app(rec), lambda: lento.wait(5)):
+            fin = time.monotonic() + 4
+            while "preparar" not in orden and time.monotonic() < fin:
+                time.sleep(0.02)
+            self.assertIn("preparar", orden)
+            borrado_antes = borrar.called  # Windows podria cortar aqui: el token debe seguir
+            lento.set()
+        self.assertFalse(borrado_antes)
+        self.assertEqual(orden, ["preparar", "token"])  # solo cuando shutdown_prepare ya la ha cerrado
+        lineas = [c.args[0] for c in log.call_args_list]
+        self.assertTrue(any("la grabación no se ha cerrado" in x for x in lineas), lineas)
+
+    def test_el_apagado_normal_no_cambia(self):
+        orden = []
+        app = self.app(Grabadora())
+        app.shutdown_prepare = mock.Mock(side_effect=lambda: orden.append("preparar"))
+        with mock.patch.object(server.Handler, "app", app), mock.patch.object(server, "SERVER", None), \
+                mock.patch.object(server, "WINDOW", None), mock.patch.object(logging, "shutdown"), \
+                mock.patch.object(apagado, "remove_token", mock.Mock(side_effect=lambda *a: orden.append("token"))):
+            apagado.shutdown("prueba", exit_fn=mock.Mock())
+        self.assertEqual(orden, ["preparar", "token"])
+
 
 class ProcesoDeVerdadTests(unittest.TestCase):
     """main() en su propio proceso (server.py de verdad, sin ventana): «Apagar» lo termina con código 0 y antes del

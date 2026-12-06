@@ -544,9 +544,46 @@ class InstaladorNoSeCongelaTests(unittest.TestCase):
     def test_invoke_fondo_atiende_la_ventana_mientras_espera(self):
         f = _funcion(self.ps1, "Invoke-Fondo")
         self.assertIn("$ps.BeginInvoke()", f)
-        self.assertRegex(f, r"while \(-not \$h\.IsCompleted\) \{ Read-Fondo \$q; Pump; Start-Sleep -Milliseconds 40 \}")
+        self.assertRegex(f, r"while \(-not \$h\.IsCompleted\) \{\n\s+"
+                         r"Read-Fondo \$q; Pump; Start-Sleep -Milliseconds 40\n")
         self.assertIn("[System.Windows.Forms.Application]::DoEvents()", _funcion(self.ps1, "Pump"))
         self.assertIn("Pump", _funcion(self.ps1, "Wait-Ui"))
+
+    def test_un_paso_que_no_acaba_se_dice_y_deja_cerrar_sin_matar_nada(self):
+        """Invoke-Fondo esperaba sin tope: con WMI roto o pip colgado, la ventana seguia viva para siempre y «Cerrar»
+        estaba vetado. Ahora, pasado el tope del paso, lo dice (ventana e instalar.log) y deja cerrar; no mata nada."""
+        f = _funcion(self.ps1, "Invoke-Fondo")
+        self.assertRegex(f, r"^function Invoke-Fondo\(.*\[int\]\$tope = 600\) \{")
+        self.assertIn("([DateTime]::UtcNow - $t0).TotalSeconds -ge $tope", f)
+        self.assertIn("Este paso está tardando más de lo normal. Puedes seguir esperando o cerrar la ventana.", f)
+        aviso = f[f.index("-ge $tope"):f.index("$r = $ps.EndInvoke($h)")]
+        self.assertIn("Log-File", aviso)
+        self.assertIn("$script:ui.tarda = $true", aviso)
+        for matar in (".Stop()", "Kill", "Stop-Process", "taskkill", "Dispose"):
+            self.assertNotIn(matar, aviso)
+        # cerrada por el usuario: sale sin esperar; si el paso acaba, vuelve el veto
+        self.assertIn("-not $script:ui.form.Visible", aviso)
+        self.assertIn("$script:ui.tarda = $false", aviso)
+        w = _funcion(self.ps1, "New-InstallerWindow")
+        self.assertIn("if (-not $script:ui.done -and -not $script:ui.tarda) { $e.Cancel = $true", w)
+        self.assertIn("tarda = $false", w[w.index("$script:ui = @{"):])
+
+    def test_pip_y_winget_con_un_tope_que_no_corta_una_instalacion_lenta(self):
+        m = re.search(r"^\$TopePipS = (\d+)$", self.ps1, re.M)
+        self.assertTrue(m)
+        self.assertGreaterEqual(int(m.group(1)), 1195 * 1.5)  # la instalacion entera de la CI, con margen
+        self.assertLess(self.ps1.index("$TopePipS = "), self.ps1.index("$null = Invoke-Fondo $CodigoExe"))
+        self.assertIn("@() $TopePipS", _funcion(self.ps1, "Pip-Install"))
+        self.assertIn('Invoke-Fondo $CodigoExe @{ exe = "winget"; argv = $WingetPython } @() $TopePipS', self.ps1)
+
+    def test_register_app_mide_el_tamano_en_segundo_plano(self):
+        """Register-App recorria _app entera (-Recurse) en el hilo de la ventana para el tamano de «Aplicaciones
+        instaladas»: ahora en Invoke-Fondo. Lo demas (registro y accesos directos por COM) sigue en este hilo."""
+        f = _funcion(self.ps1, "Register-App")
+        self.assertIn("$bytes = (Invoke-Fondo '[pscustomobject]@{ v = (Get-ChildItem -LiteralPath $appDir -Recurse "
+                      "-File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum }' "
+                      "@{ appDir = $appDir }).v", f)
+        self.assertEqual(f.count("-Recurse"), 1)
 
     def test_pip_y_las_comprobaciones_van_en_segundo_plano(self):
         pip = _funcion(self.ps1, "Pip-Install")
@@ -675,6 +712,15 @@ class InvokeFondoWindowsTests(unittest.TestCase):
         m = re.search(r"P=(.*)", out)
         self.assertTrue(m and m.group(1).strip().lower().endswith("python.exe"), out)  # encuentra uno (el del PATH)
         self.assertLess(time.monotonic() - t0, 60)
+
+    def test_un_paso_que_pasa_del_tope_se_dice_y_se_sigue_esperando(self):
+        out = self.ps("$script:logs = @(); function Log-File($t) { $script:logs += \"$t\" }; "
+                      "$r = Invoke-Fondo 'Start-Sleep -Seconds 3; [pscustomobject]@{ v = 7 }' @{} @() 1; "
+                      "Write-Output ('V=' + $r.v); Write-Output ('L=' + ($script:logs -join ';'))")
+        self.assertIn("V=7", out)  # no se ha cortado: ha esperado al final
+        # (solo ASCII: la salida de powershell.exe puede llegar en otra pagina de codigos)
+        self.assertRegex(out, r"L=.*1 s en .*se sigue esperando y la ventana ya se puede cerrar")
+        self.assertIn("lo normal. Puedes seguir esperando o cerrar la ventana.", out)
 
     def test_una_funcion_enviada_y_un_fallo(self):
         out = self.ps("$r = Invoke-Fondo '[pscustomobject]@{ v = [bool](Test-Grabadora) }' @{} @('Test-Grabadora'); "
