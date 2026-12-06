@@ -39,6 +39,9 @@ REHACER_CPU_MAX_S = 1200.0  # 20 min esperando a la CPU en la tanda (sumados, au
 REHACER_MIN_LIBRE = 1 * carga.GB
 REHACER_MIN_LIBRE_TRAS = int(0.8 * carga.GB)
 REHACER_MEMORIA_MAX_S = 600.0
+# esos 10 min se suman tambien entre arranques (un PC que vive con poca memoria y sesiones cortas nunca los juntaria en
+# una): lo esperado hasta llegar a ellos se guarda en DATA_DIR. Solo para bajar a 0,8 GB: el tope de 1 h es por tanda
+REHACER_MEMORIA_GUARDADA = "huellas_espera_memoria.json"
 REHACER_MEMORIA_TOPE_S = 3600.0
 REHACER_CORTE_LIBRE = int(0.4 * carga.GB)
 REHACER_CORTE_LECTURAS = 3
@@ -196,8 +199,9 @@ class Voces:
         if not lock.acquire(blocking=False):
             return None
         try:
-            # lo ya esperado en esta tanda (CPU que no baja, memoria que no llega): vale para todas sus huellas
-            self._rehacer_tanda = self._tanda_nueva()
+            # lo ya esperado en esta tanda (CPU que no baja, memoria que no llega): vale para todas sus huellas; y lo
+            # esperado por memoria en arranques anteriores
+            self._rehacer_tanda = dict(self._tanda_nueva(), mem_antes=self._mem_esperada())
             if espera:
                 time.sleep(espera)
             if calma and self.jobs.voices_on() and self.jobs.voices.pendientes():
@@ -248,6 +252,9 @@ class Voces:
             if a.get("cloud") or a.get("recording") or not a.get("_spk") or a.get("sin_audio"):
                 continue
             por_nombre.setdefault(a.get("name") or os.path.basename(a["path"]), []).append(a["_abs"])
+        # y las que estan de algun modo (en la nube, grabandose, con el audio en la papelera): una huella cuya reunion
+        # no esta en ningun sitio deja de buscarse pasado un tiempo (voices.SIN_REUNION_DIAS); estas, no
+        en_biblioteca = {a.get("name") or os.path.basename(a.get("path") or "") for a in list(self.library.flat)}
         cortadas = []
 
         def buscar(nombre):
@@ -260,6 +267,9 @@ class Voces:
             self._rehacer_pausa(cancelled)  # entre huella y huella, un respiro (tambien antes de la primera)
             self._rehacer_esperar(cancelled)
             if cancelled() or not self.jobs.voices_on():  # apagando, o «Voces» desactivado entretanto: ni una mas
+                return None, None
+            quien = ((side or {}).get("hablantes") or {}).get(h)
+            if not isinstance(quien, dict) or v.find(quien.get("persona")) is None:  # olvidada mientras se esperaba
                 return None, None
             rel = rel_of(audio)
             # se volvio a identificar, se esta identificando o el usuario ha corregido ese hablante: esta vez no
@@ -281,15 +291,16 @@ class Voces:
                 return None, None
             return vec, secs
 
-        res = {"rehechas": 0, "sin_audio": 0, "fallidas": 0}
+        res = {"rehechas": 0, "sin_audio": 0, "fallidas": 0, "corregidas": 0}
         for _ in range(3):  # lo que se corto por una grabacion, otra vez al terminarla (una vuelta mas, como mucho dos)
             del cortadas[:]
-            r = voices.rehacer_huellas(v, buscar, calcular, cancelled)
+            r = voices.rehacer_huellas(v, buscar, calcular, cancelled, existe=en_biblioteca.__contains__)
             res = dict(r, rehechas=res["rehechas"] + r["rehechas"])
             if not cortadas or cancelled():
                 break
         log(f"🗣 huellas de voz con el modelo nuevo: {res['rehechas']} rehecha{'s' if res['rehechas'] != 1 else ''}, "
-            f"{res['sin_audio']} sin su reunión, {res['fallidas']} por reintentar")
+            f"{res['sin_audio']} sin su reunión, {res.get('corregidas', 0)} con el hablante corregido, "
+            f"{res['fallidas']} por reintentar")
         return res
 
     @staticmethod
@@ -312,16 +323,17 @@ class Voces:
             return "grabando"
         with self.jobs.lock:
             vivos = [j for j in self.jobs.list if j.status in ("queued", "running")]
-            held = list(getattr(self.jobs, "held", None) or {})
+            held = dict(getattr(self.jobs, "held", None) or {})
+            de_resumen = dict(getattr(self.jobs, "held_resumen", None) or {})
         if any(getattr(j, "live", False) for j in vivos):
             return "directo"
         if any(j.kind == "voces" for j in vivos):
             return "identificando_voces"
         # una transcripcion (Whisper en el PC) y lo que encadena al acabar (las voces aun no estan en cola): tambien
         # ocupan el PC (revision 1, P2-2). Un resumen no (en la nube o el agente del PC: poco), aunque su hilo tambien
-        # retenga la reunion (held) mientras corre (revision 2, P2-A)
-        resumiendo = {j.path for j in vivos if j.kind == "summary"}
-        if any(j.kind != "summary" for j in vivos) or any(r not in resumiendo for r in held):
+        # retenga la reunion (held) mientras corre y mientras escribe sus destinos (revision 2, P2-A): se descuentan
+        # sus retenciones (held_resumen), no la reunion entera (lo que encadena su transcripcion a la vez, si cuenta)
+        if any(j.kind != "summary" for j in vivos) or any(n > de_resumen.get(r, 0) for r, n in held.items()):
             return "transcribiendo"
         if any(a.get("recording") for a in list(getattr(self.library, "flat", None) or [])):
             return "grabando"
@@ -342,6 +354,30 @@ class Voces:
     def _tanda_nueva():
         # cpu/mem: segundos esperando por la CPU o por la memoria en la tanda, sumados (aunque vayan y vengan)
         return {"cpu": 0.0, "cpu_vencida": False, "mem": 0.0}
+
+    @staticmethod
+    def _mem_esperada():
+        """Segundos esperando memoria en arranques anteriores (hasta REHACER_MEMORIA_MAX_S)."""
+        try:
+            with open(os.path.join(DATA_DIR, REHACER_MEMORIA_GUARDADA), encoding="utf-8") as f:
+                return min(max(float(json.load(f).get("mem") or 0.0), 0.0), REHACER_MEMORIA_MAX_S)
+        except (OSError, ValueError, TypeError, AttributeError):
+            return 0.0
+
+    @staticmethod
+    def _guardar_mem(t):
+        """Lo esperado por memoria hasta ahora (con lo de arranques anteriores), cada minuto y al llegar a
+        REHACER_MEMORIA_MAX_S; despues ya no hace falta."""
+        total = min(t["mem"] + t.get("mem_antes", 0.0), REHACER_MEMORIA_MAX_S)
+        if total < REHACER_MEMORIA_MAX_S and total - t.get("mem_guardada", t.get("mem_antes", 0.0)) < 60.0:
+            return
+        if t.get("mem_guardada", t.get("mem_antes", 0.0)) >= REHACER_MEMORIA_MAX_S:
+            return
+        t["mem_guardada"] = total
+        try:
+            save_text(os.path.join(DATA_DIR, REHACER_MEMORIA_GUARDADA), json.dumps({"mem": round(total, 1)}), "utf-8")
+        except OSError:
+            pass
 
     def _tanda(self):
         t = getattr(self, "_rehacer_tanda", None)
@@ -364,6 +400,7 @@ class Voces:
                     t["cpu_vencida"], pc = True, None
             elif pc == "memoria":
                 t["mem"] += dt
+                self._guardar_mem(t)
                 if t["mem"] >= REHACER_MEMORIA_TOPE_S and not t.get("rendida"):
                     t["rendida"], t["rendida_at"] = True, _ahora()
                     log("   huellas por rehacer: el PC lleva 1 h sin memoria libre; se retoman cuando la haya")
@@ -400,10 +437,12 @@ class Voces:
 
     def _rehacer_pc(self):
         """"memoria" (poca libre), "cpu" (todo el PC ocupado) o None: carga.ocupado (fuera de Windows, siempre None).
-        La memoria que hace falta: REHACER_MIN_LIBRE o, tras REHACER_MEMORIA_MAX_S esperandola en la tanda, menos.
+        La memoria que hace falta: REHACER_MIN_LIBRE o, tras REHACER_MEMORIA_MAX_S esperandola (en la tanda y en
+        arranques anteriores), menos.
         Con la CPU ya vencida en la tanda, solo la memoria."""
         t = self._tanda()
-        libre = REHACER_MIN_LIBRE_TRAS if t["mem"] >= REHACER_MEMORIA_MAX_S else REHACER_MIN_LIBRE
+        esperado = t["mem"] + t.get("mem_antes", 0.0)  # (con lo de arranques anteriores)
+        libre = REHACER_MIN_LIBRE_TRAS if esperado >= REHACER_MEMORIA_MAX_S else REHACER_MIN_LIBRE
         try:
             if t["cpu_vencida"]:
                 return "memoria" if carga.poca_memoria(libre) else None

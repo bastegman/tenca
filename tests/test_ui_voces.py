@@ -126,6 +126,26 @@ class VocesEnNavegadorTests(unittest.TestCase):
     def chip(self, pg, h):
         return pg.inner_text(f"#txBody .spk[data-spk='{h}']")
 
+    def test_modelo_en_uso_en_ajustes(self):
+        """Un modelo de voces que no se puede cambiar porque está abierto (en Windows, mientras se graba con «Quién
+        habla»): Ajustes › Voces lo dice con su texto, y «Reintentar»."""
+        ctx = nuevo_contexto(self.browser, bypass_csp=True)
+        self.addCleanup(ctx.close)
+        pg = ctx.new_page()
+        errores = []
+        pg.on("pageerror", lambda e: errores.append(f"pageerror: {e}"))
+        estado = {"enabled": True, "available": True, "personas": [],
+                  "models": {"ready": False, "downloading": False, "error": voices.EN_USO}}
+        pg.route("**/api/voces", lambda r: r.fulfill(json=estado))
+        pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
+        pg.wait_for_selector("#main h1", timeout=15000)
+        pg.click("#btnSettings")
+        pg.wait_for_function("document.querySelector('#vzModels')?.innerText.includes('está en uso')", timeout=10000)
+        self.assertEqual(pg.evaluate("document.querySelector('#vzModels').textContent.trim()"),
+                         f"✖ No se pudieron descargar los modelos: {voices.EN_USO} Reintentar")
+        self.assertEqual(pg.locator("#vzRetry").count(), 1)
+        self.assertEqual(errores, [])
+
     def test_nombrar_al_tu_equivocado(self):
         rel = self.reunion("R nombre")
         pg, errores, red = self.abrir(rel)

@@ -113,7 +113,7 @@ class MigracionTests(unittest.TestCase):
                 raise MemoryError("bad allocation")
             return vec(5), 58.0
         out = voices.rehacer_huellas(v, buscar, calcular)
-        self.assertEqual(out, {"rehechas": 1, "sin_audio": 2, "fallidas": 1})
+        self.assertEqual(out, {"rehechas": 1, "sin_audio": 2, "fallidas": 1, "corregidas": 0})
         self.assertIn(("2026-11-05 Proyecto.m4a", "h2", ["h1", "h2"]), calculadas)
         alfa = v.find(alfa["id"])
         fecha = next(h["fecha"] for p in self.antes["personas"] for h in p["huellas"]

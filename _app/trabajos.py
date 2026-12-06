@@ -390,15 +390,23 @@ class Jobs:
             return next((j for j in self.list if j.path == path and j.kind in kinds
                          and j.status in ("queued", "running")), None)
 
-    def _hold(self, rel):
-        """Un trabajo de esa reunion empieza a ejecutarse (en su hilo): hasta _release, busy_for la da por ocupada."""
+    def _hold(self, rel, resumen=False):
+        """Un trabajo de esa reunion empieza a ejecutarse (en su hilo): hasta _release, busy_for la da por ocupada.
+        resumen: la retencion es la de un resumen (held_resumen la cuenta aparte: rehacer huellas no le espera)."""
         with self.lock:
-            held = self.__dict__.setdefault("held", {})
-            held[rel] = held.get(rel, 0) + 1
+            for d in (("held", "held_resumen") if resumen else ("held",)):
+                held = self.__dict__.setdefault(d, {})
+                held[rel] = held.get(rel, 0) + 1
 
-    def _release(self, rel):
+    def _release(self, rel, resumen=False):
         """El trabajo ha terminado del todo (con lo que encadena ya en cola): si la reunion queda libre, on_idle."""
         with self.lock:
+            if resumen:
+                de_resumen = self.__dict__.setdefault("held_resumen", {})
+                if de_resumen.get(rel, 0) > 1:
+                    de_resumen[rel] -= 1
+                else:
+                    de_resumen.pop(rel, None)
             held = self.__dict__.setdefault("held", {})
             n = held.get(rel, 0) - 1
             if n > 0:
@@ -1755,7 +1763,8 @@ class Jobs:
             job = q.get()
             if job.status != "queued":
                 continue
-            self._hold(job.path)  # hasta que termine con lo que encadene (voces, resumen): la reunion esta ocupada
+            # hasta que termine con lo que encadene (voces, resumen): la reunion esta ocupada
+            self._hold(job.path, resumen=job.kind == "summary")
             try:
                 if job.kind == "summary":
                     self._run_summary(job)
@@ -1769,7 +1778,7 @@ class Jobs:
                 job.finished = job.finished or time.time()
             finally:
                 self._informe_trabajo(job)  # antes de soltarla: no se mueve mientras se escribe
-                self._release(job.path)
+                self._release(job.path, resumen=job.kind == "summary")
 
     def _informe_trabajo(self, job):
         """El informe tecnico de la reunion (punto 32): al terminar una transcripcion de la cola o el repaso final."""

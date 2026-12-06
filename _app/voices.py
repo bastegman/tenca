@@ -270,51 +270,104 @@ def _quitar(target):
             pass
 
 
+# los modelos que la app ya no usa, en un DATA_DIR de antes: el de huellas hasta el 15/11/2026 (TitaNet small, 40 MB;
+# sus huellas se rehacen con el de ahora, Voices._migrar). Nada mas lo abre: se quitan al comprobar los de ahora
+RETIRADOS = ("nemo_en_titanet_small.onnx",)
+PART_VIEJO_S = 3600.0  # un .part sin tocar desde hace esto es de una descarga que se corto (otro proceso ya no baja)
+# (lo ve el usuario: en Ajustes › Voces tras «No se pudieron descargar los modelos:», o en la reunion)
+EN_USO = ("El modelo de voces está en uso (¿se está grabando con «Quién habla»?): vuelve a intentarlo al terminar la "
+          "grabación.")
+
+
+def _limpiar_partes(d, base):
+    """Los .part de descargas cortadas de ese fichero (el de nombre fijo de antes y los de cada proceso): los que nadie
+    ha tocado en PART_VIEJO_S. Los de una descarga en marcha (de otro proceso) se dejan."""
+    import glob
+    for p in [os.path.join(d, base + ".part")] + glob.glob(os.path.join(glob.escape(d), glob.escape(base) + ".*.part")):
+        try:
+            if time.time() - os.path.getmtime(p) > PART_VIEJO_S:
+                os.remove(p)
+        except OSError:
+            pass
+
+
+def _poner(src, target, m):
+    """src en su sitio como target. Si no se puede (en Windows, target abierto), vale si otro proceso ya lo ha puesto
+    bien entretanto; si no, error claro. src nunca se queda."""
+    try:
+        os.replace(src, target)
+        return
+    except OSError:
+        if _comprobar_instalado(target, m):  # otro proceso lo ha bajado a la vez y ya lo esta usando
+            return
+        raise VoicesError(EN_USO) from None
+    finally:
+        _quitar_part(src)
+
+
+def _quitar_part(p):
+    try:
+        os.remove(p)
+    except OSError:
+        pass
+
+
 def ensure_models(data_dir, progress=None, cancelled=None):
-    """Descarga (una vez) los dos modelos a DATA_DIR/models/voces/ comprobando el sha256 anclado arriba."""
+    """Descarga (una vez) los dos modelos a DATA_DIR/models/voces/ comprobando el sha256 anclado arriba. Cada descarga
+    con su propio .part (el servidor y el subproceso de voces pueden bajar a la vez: ninguno pisa el del otro)."""
     progress = progress or (lambda **k: None)
     cancelled = cancelled or (lambda: False)
     d = models_dir(data_dir)
     os.makedirs(d, exist_ok=True)
     total = sum(m["size"] for m in MODELS)
     done = 0
+    propio = f"{os.getpid()}.{threading.get_ident()}"
+    for n in RETIRADOS:
+        for p in (os.path.join(d, n), os.path.join(d, n + ".part")):
+            if os.path.isfile(p):
+                _quitar_part(p)
     for m in MODELS:
         target = os.path.join(d, m["name"])
+        base = os.path.basename(m["url"])
+        for nombre in {base, m["name"]}:  # la descarga y lo extraido del tarball
+            _limpiar_partes(d, nombre)
         if _comprobar_instalado(target, m):
             done += m["size"]
             continue
+        if _directo(m) and os.path.isfile(target):  # no se pudo quitar el que no vale: abierto (Windows)
+            raise VoicesError(EN_USO)
         import requests
-        part = os.path.join(d, os.path.basename(m["url"]) + ".part")
+        part = os.path.join(d, f"{base}.{propio}.part")
         progress(stage=f"Descargando modelo de voces ({m['name']})…", frac=done / total)
-        with requests.get(m["url"], stream=True, timeout=60) as r:
-            if r.status_code != 200:
-                raise VoicesError(f"No se pudo descargar {m['url']} (HTTP {r.status_code})")
-            got = 0
-            with open(part, "wb") as f:
-                for chunk in r.iter_content(1 << 16):
-                    if cancelled():
-                        f.close()
-                        os.remove(part)
-                        raise VoicesError("cancelado")
-                    f.write(chunk)
-                    got += len(chunk)
-                    progress(frac=(done + min(got, m["size"])) / total)
-        digest = _sha256(part)
-        if digest != m["sha256"]:
-            os.remove(part)
-            raise VoicesError(f"El modelo descargado no coincide con el esperado (sha256 {digest[:12]}…): "
-                              "no se usa. Prueba otra vez mas tarde.")
-        if m.get("member"):  # tarball: solo el model.onnx fp32 (el int8 anade clusteres espurios)
-            with tarfile.open(part, "r:bz2") as t:
-                member = t.getmember(m["member"])
-                with t.extractfile(member) as src, open(target + ".part", "wb") as dst:
-                    for chunk in iter(lambda: src.read(1 << 20), b""):
-                        dst.write(chunk)
-            os.replace(target + ".part", target)
-            os.remove(part)
-        else:
-            os.replace(part, target)
-            _marcar(target, m)
+        try:
+            with requests.get(m["url"], stream=True, timeout=60) as r:
+                if r.status_code != 200:
+                    raise VoicesError(f"No se pudo descargar {m['url']} (HTTP {r.status_code})")
+                got = 0
+                with open(part, "wb") as f:
+                    for chunk in r.iter_content(1 << 16):
+                        if cancelled():
+                            raise VoicesError("cancelado")
+                        f.write(chunk)
+                        got += len(chunk)
+                        progress(frac=(done + min(got, m["size"])) / total)
+            digest = _sha256(part)
+            if digest != m["sha256"]:
+                raise VoicesError(f"El modelo descargado no coincide con el esperado (sha256 {digest[:12]}…): "
+                                  "no se usa. Prueba otra vez mas tarde.")
+            if m.get("member"):  # tarball: solo el model.onnx fp32 (el int8 anade clusteres espurios)
+                extraido = f"{target}.{propio}.part"
+                with tarfile.open(part, "r:bz2") as t:
+                    member = t.getmember(m["member"])
+                    with t.extractfile(member) as src, open(extraido, "wb") as dst:
+                        for chunk in iter(lambda: src.read(1 << 20), b""):
+                            dst.write(chunk)
+                _poner(extraido, target, m)
+            else:
+                _poner(part, target, m)
+                _marcar(target, m)
+        finally:  # cancelada, error, o ya en su sitio: ningun .part propio se queda
+            _quitar_part(part)
         done += m["size"]
         progress(frac=done / total)
     progress(stage="Modelos de voces listos", frac=1.0)
@@ -1274,6 +1327,20 @@ def mark_user(tramos, micro, skip=()):
 
 # ----------------------------------------------------------------------------- voces.json (personas y huellas)
 
+def _por_rehacer(p):
+    """Las huellas por rehacer de una persona: los objetos de su lista «rehacer». Un voces.json editado a mano puede
+    traer otra cosa (una cadena, un objeto suelto, elementos que no son objetos): no cuentan y no tumban nada."""
+    pend = p.get("rehacer") if isinstance(p, dict) else None
+    return [x for x in pend if isinstance(x, dict)] if isinstance(pend, list) else []
+
+
+def _num(x, defecto=0.0):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return defecto
+
+
 def _now():
     return time.strftime("%Y-%m-%dT%H:%M:%S")
 
@@ -1285,6 +1352,13 @@ def name_key(nombre):
 
 
 _CANDADOS, _CANDADOS_LOCK = {}, threading.Lock()
+# junto a voces.json, el fichero tal cual estaba antes de migrar sus huellas a otro modelo (Voices._migrar): el .bak
+# cambia en cada guardado y tras la primera huella rehecha ya no es el de antes. Para volver atras a mano; lleva
+# huellas: se va con «Olvidar» (save(backup=False)), como el .bak
+COPIA_MODELO_ANTERIOR = ".modelo-anterior"
+# una huella por rehacer cuya reunion ya no esta en la biblioteca (ni en la nube, ni con el audio en la papelera, ni en
+# otra carpeta) deja de buscarse en cada arranque tantos dias despues de verse que faltaba (Voices.sin_su_reunion)
+SIN_REUNION_DIAS = 90
 
 
 def _candado(path):
@@ -1335,9 +1409,9 @@ class Voices:
             except OSError:
                 pass
             return
-        self._migrar(saved.get("modelo"), recuperado=path != self.path)
+        self._migrar(saved.get("modelo"), recuperado=path != self.path, origen=path)
 
-    def _migrar(self, anterior, recuperado=False):
+    def _migrar(self, anterior, recuperado=False, origen=None):
         """Huellas de otro modelo (hasta el 15/11/2026, TitaNet small): sus vectores no se pueden comparar con los del
         de ahora (los dos tienen DIM valores, asi que compararlos no fallaria: daria parecidos sin sentido). Cada
         huella lleva su "modelo" desde ese dia; las que no lo llevan o llevan otro (un voces.json de antes, o una que
@@ -1353,7 +1427,9 @@ class Voices:
             viejas = [h for h in todas if not isinstance(h, dict) or h.get("modelo") != MODEL_ID]
             if not viejas:
                 continue
-            pend = p.setdefault("rehacer", [])
+            if not isinstance(p.get("rehacer"), list):  # editado a mano: un objeto suelto cuenta, lo demas no
+                p["rehacer"] = [p["rehacer"]] if isinstance(p.get("rehacer"), dict) else []
+            pend = p["rehacer"]
             for h in viejas:
                 if isinstance(h, dict):
                     pend.append({"reunion": h.get("reunion") or "", "fecha": h.get("fecha"),
@@ -1366,6 +1442,12 @@ class Voices:
         self.data.update(modelo=MODEL_ID, dim=DIM)
         if not cambia:
             return
+        copia = self.path + COPIA_MODELO_ANTERIOR
+        if n and origen and not os.path.exists(copia):  # la primera vez: la de antes de cualquier migracion
+            try:
+                shutil.copyfile(origen, copia)
+            except OSError:
+                pass
         try:
             self.save()
         except OSError as e:  # se queda migrado en memoria; se escribe en el siguiente cambio
@@ -1376,13 +1458,15 @@ class Voices:
     def pendientes(self):
         """[(pid, {"reunion", "fecha", "segundos"})]: las huellas por rehacer con el modelo de ahora."""
         with self.lock:
-            return [(p["id"], dict(x)) for p in self.data["personas"] for x in p.get("rehacer") or []]
+            return [(p["id"], dict(x)) for p in self.data["personas"] for x in _por_rehacer(p)]
 
-    def rehecha(self, pid, reunion, vector=None, segundos=None):
+    def rehecha(self, pid, reunion, vector=None, segundos=None, item=None):
         """La huella de `reunion` ya rehecha (vector) o que no se puede rehacer (vector None: la reunion o su audio
-        ya no estan, o era la misma reunion otra vez): sale de «rehacer». Con vector, entra con su fecha de entonces,
-        sin pedir de nuevo el consentimiento (se dio al guardarla). Devuelve cuantas huellas tiene, o None si la
-        persona ya no existe."""
+        ya no estan, o era la misma voz otra vez): sale de «rehacer». Con vector, entra con su fecha de entonces,
+        sin pedir de nuevo el consentimiento (se dio al guardarla). item: esa pendiente en concreto (la de
+        pendientes()): solo sale ella (otra de la misma reunion puede ser otro hablante, u otra reunion con el mismo
+        nombre); sin item, la primera de esa reunion y, con vector, todas las de esa reunion. Devuelve cuantas huellas
+        tiene, o None si la persona ya no existe."""
         if vector is not None:  # antes de tocar nada: una huella que no vale no quita la pendiente
             vector = [round(float(x), 5) for x in vector]
             if len(vector) != DIM:
@@ -1391,24 +1475,64 @@ class Voices:
             p = self.find(pid)
             if not p:
                 return None
-            pend = p.get("rehacer") or []
-            item = next((x for x in pend if x.get("reunion") == reunion), None)
+            pend = p.get("rehacer") if isinstance(p.get("rehacer"), list) else []
+            cual = item
+            item = next((x for x in pend if isinstance(x, dict) and x.get("reunion") == reunion and (
+                cual is None or all(x.get(k) == cual.get(k) for k in ("fecha", "segundos")))), None)
+            if item is None and cual is not None:  # (no deberia: la de esa reunion que haya)
+                item = next((x for x in pend if isinstance(x, dict) and x.get("reunion") == reunion), None)
             if item is None:
                 return len(p.get("huellas") or [])
+            if vector is not None:  # la huella, antes de quitar nada (unos segundos o una fecha raros no la tumban)
+                segs = _num(segundos, None) if segundos is not None else None
+                fecha = item.get("fecha")
+                huella = {"vector": vector, "fecha": fecha if isinstance(fecha, str) and fecha else _now(),
+                          "reunion": reunion, "segundos": round(segs if segs is not None else
+                                                                _num(item.get("segundos") or 0), 1),
+                          "modelo": MODEL_ID}
             pend.remove(item)
-            if vector is not None:  # con su huella, las demas de esa misma reunion sobran: daria la misma voz otra vez
-                pend[:] = [x for x in pend if x.get("reunion") != reunion]  # (una vuelta despues de un corte)
+            if vector is not None and cual is None:  # sin decir cual: las demas de esa reunion darian la misma voz
+                pend[:] = [x for x in pend if not (isinstance(x, dict) and x.get("reunion") == reunion)]
             if not pend:
                 p.pop("rehacer", None)
             if vector is not None:
-                p.setdefault("huellas", []).append({"vector": vector, "fecha": item.get("fecha") or _now(),
-                                                    "reunion": reunion, "segundos": round(float(
-                                                        segundos if segundos is not None else
-                                                        item.get("segundos") or 0), 1), "modelo": MODEL_ID})
-                p["huellas"].sort(key=lambda h: h.get("fecha") or "")
+                p.setdefault("huellas", []).append(huella)
+                p["huellas"].sort(key=lambda h: str(h.get("fecha") or ""))
                 del p["huellas"][:-MAX_HUELLAS]
             self.save()
             return len(p.get("huellas") or [])
+
+    def sin_su_reunion(self, pid, reunion, falta=True):
+        """La reunion de esa huella por rehacer no esta en la biblioteca: la primera vez se apunta el dia
+        ("sin_reunion_desde"); pasados SIN_REUNION_DIAS sale de «rehacer» (no se pierde ningun vector, la huella de
+        antes ya no estaba: deja de buscarse). falta=False: esta (o ha vuelto): se quita la marca. La persona, su
+        nombre y lo demas no se tocan. Devuelve True si salio."""
+        with self.lock:
+            p = self.find(pid)
+            items = [x for x in _por_rehacer(p) if x.get("reunion") == reunion] if p else []
+            marcados = [x for x in items if "sin_reunion_desde" in x]
+            if not falta or not items:
+                for x in marcados:
+                    x.pop("sin_reunion_desde", None)
+                if marcados:
+                    self.save()
+                return False
+            desde = next((x["sin_reunion_desde"] for x in marcados if isinstance(x["sin_reunion_desde"], str)), "")
+            try:
+                dias = (time.time() - time.mktime(time.strptime(desde, "%Y-%m-%d"))) / 86400
+            except ValueError:  # sin marca (o una rara): se apunta hoy
+                for x in items:
+                    x["sin_reunion_desde"] = time.strftime("%Y-%m-%d", time.localtime(time.time()))
+                self.save()
+                return False
+            if dias < SIN_REUNION_DIAS:
+                return False
+            p["rehacer"] = [x for x in p["rehacer"] if not (isinstance(x, dict) and x.get("reunion") == reunion)]
+            if not p["rehacer"]:
+                p.pop("rehacer", None)
+            self.save()
+            log(f"   huella por rehacer sin su reunión desde hace {int(dias)} días: deja de buscarse")
+            return True
 
     def save(self, backup=True):
         """backup=False al olvidar o fusionar: el .bak (y un .ilegible apartado) guardarian huellas ya borradas.
@@ -1434,7 +1558,8 @@ class Voices:
                         pass
             if not backup:  # olvidar: ninguna copia con las huellas borradas (tampoco un .tmp de un fallo de antes)
                 import glob
-                for extra in [self.path + ".bak", self.path + ".ilegible", self.path + ".tmp"] + \
+                for extra in [self.path + ".bak", self.path + ".ilegible", self.path + ".tmp",
+                              self.path + COPIA_MODELO_ANTERIOR] + \
                         glob.glob(glob.escape(self.path) + ".*.tmp"):
                     try:
                         os.remove(extra)
@@ -1454,7 +1579,7 @@ class Voices:
             out.append({"id": p["id"], "nombre": p["nombre"], "creada": p.get("creada"),
                         "es_usuario": bool(p.get("es_usuario")), "consentimiento": p.get("consentimiento"),
                         "huellas": len(p.get("huellas") or []), "ultima": max(fechas) if fechas else None,
-                        "mezcla": mixed(p.get("huellas")), "por_rehacer": len(p.get("rehacer") or []),
+                        "mezcla": mixed(p.get("huellas")), "por_rehacer": len(_por_rehacer(p)),
                         # None: general (en todas las reuniones); si no, solo en las de ese proyecto (punto 4)
                         "proyecto": None if p.get("es_usuario") else (p.get("proyecto") or None),
                         "reuniones": sorted({h.get("reunion") for h in p.get("huellas") or [] if h.get("reunion")})})
@@ -1677,7 +1802,7 @@ def hablante_de(data, pid, segundos=None):
     return min(cands, key=lambda c: abs(num(c[1].get("segundos")) - num(segundos)))[0]
 
 
-def rehacer_huellas(v, buscar, calcular, cancelled=None):
+def rehacer_huellas(v, buscar, calcular, cancelled=None, existe=None):
     """Rehace con el modelo de ahora las huellas que dejo la migracion (Voices._migrar).
     buscar(reunion) -> rutas de audio con ese nombre (la reunion se guardaba por su nombre de fichero);
     calcular(audio, h, sidecar) -> (vector, segundos) de ese hablante (en la app, la huella de «Recordar», en un
@@ -1685,24 +1810,47 @@ def rehacer_huellas(v, buscar, calcular, cancelled=None):
     volvio a identificar, h ya es otra voz) y devolver (None, None).
     El hablante es el que su sidecar asigna a mano a esa persona (hablante_de). Una que no se encuentra se queda por
     rehacer (no se pierde nada: se vuelve a buscar la proxima vez); una que falla al calcular, tambien. La misma reunion
-    dos veces da una sola huella. Devuelve {"rehechas": n, "sin_audio": n, "fallidas": n}; no lanza."""
+    dos veces con el mismo hablante da una sola huella; con dos hablantes de esa persona (dos «Recordar»), o en dos
+    reuniones con el mismo nombre, dos. Una persona olvidada entretanto ya no se calcula. Con varias reuniones con ese
+    nombre (en otras carpetas), la que tiene a la persona puesta a mano; si solo hay sidecars de antes del 07/11/2026
+    y mas de uno casa por los segundos, no se sabe cual es: ninguna. Devuelve {"rehechas", "sin_audio", "fallidas",
+    "corregidas"} (corregidas: su reunion esta, pero el hablante ya no es de esa persona a mano: se corrigio, se
+    volvio a identificar o la app solo lo propuso); no lanza.
+    existe(reunion): True si una reunion con ese nombre esta en la biblioteca de algun modo (tambien en la nube o con el
+    audio en la papelera). Una que no esta deja de buscarse pasados SIN_REUNION_DIAS (Voices.sin_su_reunion); sin
+    existe (None: no se sabe), se busca siempre."""
     cancelled = cancelled or (lambda: False)
-    out = {"rehechas": 0, "sin_audio": 0, "fallidas": 0}
-    hechas = set()
+    out = {"rehechas": 0, "sin_audio": 0, "fallidas": 0, "corregidas": 0}
+    tomados = {}  # (pid, reunion) -> {(audio, hablante)} ya calculados (o intentados) en esta vuelta
     try:
         for pid, item in v.pendientes():
             if cancelled():
                 break
-            reunion = item.get("reunion") or ""
-            if (pid, reunion) in hechas:  # la misma reunion otra vez: ya tiene esa huella
-                v.rehecha(pid, reunion, None)
+            if v.find(pid) is None:  # olvidada (o unida a otra) a mitad: ni se busca ni se calcula
                 continue
+            reunion = item.get("reunion") or ""
             estado = "sin_audio"
+            elegidos = []  # (audio, sidecar, hablante, puesto a mano)
             for audio in (buscar(reunion) if reunion else []) or []:
+                estado = "corregidas"
                 data = read_sidecar(sidecar_path(audio)) or {}
                 h = hablante_de(data, pid, item.get("segundos"))
-                if h is None:
-                    continue
+                if h is not None:
+                    elegidos.append((audio, data, h, (data["hablantes"].get(h) or {}).get("origen") == "manual"))
+            if any(m for *_, m in elegidos):
+                elegidos = [e for e in elegidos if e[3]]
+            elif len(elegidos) > 1:  # sidecars de antes, homonimos en otras carpetas: se quedaria con uno a ciegas
+                elegidos = []
+            ya = tomados.setdefault((pid, reunion), set())
+            libres = [e for e in elegidos if (os.path.normcase(os.path.abspath(e[0])), e[2]) not in ya]
+            if elegidos and not libres:  # la misma voz otra vez (dos huellas de antes de ese hablante): con una basta
+                v.rehecha(pid, reunion, None, item=item)
+                continue
+            for audio, data, h, _ in libres:
+                ya.add((os.path.normcase(os.path.abspath(audio)), h))
+                if v.find(pid) is None:  # buscar() puede esperar mucho rato: olvidada mientras
+                    estado = "corregidas"
+                    break
                 try:
                     vec, secs = calcular(audio, h, data)
                     if vec is not None:
@@ -1714,11 +1862,12 @@ def rehacer_huellas(v, buscar, calcular, cancelled=None):
                     log(f"   huella por rehacer ({reunion}, {h}): {e.__class__.__name__}")
                     estado = "fallidas"
                     break
-                if vec is not None and v.rehecha(pid, reunion, vec, secs) is not None:  # OSError: fuera
+                if vec is not None and v.rehecha(pid, reunion, vec, secs, item=item) is not None:  # OSError: fuera
                     estado = "rehechas"
-                    hechas.add((pid, reunion))
                     break
             out[estado] += 1
+            if existe is not None and estado != "rehechas":
+                v.sin_su_reunion(pid, reunion, falta=estado == "sin_audio" and not existe(reunion))
     except OSError as e:  # no se puede escribir voces.json: se para y se sigue la proxima vez
         log(f"   huellas por rehacer: no se pudo escribir voces.json ({e.__class__.__name__})")
     if out["rehechas"] or out["fallidas"]:
