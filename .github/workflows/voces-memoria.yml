@@ -14,8 +14,8 @@ on:
       tope:
         description: "MB de memoria comprometida que no puede pasar la versión de ahora"
         default: "1200"
+  # en cualquier rama (también las de trabajo, sin esperar a main), solo si cambia el motor de voces o la medida
   push:
-    branches: [main, fix-subir-memoria]
     paths: ["_app/voices.py", "_app/engines.py", "_app/app_voces.py", "_app/carga.py", "_app/trabajos.py",
             "scripts/e2e/voces_memoria.py", ".github/workflows/voces-memoria.yml"]
 
