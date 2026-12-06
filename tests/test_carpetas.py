@@ -603,7 +603,7 @@ class ReconocerSuCarpetaTests(TempTree):
         self.assertIsNone(server.own_meeting_dir(q))  # ni la raiz de una vinculada
 
     def test_una_carpeta_tuya_de_antes_que_se_llama_como_la_reunion(self):
-        """La de quien ya se hacia una carpeta por reunion a mano (P0-2 del refutador): mover o renombrar la reunion
+        """La de quien ya se hacia una carpeta por reunion a mano (P0-2 de la revisión): mover o renombrar la reunion
         mueve sus archivos, como antes; la carpeta, su presentacion y sus subcarpetas se quedan."""
         d = "Clientes/2026-10-01 Comité de seguimiento"
         stem = "2026-10-01 10-00-00 - Comité de seguimiento semanal"
@@ -783,7 +783,7 @@ class MoverConSuCarpetaTests(TempTree):
         self.assertEqual(new, f"Beta/2026-11-07 Comité (2)/{self.STEM}.wav")
 
     def test_renombrar_nunca_pisa_un_documento_suyo(self):
-        # P0-1 del refutador: un documento de la carpeta que se llama como acabaria uno de la reunion renombrada
+        # P0-1 de la revisión: un documento de la carpeta que se llama como acabaria uno de la reunion renombrada
         acta = os.path.join(self.root, self.DIR, "2026-11-07 10-05-09 - Acta.md")
         with open(acta, "w", encoding="utf-8") as f:
             f.write("mi acta")

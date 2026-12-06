@@ -223,7 +223,7 @@ class NombrarOtrosHablantesTests(Reunion):
         self.assertEqual(self.leer()["hablantes"]["h1"]["persona"], ana)
 
     def test_nombre_igual_al_del_usuario_es_otra_persona(self):
-        """Refutador P1-a: un compañero que se llama como el usuario no es «Tú» (el usuario se marca con «Soy yo»)."""
+        """Revisión P1-a: un compañero que se llama como el usuario no es «Tú» (el usuario se marca con «Soy yo»)."""
         yo = self.usuario()
         self.identificar()
         r = self.app.voices_person({"path": "r.wav", "h": "h1", "nombre": "diego", "recordar": True,
@@ -294,7 +294,7 @@ class MergeUsuarioTests(TempTree):
         ana = v.create("Ana")["id"]
         with self.assertRaises(ValueError):
             v.merge(ana, yo)
-        with self.assertRaises(ValueError):  # refutador P1-d: al reves, el usuario se quedaria con la voz de Ana
+        with self.assertRaises(ValueError):  # revisión P1-d: al reves, el usuario se quedaria con la voz de Ana
             v.merge(yo, ana)
         self.assertEqual((v.user()["id"], len(v.personas())), (yo, 2))
 
@@ -418,7 +418,7 @@ class VolverAIdentificarTests(Reunion):
 
 
 class DatosDeAntesDelArregloTests(Reunion):
-    """Hallazgos del refutador de contexto limpio (07/11/2026) con lo que dejo main en voces.json y en los sidecars."""
+    """Hallazgos de una revisión independiente (07/11/2026) con lo que dejo main en voces.json y en los sidecars."""
 
     def contaminado(self):
         """Lo que dejaba main al escribir «Ana» con «Recordar» en un «Tú» del usuario: su persona llamada «Ana» y con
@@ -454,7 +454,7 @@ class DatosDeAntesDelArregloTests(Reunion):
         self.assertEqual(self.app.voices_forget({"id": yo})["personas"], [])  # el remedio: olvidarla
 
     def test_p0_corregir_limpia_la_huella_ajena_del_usuario(self):
-        """Refutador P0 (empate permanente): si la app tomaba a h3 por el usuario porque su persona guardaba esa voz,
+        """Revisión P0 (empate permanente): si la app tomaba a h3 por el usuario porque su persona guardaba esa voz,
         decir quien es (o «No soy yo») quita esa huella de su persona; la suya se queda."""
         yo = self.usuario()
         self.v.remember(yo, unit(5), 20, "r.wav", RECORDAR)  # la voz de h3 guardada como suya (main)

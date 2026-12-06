@@ -11,7 +11,7 @@ que subía el eco de los altavoces (punto 6).
    los ~2 s, como mucho 3 veces. Parar a mano no es un corte; la que no llega a arrancar, tampoco. El disco al empezar.
 3. Al arrancar: las grabaciones propias que quedaron abiertas y ya no crecen se cierran y se dice; las de otro
    programa, o las que siguen creciendo, no se tocan.
-4. MicLeveler: el eco ya no sube hasta la voz directa y su voz no baja (los casos del refutador del 07/11/2026)."""
+4. MicLeveler: el eco ya no sube hasta la voz directa y su voz no baja (los casos de la revisión del 07/11/2026)."""
 import json
 import math
 import os
