@@ -107,8 +107,12 @@ class ExtraerTests(unittest.TestCase):
         t = pendientes.es_tuya
         for r in ("Yo", "yo", "Tú", "Tu", "Yo y Luis", "Luis, Yo", "¿Yo?"):
             self.assertTrue(t(r), r)
-        # ni «Me» ni «I»: «I+D» o «Dirección e I+D» no son tuyas (revisión 1)
-        for r in ("Luis", "Yolanda", "Todos", "", None, "Ana García", "I+D", "Dirección e I+D", "Me", "I"):
+        # un resumen en inglés: «Me» o «I» (el «Yo» traducido), solos o con otros
+        for r in ("Me", "I", "me", "Me and Ana", "Ana, I", "Ana / Me", "I & Ana", " I "):
+            self.assertTrue(t(r), r)
+        # «I+D» o «Dirección e I+D» no son tuyas (revisión 1), ni lo que solo empieza por «I» o «Me»
+        for r in ("Luis", "Yolanda", "Todos", "", None, "Ana García", "I+D", "Dirección e I+D", "I&D", "Mei", "I. Ruiz",
+                  "Melanie", "Ireland team"):
             self.assertFalse(t(r), r)
         self.assertTrue(t("Ana García", "ana  garcía"))  # la persona «Soy yo» de las voces
         self.assertTrue(t("¿Ana García?", "Ana García"))  # la provisional
@@ -246,6 +250,14 @@ class CabeceraTests(unittest.TestCase):
             for t in pendientes.extraer(cuerpo):
                 self.assertEqual(pendientes.extraer(lineas[t["i"] + desde])[0]["clave"], t["clave"], texto)
         self.assertEqual(pendientes.separar_cabecera(RESUMEN)[0], {"modelo": "prueba", "generado": "2026-11-10 11:00"})
+
+    def test_cabecera_sin_cerrar_no_es_cabecera(self):
+        # como parse_notes: sin la «---» de cierre, el fichero entero es el cuerpo (antes se perdía la primera línea y
+        # lo de debajo salía como texto con meta vacío; ahora nada se pierde)
+        texto = "---\nmodelo: x\n- [ ] Yo: x\n"
+        self.assertEqual(pendientes.separar_cabecera(texto), ({}, texto, 0))
+        self.assertEqual(pendientes.separar_cabecera("---"), ({}, "---", 0))
+        self.assertEqual(pendientes.separar_cabecera("---\n---\nCuerpo")[1:], ("Cuerpo", 2))  # cerrada y vacía
 
 
 class CacheTests(unittest.TestCase):

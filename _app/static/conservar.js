@@ -45,6 +45,7 @@ const AUDIO_NO = {
   sin_papelera: 'Esta carpeta no tiene papelera de Windows (una unidad de red o un USB, o la papelera borra al momento): el audio no se borra. Bórralo a mano si quieres. Si cambias qué hacer con el audio, se vuelve a mirar.',
   grande: 'El audio no cabe en la papelera de Windows (Windows lo borraría para siempre): no se borra. Bórralo a mano si quieres. Si cambias qué hacer con el audio, se vuelve a mirar.',
   en_uso: 'No se ha podido mandar el audio a la papelera: está abierto en otro programa (o en el reproductor). Se vuelve a intentar cada pocos minutos.',
+  marca_ajena: `Junto al audio hay un archivo «.audio.json» de otro programa: mientras esté, el audio no se borra (${APP_NAME} usa ese nombre). Cámbiale el nombre o muévelo si quieres que se borre.`,
 };
 const AUDIO_MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -171,7 +172,10 @@ function bindConservarAjustes(d) {
     const lleno = r.papelera_bytes != null && (r.ya_bytes || 0) > r.papelera_bytes
       ? `<div class="notice warn">En la papelera de Windows de ese disco caben ${fmtSize(r.papelera_bytes)}: al llenarse, Windows borra para siempre lo más antiguo que haya en ella.</div>` : '';
     const ok = await ask(`¿Aplicar «${t}» a ${n === 1 ? 'la reunión anterior' : `las ${n} reuniones anteriores`}?`,
-      `<p>Sus audios ocupan ${fmtSize(r.bytes || 0)}. ${esc(cuando)} ${AUDIO_QUEDAN} Lo que va a la papelera se puede recuperar desde ella.</p>${lleno}`,
+      `<p>Sus audios ocupan ${fmtSize(r.bytes || 0)}. ${esc(cuando)} ${AUDIO_QUEDAN} Lo que va a la papelera se puede recuperar desde ella.</p>${lleno}`
+      // las que se marcaron «Guardar» en una versión anterior no se distinguen (entonces no quedaba apuntado): se dice,
+      // y cómo dejarlas fuera («No borrar» en su página sí queda apuntado y ya no cuentan como anteriores)
+      + '<p>Incluye las que marcaste «Guardar» en una versión anterior: entonces no quedaba apuntado. Si alguna debe quedarse, ponle «No borrar» en su página antes de confirmar.</p>',
       `Sí, a ${n === 1 ? 'esa reunión' : `las ${n}`}`);
     if (!ok) return;
     try {

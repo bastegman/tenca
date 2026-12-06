@@ -645,6 +645,32 @@ class Revision2ConservarTests(Base):
         self.assertTrue(os.path.isfile(ajena))
         self.assertTrue(os.path.isfile(p))
 
+    def test_un_audio_json_ajeno_se_dice_en_su_pagina(self):
+        """P3: ese audio se quedaba sin borrar para siempre sin decir por qué: ahora su página lo dice (audio_no
+        «marca_ajena»), y al quitar el fichero ajeno se borra como cualquier otro. Con «No borrar» no se dice nada."""
+        rel, p = self.reunion("Alfa/a.wav", pol="borrar")
+        rel2, p2 = self.reunion("Alfa/b.wav", pol="guardar")
+        for x in (p, p2):
+            with open(conservar.marca_de(x), "w", encoding="utf-8") as f:
+                json.dump({"formato": "de otro programa"}, f)
+        self.assertFalse(conservar.marca_ajena(os.path.join(self.root, "Alfa", "c.wav")))  # sin fichero
+        self.assertTrue(conservar.marca_ajena(p))
+        self.assertEqual(self.a.audio_repaso(), 0)
+        self.assertEqual(self.entrada(rel).get("audio_no"), "marca_ajena")
+        self.assertIsNone(self.entrada(rel2).get("audio_no"))
+        os.remove(conservar.marca_de(p))  # el usuario lo quita: se borra como cualquier otro
+        self.a.library.at = 0
+        self.assertEqual(self.a.audio_repaso(), 1)
+        self.assertFalse(os.path.exists(p))
+        self.assertIsNone(self.entrada(rel).get("audio_no"))
+        self.assertTrue(os.path.isfile(p2))
+
+    def test_una_marca_de_la_app_no_es_ajena(self):
+        rel, p = self.reunion(pol="borrar")
+        with open(conservar.marca_de(p), "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "fase": "borrando"}, f)
+        self.assertFalse(conservar.marca_ajena(p))
+
     def test_un_no_de_windows_no_se_vuelve_a_preguntar(self):
         """P3: sin papelera (o Windows preguntó por borrar en firme y se le dijo que no): no se repite en cada repaso;
         cambiar la política lo vuelve a mirar."""
@@ -708,6 +734,66 @@ class Revision3ConservarTests(Base):
         with self.assertRaises(Muere):
             self._directo(rel, p, salta_y_muere)
         self.assertIn(rel, conservar.Huecos(conservar.huecos().path))  # releído del disco (al volver a abrir)
+        self.assertEqual(self.a.audio_repaso(), 0)
+        self.assertTrue(os.path.isfile(p))
+
+
+class RehacerDesdeElPrincipioTests(Base):
+    """«Rehacer desde el principio» en pleno directo transcribe la grabación otra vez desde el segundo 0: los trozos
+    saltados antes ya no cuentan (live_error) y, si llega al final sin saltarse ninguno, la reunión no tiene huecos
+    (antes se quedaban: su audio no iba a la papelera hasta «Volver a transcribir», que tira las correcciones)."""
+
+    _directo = Revision2ConservarTests._directo
+
+    def test_en_live_run_el_reinicio_olvida_los_trozos_saltados(self):
+        import test_directo_auditoria as da
+        creados, visto = [], []
+
+        class Job(da.DirectoJob):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                creados.append(self)
+
+        def hueco():  # el primer trozo saltado: el usuario pulsa «Rehacer desde el principio»
+            if not visto:
+                creados[0].restart = True
+            visto.append(1)
+        with mock.patch.object(da, "DirectoJob", Job):
+            r = da.run_session([(0.0, 3.4), (4.0, 7.6), (8.2, 13.0)], 13.0, fail_on=(1,), opts_extra={"hueco": hueco})
+        self.assertEqual(visto, [1])
+        self.assertTrue(any("rehaciendo desde el principio" in x for x in r.logs), r.logs)
+        self.assertIsNone(r.job.live_error)
+        self.assertTrue(r.job.desde_cero)
+        # sin reiniciar, el trozo saltado sigue contando
+        r = da.run_session([(0.0, 3.4), (4.0, 7.6), (8.2, 13.0)], 13.0, fail_on=(1,), opts_extra={"hueco": lambda: 0})
+        self.assertTrue(r.job.live_error)
+        self.assertFalse(getattr(r.job, "desde_cero", False))
+
+    def test_entero_desde_cero_quita_los_huecos(self):
+        # el estado que dejó el directo antes de reiniciar (texto_con_huecos.json, apuntado al saltarse el trozo)
+        rel, p = self.reunion(pol="borrar")
+        conservar.huecos().set(rel, True)
+
+        def rehecho(job, path, opts, write, log):
+            job.live_error, job.desde_cero = None, True
+            return [(0.0, 5.0, "Hola.")], "es"
+        self._directo(rel, p, rehecho)
+        self.assertNotIn(rel, conservar.Huecos(conservar.huecos().path))
+
+    def test_si_tras_reiniciar_se_salta_otro_los_huecos_se_quedan(self):
+        rel, p = self.reunion(pol="borrar")
+        conservar.huecos().set(rel, True)
+
+        def salta(job, path, opts, write, log):
+            job.desde_cero, job.live_error = True, "HTTP 500"
+            return [(0.0, 5.0, "Hola.")], "es"
+
+        def local_saltado(job, path, opts, write, log):
+            job.desde_cero, job.live_error = False, None  # Whisper en local se saltó uno (live.run)
+            return [(0.0, 5.0, "Hola.")], "es"
+        for run in (salta, local_saltado):
+            self._directo(rel, p, run)
+            self.assertIn(rel, conservar.Huecos(conservar.huecos().path), run.__name__)
         self.assertEqual(self.a.audio_repaso(), 0)
         self.assertTrue(os.path.isfile(p))
 
@@ -897,6 +983,23 @@ class AjusteDeAudioTests(Base):
         rel, p = self.reunion("Alfa/a.wav", hace_dias=40)
         self.assertEqual(self.a.audio_aplicar({"pol": "guardar", "n": 1})["n"], 0)
         self.assertNotIn("audio:", server.read_text(os.path.splitext(p)[0] + ".md"))
+
+    def test_una_guardar_de_antes_se_deja_fuera_con_no_borrar_en_su_pagina(self):
+        # «Guardar» elegido en una versión anterior quitaba la clave: esa reunión cuenta como «de antes» (no se
+        # distingue; la confirmación lo dice). Lo que la confirmación propone, «No borrar» en su página, la saca: queda
+        # escrito, ya no cuenta y «Aplicarles también» no la toca
+        rel, p = self.reunion("Alfa/a.wav", hace_dias=40)  # el .md que dejaba el «Guardar» de entonces: sin «audio:»
+        rel2, p2 = self.reunion("Alfa/b.wav", hace_dias=40)
+        self.assertEqual(self.a.audio_anteriores({"pol": "3-dias"})["n"], 2)
+        self.a.notes_save({"path": rel, "props": {"audio": "No borrar"}})
+        self.assertIn("audio: guardar", server.read_text(os.path.splitext(p)[0] + ".md"))
+        self.a.library.at = 0
+        ant = self.a.audio_anteriores({"pol": "3-dias"})
+        self.assertEqual(ant["n"], 1)
+        self.assertEqual(self.a.audio_aplicar({"pol": "3-dias", "n": 1, "corte": ant["corte"]})["n"], 1)
+        self.assertEqual(self.a.audio_repaso(), 1)
+        self.assertTrue(os.path.isfile(p))  # la que se dejó fuera conserva su audio
+        self.assertFalse(os.path.exists(p2))
 
     def test_ajustes_y_config(self):
         # save_settings devuelve /api/config: con la App a medias de estos tests, lo que falte se pone de mentira
@@ -1416,6 +1519,45 @@ class BloquesDeVerdadTests(unittest.TestCase):
         self.assertEqual(final["tramos"], entera["tramos"])
         self.assertEqual({h: i["segundos"] for h, i in final["hablantes"].items()},
                          {h: i["segundos"] for h, i in entera["hablantes"].items()})
+
+
+class SinQuienHablaTests(Base):
+    """Con «Borrar al terminar» y «Voces» activado, una reunión sin «Quién habla» (sin sidecar: falló o aún no se ha
+    hecho) no manda su audio a la papelera hasta el tope de los nombres (2 h desde que terminó): sin el audio ya no se
+    podría identificar. Con el .md que dejaba la versión anterior (`audio: borrar`, sin sidecar)."""
+
+    def setUp(self):
+        super().setUp()
+        self.a.jobs.voices_on = lambda: True
+
+    def test_espera_al_tope_y_luego_como_antes(self):
+        rel, p = self.reunion(pol="borrar")  # recién terminada, transcrita y resumida, sin sidecar
+        self.assertIsNone(self.entrada(rel).get("speakers"))
+        self.assertEqual(self.a.audio_estado(self.entrada(rel)), (False, "voces"))
+        self.assertEqual(self.a.audio_repaso(), 0)
+        self.assertTrue(os.path.isfile(p))
+        t = time.time() - conservar.NOMBRES_S - 60  # pasado el tope: como antes
+        os.utime(p, (t, t))
+        self.a.library.at = 0
+        self.assertEqual(self.a.audio_repaso(), 1)
+        self.assertFalse(os.path.exists(p))
+
+    def test_con_quien_habla_o_sin_voces_no_espera(self):
+        rel, p = self.reunion("Alfa/a.wav", pol="borrar")
+        server.voices.write_sidecar(server.voices.sidecar_path(p), {
+            "version": 1, "tramos": [{"inicio": 0, "fin": 1, "h": "h1"}],
+            "hablantes": {"h1": {"segundos": 100.0, "persona": "p1"}}})
+        rel2, p2 = self.reunion("Alfa/b.wav", pol="borrar")
+        self.a.library.at = 0
+        self.assertEqual(self.a.audio_estado(self.entrada(rel)), (True, None))
+        self.assertEqual(self.a.audio_estado(self.entrada(rel2)), (False, "voces"))
+        self.a.jobs.voices_on = lambda: False  # «Voces» apagado: nada que identificar
+        self.assertEqual(self.a.audio_estado(self.entrada(rel2)), (True, None))
+
+    def test_con_dias_no_espera(self):
+        rel, p = self.reunion(pol="3-dias", hace_dias=4)
+        self.assertEqual(self.a.audio_repaso(), 1)
+        self.assertFalse(os.path.exists(p))
 
 
 if __name__ == "__main__":

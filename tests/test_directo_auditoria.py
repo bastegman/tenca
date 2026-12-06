@@ -654,6 +654,31 @@ class RepasoConTramoLocalTests(LiveJobs):
             self.assertEqual(self.pending_file(), {"r.wav": {"local_part": local_part}})
             again._final_pass_over("r.wav")
 
+    def test_los_tramos_de_idioma_sobreviven_al_reinicio(self):
+        """El idioma cambió en pleno directo: el repaso retomado tras reiniciar repasa cada tramo con el suyo (antes,
+        con un solo idioma: no se apuntaba)."""
+        jobs = self.jobs()
+        live = self.live_job(False)
+        live.idiomas_directo = ["es", "en"]
+        live.idiomas_tramos = [(0.0, "es"), (600.0, "en")]
+        self.assertTrue(jobs._final_pass(live))
+        antes = self.final_passes(jobs)[-1]
+        jobs.shutdown()
+        again = self.jobs()
+        again._resume_final_passes(delay=0)
+        j = [j for j in self.final_passes(again) if j.status == "queued"][-1]
+        self.assertEqual((j.idioma_repaso, j.idiomas_tramos), (antes.idioma_repaso, [(0.0, "es"), (600.0, "en")]))
+        self.assertEqual(self.pending_file()["r.wav"]["tramos_idioma"], [[0.0, "es"], [600.0, "en"]])
+        again._final_pass_over("r.wav")
+
+    def test_unos_tramos_editados_a_mano_no_tumban_nada(self):
+        with open(os.path.join(self.data_dir, "repasos_pendientes.json"), "w", encoding="utf-8") as f:
+            json.dump({"r.wav": {"local_part": False, "idioma_repaso": 3, "tramos_idioma": [["x", "es"], [1]]}}, f)
+        jobs = self.jobs()
+        jobs._resume_final_passes(delay=0)
+        j = self.final_passes(jobs)[-1]
+        self.assertEqual((j.local_part, j.idioma_repaso, j.idiomas_tramos), (False, None, None))
+
     def test_un_pendiente_del_formato_anterior_se_retoma_como_local(self):
         with open(os.path.join(self.data_dir, "repasos_pendientes.json"), "w", encoding="utf-8") as f:
             json.dump(["r.wav"], f)  # antes solo se apuntaban las rutas

@@ -232,11 +232,17 @@ class PendingPasses(Complete):
             json.dump(self.data, f, ensure_ascii=False, sort_keys=True)
         os.replace(self.path + ".tmp", self.path)
 
-    def set(self, rel, done=True, local_part=True):
-        """done: apuntarla (con local_part) o, con False, quitarla."""
+    def set(self, rel, done=True, local_part=True, idioma_repaso=None, tramos_idioma=None):
+        """done: apuntarla (con local_part y, si el idioma cambió en pleno directo, idioma_repaso y tramos_idioma: el
+        retomado al arrancar repasa cada tramo con el suyo, como el de antes de apagar) o, con False, quitarla."""
         with self.lock:
             if done:
                 info = {"local_part": bool(local_part)}
+                if isinstance(idioma_repaso, str):
+                    info["idioma_repaso"] = idioma_repaso
+                tramos = [[float(t), lang or None] for t, lang in (tramos_idioma or ())]
+                if tramos:
+                    info["tramos_idioma"] = tramos
                 if self.data.get(rel) == info:
                     return
                 self.data[rel] = info
@@ -249,6 +255,20 @@ class PendingPasses(Complete):
     def local_part(self, rel):
         """Si el directo de esa reunion tuvo algun trozo en local (sin el dato, si)."""
         return (self.data.get(rel) or {}).get("local_part") is not False
+
+    def idiomas(self, rel):
+        """(idioma_repaso, tramos_idioma) apuntados con el repaso: (None, None) sin ellos (el formato anterior, o el
+        directo no cambió de idioma) o si el fichero se editó con otra cosa."""
+        info = self.data.get(rel) or {}
+        ir = info.get("idioma_repaso")
+        tramos = []
+        for x in info.get("tramos_idioma") or ():
+            if not (isinstance(x, (list, tuple)) and len(x) == 2 and isinstance(x[0], (int, float))
+                    and not isinstance(x[0], bool) and (x[1] is None or isinstance(x[1], str))):
+                tramos = []
+                break
+            tramos.append((float(x[0]), x[1]))
+        return (ir if isinstance(ir, str) else None), (tramos or None)
 
 
 # un repaso retomado al arrancar se aparta ante un directo en la nube como mucho este tiempo en total
@@ -516,10 +536,10 @@ class Jobs:
         j.fondo = cola is not None
         j.final_pass, j.stage, j.local_part = True, "En cola: repaso final en la nube", local_part is not False
         # el idioma cambió en pleno directo (idioma_repaso, y en qué segundo: tramos_idioma): antes de entrar en la
-        # cola, que el hilo lo vea. No se apunta en repasos_pendientes.json: uno retomado tras reiniciar usa el de la
-        # reunión al terminar
+        # cola, que el hilo lo vea. Se apunta también en repasos_pendientes.json: uno retomado tras reiniciar repasa
+        # cada tramo con su idioma, no con el de la reunión al terminar
         j.idioma_repaso, j.idiomas_tramos = idioma_repaso, list(tramos_idioma or ()) or None
-        self._pending().set(rel, local_part=j.local_part)
+        self._pending().set(rel, local_part=j.local_part, idioma_repaso=idioma_repaso, tramos_idioma=j.idiomas_tramos)
         with self.lock:
             self.list.append(j)
         (cola or self.queues[j.engine]).put(j)
@@ -607,8 +627,10 @@ class Jobs:
                         ok = False
                 if ok:
                     log(f"   {os.path.basename(abs_path)}: el repaso final se quedó pendiente al apagar; se retoma")
+                    ir, tramos = self._pending().idiomas(rel)
                     self._queue_final_pass(rel, os.path.basename(abs_path), None,
-                                           local_part=self._pending().local_part(rel), fondo=True)
+                                           local_part=self._pending().local_part(rel), idioma_repaso=ir,
+                                           tramos_idioma=tramos, fondo=True)
                 else:
                     log(f"   {os.path.basename(abs_path)}: el repaso final pendiente ya no se puede hacer")
                     self._final_pass_over(rel, keep_live_text=True)
@@ -711,6 +733,8 @@ class Jobs:
                 if job.edits:  # lo que transcribio Whisper, para poder "Restaurar original" despues
                     save_original(job.path, segs)
                 COMPLETE.set(job.path)  # llego hasta el final (si se corta antes, queda "a medias")
+                if getattr(job, "desde_cero", False) and not err:  # «Rehacer desde el principio» sin trozos saltados:
+                    conservar.huecos().set(job.path, con_huecos=False)  # entera, como «Volver a transcribir»
                 if not self._final_pass(job):  # si hay repaso final, el resumen se hace al acabar este
                     self._after_transcribe(job.path)
                 job.status, job.stage, job.progress = "done", "Hecho", 1.0
@@ -931,6 +955,24 @@ class Jobs:
         except OSError as e:
             log(f"   no se pudo guardar {SIN_MEMORIA_JSON} ({e.__class__.__name__})")
 
+    def sin_memoria_moved(self, old, new, folder=False):
+        """La espera del reintento sigue a la reunión movida o renombrada (con folder, a las de dentro de la carpeta
+        `old`): con la ruta vieja ni se reintentaba (ya no está) ni frenaba «Borrar al terminar» (app_conservar)."""
+        def dest(k):
+            if k == old:
+                return new
+            if folder and k.startswith(old + "/"):
+                return new + k[len(old):]
+            return k
+        d = self._sin_memoria()
+        cambia = any(dest(k) != k for k in list(d["pend"]) + list(d["reintentando"]) + list(d["intentos"]))
+        if not cambia:
+            return
+        d["pend"] = {dest(k) for k in list(d["pend"])}
+        d["reintentando"] = {dest(k) for k in list(d["reintentando"])}
+        d["intentos"] = {dest(k): v for k, v in list(d["intentos"].items())}
+        self._sin_memoria_guardar()
+
     def reintentar_sin_memoria(self):
         """Del vigilante (cada pocos minutos): «Quién habla» de las reuniones en las que falló por falta de memoria,
         otra vez, si ahora hay memoria libre (como mucho VOCES_REINTENTOS_MEMORIA veces cada una). Antes el error se
@@ -1119,7 +1161,7 @@ class Jobs:
     def nube_apagada(self):
         """Ajustes deja de ser «API externa»: lo que estuviera en la nube no sigue. Los directos en nube pasan a local
         desde el siguiente trozo (como set_live_preset) y los trabajos de nube y los resumenes en cola se cancelan."""
-        cambiados = []
+        cambiados, repasos = [], []
         with self.lock:
             for j in self.list:
                 en_nube = (engines.PRESETS_BY_ID.get(j.preset) or {}).get("engine") == "cloud"
@@ -1130,6 +1172,8 @@ class Jobs:
                 elif j.status == "queued" and (j.engine == "cloud" or j.kind == "summary"):
                     j.status, j.stage = "cancelled", "Cancelado: la nube se ha desactivado en Ajustes"
                     j.finished = time.time()
+                    if getattr(j, "final_pass", False):  # un repaso final en cola: como al cancelarlo a mano (cancel)
+                        repasos.append(j.path)
                 elif j.status == "running" and getattr(j, "fondo", False):  # el repaso retomado (quiza en pausa):
                     # se queda el texto del directo (_run), como con uno que ya no se puede hacer, y con el los
                     # destinos y el resumen ya (los de la cola, al volver a abrir)
@@ -1137,6 +1181,11 @@ class Jobs:
         for j in cambiados:
             self._cloud_text().set(j.path, False)
             log(f"   directo {j.name}: modelo medium (la nube se ha desactivado en Ajustes)")
+        # se queda el texto del directo y con él los destinos, las voces y el resumen, ya (antes seguían apuntados en
+        # repasos_pendientes.json y se cerraban al volver a abrir la app)
+        for rel in repasos:
+            threading.Thread(target=self._final_pass_over, args=(rel, True), daemon=True,
+                             name="repaso-sin-nube").start()
         return len(cambiados)
 
     # --- quien habla (voces): subproceso de prioridad baja al terminar cada transcripcion

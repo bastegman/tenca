@@ -500,6 +500,7 @@ class Carpetas:
         conservar.huecos().moved(old, new)  # los huecos de su texto (punto 17) van con ella
         resumen_voces.esperas(DATA_DIR).moved(old, new)  # y la espera de su resumen a los nombres (punto 12)
         self.jobs._cloud_text().moved(old, new)  # el origen de su texto va con ella
+        self.jobs.sin_memoria_moved(old, new)  # y la espera de su «Quién habla» a tener memoria (punto 6)
         vv = getattr(self.jobs, "voice_vectors", None)
         if vv is not None and old in vv:
             vv[new] = vv.pop(old)
@@ -784,6 +785,7 @@ class Carpetas:
             raise ApiError("Ya existe una carpeta con ese nombre")
         os.rename(src, dst)
         self.jobs._cloud_text().moved(rel_of(src), rel_of(dst), folder=True)  # el origen del texto de sus reuniones
+        self.jobs.sin_memoria_moved(rel_of(src), rel_of(dst), folder=True)  # y las que esperan memoria para voces
         self._rename_refs(rel_of(src), rel_of(dst), folder=True)
         try:  # la carpeta ya esta renombrada: si algo de esto falla se anota, pero no se devuelve error
             self._folder_moved(rel_of(src), rel_of(dst), (os.path.basename(src), os.path.basename(dst))

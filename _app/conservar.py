@@ -52,7 +52,7 @@ for _p, _n in PLAZOS.items():
 NOMBRES_S = 2 * 3600
 # por qué no se borra todavía (debe_borrar y el vigilante); la interfaz lo dice con su frase (conservar.js)
 ESPERAS = ("grabando", "sin_texto", "a_medias", "huecos", "sin_resumen", "voces", "nombres", "plazo", "ocupada", "nube",
-           "sin_papelera", "grande", "en_uso")
+           "sin_papelera", "grande", "en_uso", "marca_ajena")
 COLA_S = 60.0          # sin saberse completa, el texto tiene que llegar a menos de esto del final del audio
 BARRIDO_S = 600        # el vigilante mira cada 10 min (y al poco de cambiar la de una reunión o de acabar un trabajo)
 PRIMERO_S = 120        # el primero, 2 min después de arrancar: sin competir con el arranque
@@ -399,6 +399,20 @@ def fase_marca(audio_abs):
     if not os.path.isfile(path) or not os.path.isfile(audio_abs):
         return None
     return (leer_marca(path) or {}).get("fase")
+
+
+def marca_ajena(audio_abs):
+    """Junto al audio hay un <nombre>.audio.json que se lee y no es de la app (otro programa): no se toca, y mientras
+    esté el audio no se borra (fase_marca). False si no lo hay, es de la app o no se puede leer ahora (solo en
+    línea)."""
+    path = marca_de(audio_abs)
+    if not os.path.isfile(path):
+        return False
+    try:
+        read_text(path)
+    except OSError:
+        return False
+    return leer_marca(path) is None
 
 
 def quitar_marca(audio_abs):

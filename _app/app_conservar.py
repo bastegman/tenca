@@ -8,6 +8,7 @@ con la propiedad «audio», que despierta al vigilante)."""
 import os
 import threading
 import time
+from datetime import datetime
 
 import conservar
 from biblioteca import parse_notes
@@ -80,6 +81,21 @@ class Conservar:
         except Exception:
             return False
 
+    def _voces_sin_identificar(self, a, pol):
+        """Con «Borrar al terminar» y «Voces» activado, la reunión aún no tiene «Quién habla» (sin sidecar: no se ha
+        hecho, o falló): sin el audio ya no se podría identificar. Se espera como a los nombres (conservar.NOMBRES_S
+        desde que terminó la grabación), para que se pueda «Volver a identificar»; pasado ese tope, como antes. Con
+        los días no hace falta: el plazo ya es mayor. Ante la duda (no se sabe cuándo terminó), se espera."""
+        if pol != "borrar" or a.get("speakers"):
+            return False
+        try:
+            if not self.jobs.voices_on():
+                return False
+        except Exception:
+            return False
+        tope = conservar.tope_nombres(a)
+        return tope is None or datetime.now() < tope
+
     def audio_estado(self, a):
         """(toca, motivo): si ya toca mandar el audio de esa reunión a la papelera y, si no, por qué (ESPERAS)."""
         pol = conservar.politica_de(a.get("props"))
@@ -89,6 +105,8 @@ class Conservar:
         if self._ocupada(a["path"]) or self._movs().get(a["path"]):
             return False, "ocupada"
         if self._voces_por_reintentar(a["path"]):
+            return False, "voces"
+        if self._voces_sin_identificar(a, pol):
             return False, "voces"
         no = self.library.audio_no.get(a["path"])
         if no in ("sin_papelera", "grande"):  # ya se vio (o Windows preguntó y se le dijo que no): no se repite
@@ -111,6 +129,9 @@ class Conservar:
             if not a.get("sin_audio") and os.path.isfile(conservar.marca_de(abs_audio)):
                 self._audio_marca_vieja(a, abs_audio)
                 continue
+            if self.library.audio_no.get(a["path"]) == "marca_ajena":  # ya no está el de otro programa
+                self.library.audio_no.pop(a["path"], None)
+                self.library.at = 0
             if not self.audio_estado(a)[0]:
                 continue
             n += self._audio_borrar(a["path"])
@@ -198,6 +219,13 @@ class Conservar:
                     log(f"🔊 {a['path']}: el audio ha vuelto de la papelera; se guarda")
             elif fase and conservar.quitar_marca(abs_audio):
                 log(f"   {a['path']}: el borrado del audio no terminó; se vuelve a mirar")
+            elif (not fase and conservar.politica_de(a.get("props")) != conservar.POR_DEFECTO
+                  and conservar.marca_ajena(abs_audio)):
+                # un «.audio.json» de otro programa: no se toca y el audio no se borra mientras esté; se dice en su
+                # página (antes se quedaba sin borrar para siempre sin decir por qué)
+                if self.library.audio_no.get(a["path"]) != "marca_ajena":
+                    log(f"   {a['path']}: junto al audio hay un .audio.json de otro programa; el audio no se borra")
+                self.library.audio_no[a["path"]] = "marca_ajena"
         self.library.at = 0
 
     def _audio_de_disco(self, a, abs_audio):

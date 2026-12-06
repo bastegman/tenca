@@ -43,6 +43,12 @@ class ConservarTests(Base):
                           {"titulo": "Entrevista"}, resumen=RESUMEN)
         textos(cls.sin)
         os.remove(cls.sin + ".wav")  # su audio ya está en la papelera: queda la marca
+        # «Borrar al terminar» con un «.audio.json» de otro programa junto al audio: no se borra y se dice por qué
+        cls.ajena = reunion(root, "Alfa", now - timedelta(days=1), "Revisión", 1,
+                            {"titulo": "Revisión", "audio": "borrar"}, resumen=RESUMEN)
+        textos(cls.ajena)
+        with open(cls.ajena + ".audio.json", "w", encoding="utf-8") as f:
+            json.dump({"formato": "de otro programa"}, f)
         with open(cls.sin + ".audio.json", "w", encoding="utf-8") as f:
             json.dump({"version": 1, "fase": "borrado", "ext": ".wav", "bytes": 600, "duracion_s": 60.0,
                        "fin": (now - timedelta(days=2)).isoformat(), "borrado": now.isoformat(timespec="seconds")}, f)
@@ -140,6 +146,37 @@ class ConservarTests(Base):
         self.assertEqual(media, [])
         pg.click("#aHead .pdet summary")
         self.assertIn("En la papelera de Windows desde el", pg.inner_text("#aHead .pdet"))
+        self.sin_errores()
+
+    def test_4_un_audio_json_ajeno_se_dice(self):
+        # el vigilante (al arrancar, cada 10 min) apunta «marca_ajena» en la biblioteca (test_motor_lote2b); aquí, lo
+        # que llega en /api/tree, sin esperar a su primer repaso
+        rel = os.path.relpath(self.ajena + ".wav", self.srv.root).replace(os.sep, "/")
+
+        def marcar(x):
+            if isinstance(x, dict):
+                if x.get("path") == rel:
+                    x["audio_no"] = "marca_ajena"
+                for v in x.values():
+                    marcar(v)
+            elif isinstance(x, list):
+                for v in x:
+                    marcar(v)
+
+        def tree(route):
+            r = route.fetch()
+            j = r.json()
+            marcar(j)
+            route.fulfill(response=r, json=j)
+        pg = self.pagina()
+        pg.route("**/api/tree*", tree)
+        self.abrir(pg, self.ajena)
+        pg.wait_for_selector("[data-audio-destino]", timeout=5000)
+        linea = pg.inner_text("[data-audio-destino]")
+        self.assertIn("«.audio.json» de otro programa", linea)
+        self.assertIn("el audio no se borra", linea)
+        self.assertEqual(pg.locator("#aHead [data-act='play']").count(), 1)  # el audio sigue
+        self.captura(pg, "conservar_marca_ajena")
         self.sin_errores()
 
 
