@@ -769,6 +769,39 @@ class RehacerDesdeElPrincipioTests(Base):
         self.assertTrue(r.job.live_error)
         self.assertFalse(getattr(r.job, "desde_cero", False))
 
+    def test_en_live_run_en_local_un_trozo_saltado_tras_reiniciar_ya_no_es_desde_cero(self):
+        # Whisper en local no deja live_error: si tras «Rehacer desde el principio» se salta un trozo (los 2 intentos
+        # se cuelgan), live.run pone desde_cero = False y _run_live no quita los huecos (el audio no va a la papelera)
+        import test_directo_auditoria as da
+        from test_directo import FakeWorker
+        creados = []
+
+        class Job(da.DirectoJob):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                self.preset = "medium"  # Whisper en local
+                creados.append(self)
+
+        class Colgado(FakeWorker):
+            def request(self, req, audio=None, **kw):
+                n = len(self.calls)
+                if n == 0:  # el primer trozo: el usuario pulsa «Rehacer desde el principio»
+                    creados[0].restart = True
+                elif n in (1, 2):  # el primero tras reiniciar: los 2 intentos se cuelgan y se salta
+                    self.calls.append(None)
+                    self.rec.sleep(1.0)
+                    raise da.engines.WorkerTimeout("Whisper no responde")
+                return super().request(req, audio=audio, **kw)
+
+        spans = [(0.0, 3.4), (4.0, 7.6), (8.2, 11.3), (11.9, 15.0)]
+        with mock.patch.object(da, "DirectoJob", Job), \
+                mock.patch.object(da, "FakeWorker", Colgado):
+            r = da.run_session(spans, 16.0)
+        self.assertTrue(any("rehaciendo desde el principio" in x for x in r.logs), r.logs)
+        self.assertTrue(any("se salta un trozo" in x for x in r.logs), r.logs)
+        self.assertIsNone(r.job.live_error)
+        self.assertFalse(r.job.desde_cero)
+
     def test_entero_desde_cero_quita_los_huecos(self):
         # el estado que dejó el directo antes de reiniciar (texto_con_huecos.json, apuntado al saltarse el trozo)
         rel, p = self.reunion(pol="borrar")

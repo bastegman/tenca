@@ -322,8 +322,8 @@ def ensure_models(data_dir, progress=None, cancelled=None):
     total = sum(m["size"] for m in MODELS)
     done = 0
     propio = f"{os.getpid()}.{threading.get_ident()}"
-    for n in RETIRADOS:
-        for p in (os.path.join(d, n), os.path.join(d, n + ".part")):
+    for n in RETIRADOS:  # con su .part y su marca de sha256 comprobado
+        for p in (os.path.join(d, n), os.path.join(d, n + ".part"), os.path.join(d, n + VERIFICADO_EXT)):
             if os.path.isfile(p):
                 _quitar_part(p)
     for m in MODELS:

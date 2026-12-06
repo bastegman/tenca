@@ -426,6 +426,28 @@ class CorteServidorTests(TempTree):
         self.assertEqual((c["sigue"], c["error"], c["continuacion"]), (False, "parada a mano", None))
         self.assertFalse(self.a.rec_status({})["recording"])
 
+    def test_atajo_tras_un_corte_viejo_sin_continuacion_graba(self):
+        # un corte que no siguió y que ya no sale en la lista (más de Cortes.GUARDA_S, la app en la bandeja): el atajo
+        # empieza a grabar, no dice «Grabación parada» sobre la grabación muerta
+        self.ctl_(modos=["muere", "vive"])
+        self.a._reunion_ahora = lambda *a, **k: ({}, None)  # sin Outlook ni Teams en el arnés
+        with mock.patch.object(recording.Cortes, "MAX_REINTENTOS", 0):
+            r = self.start()
+            self.assertTrue(esperar(lambda: any("Ya no se graba" in b for t, b in self.avisos)), self.avisos)
+        old = self.a.rec
+        self.assertTrue(esperar(lambda: getattr(old, "apuntado", False)))
+        self.assertFalse(self.a.rec_status({})["cortada"]["sigue"])
+        for x in self.a.cortes.lista:
+            x["at"] -= recording.Cortes.GUARDA_S + 3600
+        self.assertEqual(self.a.cortes.estado(), [])
+        res = self.a.rec_toggle({})
+        self.assertTrue(res.get("recording"), res)
+        self.assertNotEqual(res.get("path"), r["path"])
+        self.assertFalse(any(t == "■ Grabación parada" for t, b in self.avisos), self.avisos)
+        self.assertTrue(esperar(lambda: len(self.arranques()) == 2), self.arranques())
+        self.assertTrue(self.a.rec.alive())
+        self.assertFalse(self.a._cancelar_continuacion(old))  # nada que cancelar en la muerta ya apuntada
+
     def test_parar_cruzado_con_el_arranque_de_la_continuacion(self):
         # «Parar» justo después de que la continuación mirase si seguir y antes de que empiece a grabar: no graba
         self.ctl_(modos=["muere", "vive"])
@@ -928,6 +950,7 @@ class TextosInterfazTests(unittest.TestCase):
         a = avisos({"sin_estado_s": 7.2})  # la grabadora atascada (una escritura bloqueada no lanza error)
         self.assertEqual((a[0]["id"], a[0]["texto"]), ("atascada", "La grabadora no contesta desde hace 7 s"))
         self.assertEqual(avisos({"sin_estado_s": 1.0}), [])
+        self.assertEqual(avisos({"sin_estado_s": 25.0, "atascada": True}), [])  # ya lo dice la franja de arriba
 
     def test_aviso_de_la_grabacion_cortada(self):
         pre = "const esc = s => String(s), nfc = s => s;\n"
