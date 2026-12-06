@@ -192,6 +192,49 @@ def shutdown(reason, exit_fn=os._exit):
     exit_fn(0)
 
 
+CTRL_CLOSE_EVENT = 2  # se cierra la ventana de la consola (la X de Tenca.bat): Windows da 5 s y termina el proceso
+_CONSOLA = [None]  # el manejador puesto (ctypes no debe soltarlo mientras viva el proceso)
+
+
+def cierre_de_consola(evento, apagar=None):
+    """El manejador de SetConsoleCtrlHandler: al cerrar la consola (Tenca.bat, modo diagnostico), el apagado ordenado
+    de Ajustes > Apagar, en vez de que Windows mate el proceso a medias (y la siguiente sesion diga «termino sin
+    apagar»). Ctrl+C y los demas, como siempre (False: los atiende Python). Corre en un hilo que crea Windows."""
+    if evento != CTRL_CLOSE_EVENT:
+        return False
+    if apagando():  # ya se estaba apagando (Ajustes, la bandeja): que termine ese, dentro de los 5 s de Windows
+        time.sleep(4.5)
+        return True
+    try:
+        log("se cierra la consola: se apaga como desde Ajustes")
+        (apagar or shutdown)("consola cerrada")
+    except Exception:
+        log_exc()
+    return True
+
+
+def poner_cierre_de_consola():
+    """En main, con LA app arrancada: solo si este proceso tiene consola (python.exe con Tenca.bat; con pythonw.exe no
+    hay). True si queda puesto."""
+    if not WINDOWS or _CONSOLA[0] is not None:
+        return False
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        if not k.GetConsoleWindow():
+            return False
+        manejador = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)(lambda ev: 1 if cierre_de_consola(ev) else 0)
+        k.SetConsoleCtrlHandler.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        if not k.SetConsoleCtrlHandler(manejador, 1):
+            return False
+        _CONSOLA[0] = manejador
+        log("   con consola: cerrarla apaga la app como Ajustes > Apagar")
+        return True
+    except Exception:
+        log_exc()
+        return False
+
+
 def schedule_shutdown(reason, delay=0.5):
     """Termina el proceso al cabo de `delay` s: tiempo para que la respuesta de /api/apagar llegue a la pagina."""
     t = threading.Timer(delay, shutdown, args=(reason,))

@@ -61,8 +61,8 @@ from instancia import (  # noqa: F401 (fachada: server.X sigue valiendo)
     retire_other_version, show_running, start_session, _UI_LOCK, _UI_OPENED, UI_REOPEN_GAP, ui_url, wait_instance,
     _wait_port_free, write_token)
 from apagado import (  # noqa: F401 (fachada: server.X sigue valiendo)
-    apagando, arranca, ask_yes_no, esperar_salida, make_tray, schedule_shutdown, shutdown, tell, tray_abrir,
-    tray_balloon, tray_estado, tray_grabar, tray_salir)
+    apagando, arranca, ask_yes_no, esperar_salida, make_tray, poner_cierre_de_consola, schedule_shutdown, shutdown,
+    tell, tray_abrir, tray_balloon, tray_estado, tray_grabar, tray_salir)
 from biblioteca import (  # noqa: F401 (fachada: server.X sigue valiendo)
     apply_edits, _CARPETAS, _CARPETAS_LOCK, carpetas_reunion, CarpetasReunion, clean_icon, CLOUD_TEXT_LOCK, CloudText,
     COMPLETE, Complete, DATE_RE, dump_notes, Durations, ICON_BAD, ICON_MAX, IDIOMA_RE, is_partial, Library, LINK_DEPTH,
@@ -583,6 +583,7 @@ def main():
                                             tray=make_tray(ico), oculta=oculta)
     _compartir("WINDOW")
     inicio_windows_al_dia()
+    poner_cierre_de_consola()  # con Tenca.bat (consola): cerrarla apaga en orden, no a medias
     if WINDOW is not None and WINDOW.available:
         # la ventana propia exige el hilo principal: el servidor pasa a un hilo y aqui se bloquea hasta apagar
         threading.Thread(target=srv.serve_forever, daemon=True, name="http").start()

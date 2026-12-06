@@ -816,6 +816,41 @@ class VentanaRealTests(unittest.TestCase):
         self.wait_log(r"ventana: \d+×\d+ en .* maximizada \(guardada")
         self.assertTrue(self.esperar(lambda: u.IsZoomed(hwnd)), self.read_log()[-3000:])
 
+    def test_cerrar_la_consola_apaga_en_orden(self):
+        """Con consola (Tenca.bat, modo diagnóstico): cerrar su ventana apaga como Ajustes > Apagar dentro de los 5 s
+        que da Windows (borra sesion.token y escribe «apagado»); antes Windows mataba el proceso a medias y la sesión
+        siguiente decía «terminó sin apagar»."""
+        code = (
+            "import ctypes, os, sys\n"
+            "sys.path.insert(0, os.getcwd())\n"
+            "datos = sys.argv[sys.argv.index('--data') + 1]\n"
+            "with open(os.path.join(datos, 'consola.hwnd'), 'w') as f:\n"
+            "    f.write(str(ctypes.windll.kernel32.GetConsoleWindow()))\n"
+            "sys.argv = [os.path.join(os.getcwd(), 'server.py')] + sys.argv[1:]\n"
+            "import server\n"
+            "server.main()\n")
+        self.p = subprocess.Popen([sys.executable, "-c", code, "--port", str(self.port), "--data", self.data],
+                                  cwd=APP, stdout=self.out, stderr=subprocess.STDOUT,
+                                  creationflags=subprocess.CREATE_NEW_CONSOLE)
+        self.wait_log(r"con consola: cerrarla apaga la app")
+        with open(os.path.join(self.data, "consola.hwnd"), encoding="utf-8") as f:
+            hwnd = int(f.read() or 0)
+        if not hwnd:
+            self.skipTest("sin ventana de consola propia (terminal sin conhost)")
+        self.wait_log(r"ventana abierta \(WebView2; hwnd \d+\)")
+        time.sleep(2)
+        self.assertTrue(os.path.isfile(os.path.join(self.data, "sesion.token")))
+        ctypes.windll.user32.PostMessageW(ctypes.c_void_p(hwnd), 0x0010, 0, 0)  # WM_CLOSE: la X de la consola
+        try:
+            rc = self.p.wait(30)
+        except subprocess.TimeoutExpired:
+            self.fail("la app no ha terminado al cerrar la consola:\n" + self.read_log()[-3000:])
+        log = self.read_log()
+        self.assertIn("se cierra la consola: se apaga como desde Ajustes", log, log[-3000:])
+        self.assertIn("apagando (consola cerrada)", log, log[-3000:])
+        self.assertFalse(os.path.isfile(os.path.join(self.data, "sesion.token")), log[-3000:])
+        self.assertEqual(rc, 0, log[-3000:])  # lo termina el apagado (os._exit(0)), no Windows a los 5 s
+
     def test_bandeja_la_x_oculta_y_el_icono_la_vuelve_a_abrir(self):
         """Ítem 2: con la ventana propia, la app tiene icono en la bandeja. La X la oculta sin el aviso de
         la página (la primera vez, un globo en el icono) y la app sigue; un clic en el icono la vuelve a enseñar; al
