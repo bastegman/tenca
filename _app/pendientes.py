@@ -37,10 +37,13 @@ CABECERAS_PASOS = ("proximos pasos", "next steps")  # normalizadas (engines.SUMM
 NINGUNO = ("ninguno", "ninguna", "none", "nada", "ninguno claro", "ninguna clara", "none clear")
 CABECERA_NUEVA = {"es": "## Próximos pasos", "en": "## Next steps"}
 CABECERAS_EN = ("summary", "key points", "decisions", "next steps", "participants")  # engines.SUMMARY_HEADINGS["en"]
-# quién eres tú en un responsable: «Yo» (como etiqueta el resumen al usuario) y «Tú»/«Tu» (normalizados). Ni «Me» ni
-# «I»: «I+D» sería tuya (revisión 1)
+# quién eres tú en un responsable: «Yo» (como etiqueta el resumen al usuario) y «Tú»/«Tu» (normalizados)
 YO = ("yo", "tu")
 _PARTES_RESPONSABLE = re.compile(r"\s*(?:,|/|&|\+|;|\by\b|\be\b|\band\b)\s*")
+# en un resumen en inglés, «Yo» sale como «Me» o «I»: cuentan solo como responsable entero o separado por comas, «/»,
+# «and»… (y «+» o «&» con espacios), nunca dentro de «I+D» (revisión 1: partida por «+», «I+D» era tuya)
+YO_EN = ("me", "i")
+_PARTES_EN = re.compile(r"\s*(?:,|/|;|\by\b|\be\b|\band\b|\s&\s|\s\+\s)\s*")
 
 
 class NoEsta(ValueError):
@@ -96,7 +99,7 @@ def es_tuya(responsable, nombre_usuario=None):
         p = normalizar(parte)
         if p and (p in YO or (suyo and p == suyo)):
             return True
-    return False
+    return any(normalizar(parte) in YO_EN for parte in _PARTES_EN.split(fold(responsable or "").strip()))
 
 
 def extraer(texto):
@@ -300,8 +303,9 @@ def separar_cabecera(texto):
     tareas por su línea: la del fichero es la del cuerpo + desde)."""
     meta, desde = {}, 0
     lineas = texto.split("\n")
-    if lineas and lineas[0].strip() == "---":
-        end = next((k for k in range(1, len(lineas)) if lineas[k].strip() == "---"), 0)
+    end = next((k for k in range(1, len(lineas)) if lineas[k].strip() == "---"), None) \
+        if lineas and lineas[0].strip() == "---" else None
+    if end is not None:  # sin la «---» de cierre no es cabecera (como parse_notes): todo es el cuerpo, tal cual
         for linea in lineas[1:end]:
             k, _, v = linea.partition(":")
             meta[k.strip()] = v.strip()
