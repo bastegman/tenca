@@ -108,6 +108,9 @@ escribir_launchagent() {  # RUTA_APP
             printf '\t\t<string>%s</string>\n' "$ARG"
         done
         printf '\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n'
+        # en Ajustes > General > Items de inicio sale como «Tenca» (sin esto, como /usr/bin/open)
+        printf '\t<key>AssociatedBundleIdentifiers</key>\n\t<array>\n\t\t<string>%s</string>\n\t</array>\n' \
+            io.github.bastegman.tenca
         printf '\t<key>ProcessType</key>\n\t<string>Interactive</string>\n'
         printf '\t<key>LimitLoadToSessionType</key>\n\t<string>Aqua</string>\n'
         printf '</dict>\n</plist>\n'

@@ -202,7 +202,10 @@ def log_exc():
 
 def alert(title, text):
     """Error que el usuario tiene que ver aunque no haya consola (pythonw.exe): al log siempre y, en Windows sin
-    consola, un MessageBox (MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST). Con consola, el texto ya sale por ella."""
+    consola, un MessageBox (MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST). Con consola, el texto ya sale por ella.
+    En Mac, abierta desde Tenca.app (TENCA_LANZADOR): sin Dock ni consola, un fallo al arrancar no se veria; se
+    ensena con «display alert» de osascript (no habla con otra app: no pide el permiso de Automatizacion). Los
+    textos van como argumentos, nunca dentro del script."""
     try:
         LOGGER.error("%s: %s", title, text)
     except Exception:
@@ -211,6 +214,14 @@ def alert(title, text):
         try:
             import ctypes
             ctypes.windll.user32.MessageBoxW(None, text, title, 0x10 | 0x10000 | 0x40000)
+        except Exception:
+            pass
+    elif sys.platform == "darwin" and os.environ.get("TENCA_LANZADOR") and not os.environ.get("TENCA_SIN_DIALOGO"):
+        try:
+            import subprocess
+            subprocess.run(["/usr/bin/osascript", "-e", "on run argv", "-e",
+                            "display alert (item 1 of argv) message (item 2 of argv) as critical", "-e", "end run",
+                            str(title), str(text)], timeout=900, capture_output=True)
         except Exception:
             pass
 
