@@ -735,6 +735,16 @@ class ErroresInternosTests(unittest.TestCase):
         code, r = self.s.pedir("/api/cloud/test", {})
         self.assertEqual((code, r["detalle"]), (500, "RemoteDisconnected: cortada"))
 
+    def test_un_error_de_conexion_dentro_de_un_get_es_un_500(self):
+        """Lo mismo en un GET (antes se tragaba: la página se quedaba sin respuesta)."""
+        self.app.modelos_state.side_effect = http.client.RemoteDisconnected("cortada")
+        code, r = self.s.pedir("/api/modelos")
+        self.assertEqual((code, r["detalle"]), (500, "RemoteDisconnected: cortada"))
+        self.assertEqual(self.log_exc.call_count, 1)
+        self.app.modelos_state.side_effect = None
+        self.app.modelos_state.return_value = {"ok": True}  # y un GET normal, igual que antes
+        self.assertEqual(self.s.pedir("/api/modelos"), (200, {"ok": True}))
+
     def test_quien_ya_se_fue_no_deja_traza(self):
         """El aviso flotante manda su POST y se cierra: escribir la respuesta da ConnectionResetError (en Windows,
         WinError 10054). Antes, log_exc dejaba la traza en server.log en cada ✕."""

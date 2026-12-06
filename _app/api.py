@@ -206,15 +206,18 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in routes:
                 t0 = time.time()
                 try:
-                    return self._json(routes[u.path](q))
+                    out = routes[u.path](q)
+                except ConnectionError as e:  # de la propia ruta (la nube cortando): un 500, como en el POST
+                    return self._error_interno(e)
                 finally:
                     slow_request("GET", u.path, time.time() - t0)
+                return self._responder(out)  # quien lo pidió puede haberse ido ya: eso no es un fallo
             if u.path == "/media":
                 return self._media(safe(q.get("path"), "file"))
             return self._static(u.path)
         except ApiError as e:
-            self._json({"error": e.msg}, e.code)
-        except (ConnectionError, BrokenPipeError):
+            self._responder({"error": e.msg}, e.code)
+        except (ConnectionError, BrokenPipeError):  # /media y los estáticos: quien lo pidió se ha ido
             pass
         except Exception as e:
             self._error_interno(e)
