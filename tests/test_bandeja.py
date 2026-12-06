@@ -468,8 +468,12 @@ class SalirTests(unittest.TestCase):
         return a
 
     def salir(self, app, si=True):
+        """La pregunta de Windows (ask_yes_no) en todas las plataformas: el aviso de Tenca, que en Windows va antes,
+        devuelve None (no se puede enseñar) y se cae a ella; el camino del aviso lo prueba salir_windows."""
+        import apagado
         with mock.patch.object(server.Handler, "app", app), mock.patch.object(server, "tell") as aviso, \
                 mock.patch.object(server, "ask_yes_no", return_value=si) as pregunta, \
+                mock.patch.object(apagado, "pregunta_de_tenca", return_value=None), \
                 mock.patch.object(server, "log"):
             server.tray_salir()
         return aviso, pregunta

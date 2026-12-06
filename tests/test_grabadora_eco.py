@@ -49,8 +49,11 @@ class GrabadoraConEcoTests(unittest.TestCase):
             return t
         # 13 s de grabación, no de reloj: con la máquina cargada, arrancar la grabadora lleva segundos y el fichero
         # quedaba por debajo de los 10 s que se miden
-        fin = time.time() + 120
-        while time.time() < fin and grabado() < 13 and p.poll() is None:
+        # y nunca menos de 13 s de reloj, como antes: con la grabadora que se pone al día de golpe, «t» llega a 13
+        # antes de que la deteccion del espejo del driver haya tenido su tiempo (CI de Windows)
+        t0 = time.time()
+        fin = t0 + 120
+        while time.time() < fin and (grabado() < 13 or time.time() < t0 + 13) and p.poll() is None:
             time.sleep(0.2)
         p.stdin.write(b"stop\n")
         p.stdin.flush()
