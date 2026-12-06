@@ -598,8 +598,20 @@ class InstaladorNoSeCongelaTests(unittest.TestCase):
         run = _funcion(e2e.replace("\r\n", "\n"), "Run-Installer")
         self.assertIn("[E2E.Sonda]::Responde($h, 500)", run)
         self.assertIn('Check "$label.ventana_responde" ($peor -lt 2.5)', run)
-        self.assertIn('Run-Installer $vExtr "v.chuleta_instalador" 20 $false', e2e)  # el de la Chuleta de antes, no
+        self.assertIn('Run-Installer $vExtr "v.chuleta_instalador" 35 $false', e2e)  # el de la Chuleta de antes, no
         self.assertIn('Check "$label.ventana_latido" ($null -ne $hueco -and $hueco -lt 4.0)', run)
+
+    def test_la_fase_v_tiene_tope_holgado_y_cabe_en_el_job(self):
+        """El instalador de antes (fase v) ha tardado hasta 1195 s y un run se cortó a los 20 min sin fallo del
+        producto: su tope es de 35 min y el del job deja sitio para eso y el resto del E2E (11-13 min)."""
+        import re
+        raiz = os.path.dirname(APP)
+        with open(os.path.join(raiz, "scripts", "e2e", "lookfeel_e2e.ps1"), encoding="utf-8") as f:
+            tope_v = int(re.search(r'Run-Installer \$vExtr "v\.chuleta_instalador" (\d+)', f.read()).group(1))
+        with open(os.path.join(raiz, ".github", "workflows", "lookfeel-e2e.yml"), encoding="utf-8") as f:
+            job = int(re.search(r"^    timeout-minutes: (\d+)", f.read(), re.M).group(1))
+        self.assertGreaterEqual(tope_v * 60, 1195 * 1.5)
+        self.assertGreaterEqual(job, tope_v + 30)
 
     def test_voces_memoria_se_lanza_con_estos_cambios(self):
         with open(os.path.join(os.path.dirname(APP), ".github", "workflows", "voces-memoria.yml"),
