@@ -83,5 +83,73 @@ class BarraFinLlamadaTests(unittest.TestCase):
         self.assertEqual(json.loads(out.strip().splitlines()[-1])["resultado"], "tiempo")
 
 
+class _Lento(BaseHTTPRequestHandler):
+    """/api/rec/status: sin grabar; los POST («Cambiar», «Grabar») contestan al cabo de `lento` s."""
+
+    def log_message(self, *a):
+        pass
+
+    def _json(self, d):
+        body = json.dumps(d).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self._json({"recording": False})
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        with self.server.lock:
+            self.server.posts.append(self.path)
+        time.sleep(self.server.lento)
+        with self.server.lock:
+            self.server.contestados.append(self.path)
+        self._json({"tarjeta": 1} if self.path == "/api/rec/elegir" else {"path": "x.wav", "workstream": ""})
+
+
+class ClicJustoAlCerrarseTests(unittest.TestCase):
+    """Un clic en «Cambiar» o «Grabar» justo antes de que el aviso se cierre solo (los 20 s): se cerraba igual, con la
+    petición a medias, y el clic se perdía («tiempo»). Ahora lo cierra la respuesta."""
+
+    def setUp(self):
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), _Lento)
+        self.srv.lento, self.srv.posts, self.srv.contestados, self.srv.lock = 1.0, [], [], threading.Lock()
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+
+    def lanzar(self, *extra):
+        p = subprocess.Popen([sys.executable, AVISO, "--puerto", str(self.srv.server_address[1]), "--titulo",
+                              "Reunión semanal", "--nombre", "Reunión semanal", "--tema", "Alfa · General",
+                              "--segundos", "1.5", "--aspecto", "claro", *extra],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        out, err = p.communicate(timeout=30)
+        res = json.loads(out.strip().splitlines()[-1]) if out.strip() else {}
+        if res.get("resultado") == "error" and not self.srv.posts:
+            self.skipTest(f"Tk no abre una ventana aquí: {out.strip()[:200]}")
+        return res, err
+
+    def test_cambiar_a_punto_de_cerrarse_no_se_pierde(self):
+        res, err = self.lanzar("--auto-elegir-ms", "1300")  # 0,2 s antes de cerrarse; la app tarda 1 s
+        self.assertEqual(res.get("resultado"), "elegir", (res, err[-500:]))
+        self.assertEqual(self.srv.contestados, ["/api/rec/elegir"])
+
+    def test_grabar_a_punto_de_cerrarse_no_se_pierde(self):
+        res, err = self.lanzar("--auto-grabar-ms", "1300")
+        self.assertEqual(res.get("resultado"), "grabar", (res, err[-500:]))
+        self.assertEqual(self.srv.contestados, ["/api/rec/toggle"])
+
+    def test_sin_clic_se_cierra_a_su_tiempo(self):
+        t0 = time.time()
+        res, _ = self.lanzar()
+        self.assertEqual(res.get("resultado"), "tiempo")
+        self.assertLess(time.time() - t0, 10)
+        self.assertEqual(self.srv.posts, [])
+
+
 if __name__ == "__main__":
     unittest.main()

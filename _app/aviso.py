@@ -579,6 +579,14 @@ class Aviso:
         threading.Thread(target=go, daemon=True).start()
         self.root.after(2000, self.sondear)
 
+    def tiempo(self):
+        """Pasados los segundos del aviso, se cierra. Pero no con un clic justo antes (Grabar, Cambiar, No terminar o el
+        «Ahora no» de la ✕, ya en camino): si se cerrara ahora, el proceso terminaria con la peticion a medias y el
+        clic se perderia. La cierra su respuesta (o su error, como mucho a los 15 s de espera + 5)."""
+        if self.enviando:
+            return
+        self.cerrar("tiempo")
+
     def cerrar(self, resultado):
         if getattr(self, "descartando", False) and resultado != "cerrar":
             return  # el «Ahora no» de la ✕ en camino: ni los 20 s ni el sondeo lo cortan a medias
@@ -622,7 +630,7 @@ class Aviso:
         root.update_idletasks()
         self.info = estilo_windows(root, self.x, self.y, ocultar) or self.info  # por si Tk rehízo el marco al mostrarla
         self.info["foco_devuelto"] = devolver_foco(self.activa_antes, self.info.get("hwnd"))
-        root.after(max(1, int(a.segundos * 1000)), lambda: self.cerrar("tiempo"))
+        root.after(max(1, int(a.segundos * 1000)), self.tiempo)
         if self.fin:
             self.quedan = int(round(getattr(a, "quedan", 30) or 30))
             root.after(1000, self.tic_fin)
