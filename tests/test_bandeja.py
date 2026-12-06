@@ -287,14 +287,14 @@ class BandejaTests(unittest.TestCase):
         self.assertTrue(esperar(lambda: "abrir" in self.hechos))
 
     def test_quitado_antes_de_ponerse_ya_no_se_pone(self):
-        """Revisión (P1-1): Apagar mientras arranca llega antes de before_show; luego nadie quitaría el icono."""
+        """Apagar mientras arranca llega antes de before_show; luego nadie quitaría el icono."""
         self.b.close()
         self.assertFalse(self.b.create(Form()))
         self.assertIsNone(self.b.icon)
         self.assertFalse(self.b.alive)
 
     def test_lo_que_llega_al_hilo_de_la_ventana_tras_quitar_el_icono_no_lanza(self):
-        """Revisión (P2-1): en el hilo de la ventana, una excepción saca el diálogo «excepción no controlada»."""
+        """En el hilo de la ventana, una excepción saca el diálogo «excepción no controlada»."""
         pendientes = []
         f = Form()
         f.BeginInvoke = lambda fn: pendientes.append(fn)  # el hilo de la ventana está ocupado: quedan en cola
@@ -310,7 +310,7 @@ class BandejaTests(unittest.TestCase):
         log_exc.assert_not_called()
 
     def test_quitar_desde_el_hilo_de_la_ventana_no_pide_turno(self):
-        """Fin de sesión: el hilo de la ventana no puede esperar a su propia cola (una revisión lo vio sin test)."""
+        """Fin de sesión: el hilo de la ventana no puede esperar a su propia cola."""
         f = Form()
         f.InvokeRequired = False
         self.b.create(f)
@@ -481,7 +481,7 @@ class SalirTests(unittest.TestCase):
         pregunta.assert_not_called()  # sin trabajos, sin pregunta
 
     def test_grabando_no_sale(self):
-        """Revisión (P2-3): un aviso de Windows, no solo un globo (con «No molestar» el globo no sale)."""
+        """Un aviso de Windows, no solo un globo (con «No molestar» el globo no sale)."""
         a = self.app(grabando=True)
         aviso, _ = self.salir(a)
         a.apagar.assert_not_called()
@@ -625,7 +625,7 @@ class ArrancarConWindowsTests(unittest.TestCase):
         self.assertFalse(os.path.exists(self.destino))
 
     def test_usa_las_carpetas_de_windows(self):
-        """Revisión (P2-4): con el menú Inicio redirigido por directiva, las carpetas que da Windows (las mismas que el
+        """Con el menú Inicio redirigido por directiva, las carpetas que da Windows (las mismas que el
         instalador y el desinstalador), no las de %APPDATA%."""
         otra = tempfile.mkdtemp(prefix="chuleta-redirigida-")
         self.addCleanup(shutil.rmtree, otra, True)
@@ -636,7 +636,7 @@ class ArrancarConWindowsTests(unittest.TestCase):
         self.assertEqual(destino, os.path.join(otra, "Inicio", f"{server.APP_NAME}.lnk"))
 
     def test_la_ruta_http_solo_activa_con_true(self):
-        """Revisión (P2-11): "false" (texto) no activa nada."""
+        """El texto "false" no activa nada."""
         srv = server.Server(("127.0.0.1", 0), server.Handler)
         port = srv.server_address[1]
         saved = (server.PORT, server.URL, server.Handler.app, server.Handler.token)

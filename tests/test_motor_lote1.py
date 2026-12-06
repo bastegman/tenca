@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Lote 1 del motor (review del 14/11/2026): mezcla de tres idiomas (54), avisos por el globo de la bandeja (57) y el
+"""Lote 1 del motor: mezcla de tres idiomas (54), avisos por el globo de la bandeja (57) y el
 repaso en la nube cortado por idioma (35). «Quién habla» (36) se mide con scripts/eval_voces.py y scripts/banco_voces.py
 (test_banco_voces.py).
 """
@@ -63,7 +63,7 @@ class MezclaDeTresTests(unittest.TestCase):
             self.assertTrue(engines.IDIOMA_RE.match(code), code)
         for code in ("es-en-pt-fr", "es-", "español", "xx-yy-zz", "es-fr-it"):
             self.assertFalse(engines.IDIOMA_RE.match(code), code)
-        # plan (la tarjeta de grabar), como server.IDIOMA_RE (revisión 1, P2-5): desde los enganches, los dos la admiten
+        # plan (la tarjeta de grabar), como server.IDIOMA_RE: desde los enganches, los dos la admiten
         for code in ("es-en-pt", "es-en", "es", "auto"):
             self.assertTrue(plan.IDIOMA_RE.match(code), code)
             self.assertTrue(server.IDIOMA_RE.match(code), code)
@@ -307,7 +307,7 @@ class DirectoApuntaLosTramosTests(unittest.TestCase):
         self.assertIn("en", [x for _, x in tr], tr)
 
     def test_un_cambio_por_error_y_su_correccion_no_fijan_el_equivocado(self):
-        # revisión 1, P2-1: a portugués a los 150 s y corregido a inglés a los 160 s. Lo rehecho en portugués no queda
+        # a portugués a los 150 s y corregido a inglés a los 160 s. Lo rehecho en portugués no queda
         # con portugués fijo (Whisper traduciría al portugués un minuto dicho en inglés)
         r = self.session(self.LARGO, 175.0, events=[(150.0, "pt"), (160.0, "en")])
         tr = r.job.idiomas_tramos

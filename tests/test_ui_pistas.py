@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """El reproductor con una grabación en dos pistas, en un navegador real (Playwright + Chromium) con la app de verdad
-(punto 20 del review del 14/11/2026, pistas.js y pistas-worklet.js):
+(pistas.js y pistas-worklet.js):
 
 - al darle a Reproducir a una grabación en dos pistas sale «Pistas» en el reproductor y el audio pasa por Web Audio:
   lo que sale es la mezcla en mono (tu micro a la izquierda y el audio del PC a la derecha, sumados);
@@ -198,7 +198,7 @@ class ReproductorPistasUI(unittest.TestCase):
     def test_sin_gesto_se_reanuda_al_darle(self):
         # Web Audio montado antes de ningún gesto del usuario (aquí, el audio se carga solo al abrir, sin reproducir: un
         # evaluate de Playwright ya cuenta como gesto): el contexto nace suspendido; al darle a Reproducir se reanuda y
-        # suena (sin eso, una grabación en dos pistas quedaría en silencio; revisión 1, mutación M31)
+        # suena (sin eso, una grabación en dos pistas quedaría en silencio)
         rel = "Alfa/Dos pistas.wav"
         ctx = nuevo_contexto(self.browser_gesto, viewport={"width": 1400, "height": 900})
         self.addCleanup(ctx.close)

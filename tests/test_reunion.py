@@ -416,7 +416,7 @@ class SuggestTests(unittest.TestCase):
         self.assertEqual(s["vocab"], "Gamma/Vocabulario/Business processes.txt")
 
     def test_el_proyecto_que_nombra_el_asunto_manda_en_el_empate(self):
-        """Revisión 1, P1-1: con las palabras del nombre de la lista sumando, una lista de OTRO proyecto podía empatar
+        """Con las palabras del nombre de la lista sumando, una lista de OTRO proyecto podía empatar
         por lo suyo y ganar al proyecto que nombra el asunto («Alfa - plan de cutover» se iba a Gamma)."""
         gamma = self.GAMMA + [{"id": "Gamma/Vocabulario/Cutover plan.txt", "project": "Gamma", "name": "Cutover plan",
                                "terms": ["cutover", "rollback"]}]
@@ -426,7 +426,7 @@ class SuggestTests(unittest.TestCase):
         self.assertEqual(s["vocab"], "Gamma/Vocabulario/Cutover plan.txt")
 
     def test_el_nombre_entero_gana_a_uno_con_una_palabra_generica(self):
-        """Revisión 1, P2-3: «Network team» suma 2 con «network» («team» no cuenta), lo mismo que «Network» entero; a
+        """«Network team» suma 2 con «network» («team» no cuenta), lo mismo que «Network» entero; a
         igual puntuación, el nombre que sale tal cual."""
         listas = [{"id": "Beta/Vocabulario/Network team.txt", "project": "Beta", "name": "Network team", "terms": []},
                   {"id": "Gamma/Vocabulario/Network.txt", "project": "Gamma", "name": "Network", "terms": []}]
@@ -436,7 +436,7 @@ class SuggestTests(unittest.TestCase):
                          "Beta/Vocabulario/Network team.txt")
 
     def test_las_cifras_del_nombre_cuentan(self):
-        """Revisión 2, P2-1: «Wave 1» quedaba en «wave» (las cifras no contaban) y esa palabra sola valía por el nombre
+        """«Wave 1» quedaba en «wave» (las cifras no contaban) y esa palabra sola valía por el nombre
         entero: «Wave 3 planning» iba a «Wave 1». Ahora pide también la cifra, como palabra entera («1» no es «10»)."""
         olas = [{"id": f"Gamma/Vocabulario/{n}.txt", "project": "Gamma", "name": n, "terms": []}
                 for n in ("Wave 1", "Wave 2", "General")]
@@ -526,7 +526,7 @@ class _AvisoHandler(BaseHTTPRequestHandler):
 
 
 class AvisoCerrarTests(unittest.TestCase):
-    """La ✕ del aviso flotante (punto 38 del review del 14/11/2026): en «Ya ha empezado «X»» es «Ahora no», como el
+    """La ✕ del aviso flotante: en «Ya ha empezado «X»» es «Ahora no», como el
     botón de la app (POST /api/rec/siguiente {descartar: true}); en el de la llamada solo cierra. Sin Tk: los métodos
     de Aviso sobre un doble con lo que usan."""
 
@@ -602,7 +602,7 @@ class AvisoCerrarTests(unittest.TestCase):
         self.assertEqual(a.subs, ["Abriendo la tarjeta de grabar…"])
 
     def test_cambiar_sin_ventana_propia_lo_dice(self):
-        """Revisión 1, P2-2: sin ventana propia (Edge) la app no puede ponerse delante sola: el aviso dice dónde está
+        """Sin ventana propia (Edge) la app no puede ponerse delante sola: el aviso dice dónde está
         la tarjeta antes de cerrarse."""
         self.srv.respuesta = {"ok": True, "abierta": True, "tarjeta": 1}
         a = self.doble("")
@@ -883,7 +883,7 @@ class ElegirAlEmpezarTests(unittest.TestCase):
         self.assertEqual(self.a.rec_status({})["tarjeta"], 4)
         self.a.tarjeta_pedida["at"] -= self.a.TARJETA_S + 1  # pasados 30 s, tampoco
         self.assertNotIn("tarjeta", self.a.rec_status({}))
-        # revisión 1, P3-4: si se empieza a grabar antes de que la interfaz la abra, no reaparece al parar
+        # si se empieza a grabar antes de que la interfaz la abra, no reaparece al parar
         self.a.rec_elegir({})
         self.a.fin_llamada = type("Fin", (), {"quedan": lambda self, t: None})()
         # (la ruta, dentro de la raíz: en Windows el temporal está en C: y el repo de la CI en D:, y relpath falla)
@@ -915,7 +915,7 @@ class RutaTests(unittest.TestCase):
         cls.port = cls.srv.server_address[1]
         cls._app, cls._port, cls._token = server.Handler.app, server.PORT, server.Handler.token
         server.Handler.app, server.PORT = StubApp(), cls.port
-        server.Handler.token = "prueba-reunion"  # el token de sesion que exige la API (P1-02)
+        server.Handler.token = "prueba-reunion"  # el token de sesion que exige la API
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 
     @classmethod
@@ -981,12 +981,12 @@ class AvisoTextoTests(unittest.TestCase):
 
 class ReunionFrontendTests(unittest.TestCase):
     def test_ganchos_en_app_js_e_index(self):
-        # (B2: el bloque va en «Calendario y Teams», que pinta ajustes.js)
+        # (el bloque va en «Calendario y Teams», que pinta ajustes.js)
         app = static("app.js") + static("ajustes.js")
         self.assertIn("reunion.js", orden_de_arranque())  # (main.js: antes, un <script> en index.html)
         # (07/11/2026: la sugerencia al grabar la aplica el servidor en el plan: sin reunionPrefill ni reunionExtra)
-        # (14/11/2026, punto 12 del review) sin reunionCollect: «Aviso flotante» se guarda al cambiarlo (AJ_GUARDA)
-        # (16/11/2026, punto 52) por import de reunion.js: con módulos, window.reunionX ya no existiría
+        # sin reunionCollect: «Aviso flotante» se guarda al cambiarlo (AJ_GUARDA)
+        # por import de reunion.js: con módulos, window.reunionX ya no existiría
         for s in ("${reunionFieldsetHtml()}", "    bindReunionSettings(d);\n",
                   "rnAviso: el => ({ rec_aviso: el.checked })"):
             self.assertEqual(app.count(s), 1, s)

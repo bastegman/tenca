@@ -143,7 +143,7 @@ class CupoTests(TempTree):
         self.assertGreater(pool.reserve(k, "whisper"), espera)
 
     def test_la_que_sale_sin_esperar_no_se_queda_un_hueco(self):
-        """Revision 2, P3-3: tras un 429 de otra peticion mientras esta esperaba, con mas de max_wait por delante (el
+        """Tras un 429 de otra peticion mientras esta esperaba, con mas de max_wait por delante (el
         directo) sale ya; antes se quedaba ademas un hueco detras del plazo y retrasaba la siguiente de la cola."""
         cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
         k = self.CFG["api_key"]
@@ -163,7 +163,7 @@ class CupoTests(TempTree):
         self.assertEqual(cloud.keys._st(k, "whisper", "m")["last_request"], st["last"])
 
     def test_las_que_esperaban_no_salen_todas_a_la_vez(self):
-        """Revision 1, P1-1: al vencer el Retry-After, las que esperaban (y el reintento de la del 429) salen con el
+        """Al vencer el Retry-After, las que esperaban (y el reintento de la del 429) salen con el
         ritmo de siempre, no todas en el mismo instante (otra vez 429 cada una)."""
         cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
         envios, lock = [], threading.Lock()
@@ -383,7 +383,7 @@ class FondoTests(LiveJobs):
         self.assertIsNone(jobs._nube_delante())
 
     def test_ante_un_directo_cede_como_mucho_un_rato(self):
-        """Revision 1, P1-3: un directo en la nube podia dejar el repaso de la reunion anterior parado toda la reunion
+        """Un directo en la nube podia dejar el repaso de la reunion anterior parado toda la reunion
         (bloqueada, sin destinos ni resumen). Ante un directo, como mucho CEDER_DIRECTO_S; ante lo del usuario, todo."""
         jobs = self.jobs()
         fondo = server.Job("a.wav", "a.wav", "nube", None)
@@ -400,7 +400,7 @@ class FondoTests(LiveJobs):
             self.assertEqual(jobs._ceder_fondo(fondo), "usuario")  # lo del usuario, sin tope
 
     def test_el_tope_ante_el_directo_cuenta_solo_lo_cedido(self):
-        """Revision 2, P3-2: contaba el reloj desde la primera vez que vio un directo; si el directo iba y venia,
+        """Contaba el reloj desde la primera vez que vio un directo; si el directo iba y venia,
         cedia menos de CEDER_DIRECTO_S."""
         jobs = self.jobs()
         fondo = server.Job("a.wav", "a.wav", "nube", None)
@@ -430,7 +430,7 @@ class FondoTests(LiveJobs):
         return jobs.queues["fondo"].get_nowait()
 
     def test_run_le_pasa_ceder_con_su_tope_y_los_ajustes_de_ahora(self):
-        """Revision 2, P2-2: _run tiene que pasar al motor el ceder con el tope (_ceder_fondo) y cfg_fn; antes solo se
+        """_run tiene que pasar al motor el ceder con el tope (_ceder_fondo) y cfg_fn; antes solo se
         probaban sueltos. Y la pausa: la de antes de empezar no se descuenta, la de a mitad si; el ETA, nunca < 0."""
         jobs = self.jobs()
         job = self.retomado(jobs)
@@ -462,7 +462,7 @@ class FondoTests(LiveJobs):
         self.assertGreaterEqual(visto["eta"], 0)
 
     def test_el_retomado_cancelado_al_apagar_la_nube_lo_dice(self):
-        """Revision 2, P3-4: los de la cola decian «Cancelado: la nube se ha desactivado en Ajustes»; el retomado en
+        """Los de la cola decian «Cancelado: la nube se ha desactivado en Ajustes»; el retomado en
         marcha, «Cancelado» a secas."""
         jobs = self.jobs()
         job = self.retomado(jobs)
@@ -507,7 +507,7 @@ class FondoTests(LiveJobs):
         self.assertEqual((again.list, again.after), ([], []))
 
     def test_sin_cola_fondo_no_cede(self):
-        """Revision 1, P3-1: un Jobs sin la cola «fondo» lo pone en la de siempre y entonces no debe ceder (lo que pide
+        """Un Jobs sin la cola «fondo» lo pone en la de siempre y entonces no debe ceder (lo que pide
         el usuario iria detras de el en la misma cola: bloqueo mutuo)."""
         self.pendiente()
         jobs = super().jobs()  # sin "fondo"
@@ -518,7 +518,7 @@ class FondoTests(LiveJobs):
         self.assertEqual(jobs.queues["cloud"].qsize(), 1)
 
     def test_apagar_la_nube_cancela_el_repaso_retomado_en_marcha(self):
-        """Revision 1, P1-2: en pausa el repaso esta «running»; antes nube_apagada solo cancelaba lo que estaba en cola
+        """En pausa el repaso esta «running»; antes nube_apagada solo cancelaba lo que estaba en cola
         y, al soltarse la pausa, subia la reunion entera con la nube ya apagada."""
         jobs = self.jobs()
         fondo = server.Job("a.wav", "a.wav", "nube", None)
@@ -598,7 +598,7 @@ class CederEnCloudEngineTests(TempTree):
         self.assertIn("En pausa: primero lo que acabas de pedir…", etapas)
 
     def test_en_pausa_no_codifica_y_al_volver_relee_los_ajustes(self):
-        """Revision 1, P1-2 y P2-2: la parte no se codifica (ni queda en disco) mientras se cede; al volver se usan los
+        """La parte no se codifica (ni queda en disco) mientras se cede; al volver se usan los
         ajustes de ahora (cfg_fn) y se dice cuanto se ha esperado (report pausa=…)."""
         cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
         cede, flacs, cfgs, pausas = [True], [], [], []
@@ -632,7 +632,7 @@ class CederEnCloudEngineTests(TempTree):
         self.assertTrue(pausas and max(pausas) >= 0.4, pausas)
 
     def test_pausa_a_mitad_no_codifica_y_sigue_con_la_clave_nueva(self):
-        """Revision 2, P2-2: la pausa dentro de una parte (no solo al principio): esa parte no se codifica mientras
+        """La pausa dentro de una parte (no solo al principio): esa parte no se codifica mientras
         espera y, al volver, las que quedan usan los ajustes de ahora."""
         cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
         cede, flacs, claves, pausas, lock = [False], [], [], [], threading.Lock()
@@ -672,7 +672,7 @@ class CederEnCloudEngineTests(TempTree):
         self.assertEqual(len(pausas), 1)
 
     def test_una_pausa_se_cuenta_una_vez_con_partes_en_paralelo(self):
-        """Revision 2, P2-1 y P3-1: con 3 partes a la vez en pausa, cada una decia su espera y se descontaba el triple
+        """Con 3 partes a la vez en pausa, cada una decia su espera y se descontaba el triple
         (ETA negativo, velocidad guardada inflada); y la etapa «En pausa…» la pisaba «Transcribiendo (k/n)»."""
         cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
         cede, ev, n, lock = [False], [], [0], threading.Lock()

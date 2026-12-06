@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """Privacidad (auditoría del 31/10/2026): el resumen automático no sube a la nube lo transcrito en local sin
-consentimiento (P1-03); los participantes sugeridos por Outlook/Teams se guardan con su origen y no van al resumen
-ni a los destinos hasta confirmarlos (P1-04, P2-12); «Copiar diagnóstico» sin nombres ni rutas personales (P1-06,
-P2-11); los trozos de audio temporales de la nube no se quedan en disco (P2-14); .gitignore con las reuniones de la
-raíz de desarrollo fuera (P2-15) y settings.json mal formado sin perder la API key, las carpetas vinculadas ni los
-destinos (P2-17). Todo con dobles: sin red, sin Windows."""
+consentimiento; los participantes sugeridos por Outlook/Teams se guardan con su origen y no van al resumen
+ni a los destinos hasta confirmarlos; «Copiar diagnóstico» sin nombres ni rutas personales;
+los trozos de audio temporales de la nube no se quedan en disco; .gitignore con las reuniones de la
+raíz de desarrollo fuera y settings.json mal formado sin perder la API key, las carpetas vinculadas ni los
+destinos. Todo con dobles: sin red, sin Windows."""
 import json
 import os
 import re
@@ -34,7 +34,7 @@ def static(name):
         return f.read()
 
 
-# ----------------------------------------------------------------------------- P1-03: resumen automatico
+# ----------------------------------------------------------------------------- resumen automatico
 
 class ResumenAutomaticoTests(TempTree):
     """auto_summary solo sube a la nube el texto que se transcribio entero en la nube, salvo consentimiento en
@@ -113,7 +113,7 @@ class ResumenAutomaticoTests(TempTree):
         self.assertEqual(j.enviados, [])
 
     def test_repaso_final_retomado_tras_reiniciar(self):
-        """El escenario de la revisión: directo con un tramo local que acaba en la nube, se apaga con el repaso final
+        """El escenario que fallaba: directo con un tramo local que acaba en la nube, se apaga con el repaso final
         en cola y, al volver a abrir, el repaso retomado (un Job nuevo, sin nada del directo) falla o se cancela: el
         texto que queda es el del directo y no sube a la nube sin permiso."""
         j = self.jobs()
@@ -224,7 +224,7 @@ class ResumenAutomaticoTests(TempTree):
         return a
 
     def test_mover_renombrar_y_borrar_llevan_el_origen(self):
-        """El caso de la revisión: A se transcribe en la nube y se mueve a otra carpeta; otra reunión, transcrita en
+        """El caso que fallaba: A se transcribe en la nube y se mueve a otra carpeta; otra reunión, transcrita en
         local y a medias, acaba con el nombre que tenía A y se continúa en la nube: no sube sin permiso. El origen va
         con la reunión al moverla o renombrarla (ella o su carpeta) y se olvida al borrarla."""
         j = self.jobs()
@@ -376,7 +376,7 @@ class AvisoResumenLocalTests(TempTree):
 
     def test_la_interfaz_lo_ensena_en_inicio(self):
         app, hoy = static("app.js"), static("hoy.js")
-        # Inicio es «Hoy» (B7): el aviso va arriba, antes del título
+        # Inicio es «Hoy»: el aviso va arriba, antes del título
         self.assertRegex(hoy, r"\$\{avisoResumenLocalHtml\(\)\}\n    <h1>Hoy ")
         self.assertIn("api('/api/settings', { summary: { aviso_visto: true } })", app)
         self.assertIn("else if (a === 'aviso-sum-ok' || a === 'aviso-sum-ajuste')", app)
@@ -402,7 +402,7 @@ console.log(JSON.stringify([con, avisoResumenLocalHtml(), agente]));
         self.assertEqual(sin, "")
 
 
-# ----------------------------------------------------------------------------- P1-04 / P2-12: participantes
+# ----------------------------------------------------------------------------- participantes
 
 class ParticipantesAlGrabarTests(TempTree):
     def app(self):
@@ -583,7 +583,7 @@ console.log(JSON.stringify([reunionParticipantesHtml({props: {participantes: 'An
         self.assertEqual((sin, vacio), ("", ""))
 
 
-# ----------------------------------------------------------------------------- P1-06 / P2-11: diagnostico
+# ----------------------------------------------------------------------------- diagnostico
 
 class DiagnosticoTests(TempTree):
     """Lista blanca: del registro solo sale lo fijo de cada mensaje de la app, con sus cifras, modelos y códigos de
@@ -648,7 +648,7 @@ class DiagnosticoTests(TempTree):
     def setUp(self):
         super().setUp()
         self.assertEqual(len(self.LOG), 30)  # diagnostico lee las 30 ultimas
-        # una biblioteca con nombres que coinciden con las etiquetas del propio diagnostico (P1-06, punto 3)
+        # una biblioteca con nombres que coinciden con las etiquetas del propio diagnostico
         self.wav("Datos/2026-10-31 10-10-10 - Python.wav")
         self.write("Datos/2026-10-31 10-10-10 - Python.md",
                    "---\ntitulo: Chuleta\netiquetas: [Datos, Nube]\nproyecto: Python\nworkstream: Transcripción\n---\n")
@@ -784,7 +784,7 @@ class DiagnosticoTests(TempTree):
         self.assertFalse(hasattr(server, "pseudonymize"))  # nada de lista negra: lo que no esta en la lista, no sale
 
 
-# ----------------------------------------------------------------------------- P2-14: trozos de audio temporales
+# ----------------------------------------------------------------------------- trozos de audio temporales
 
 class TemporalesNubeTests(unittest.TestCase):
     def setUp(self):
@@ -864,7 +864,7 @@ class TemporalesNubeTests(unittest.TestCase):
         j.shutdown()
 
 
-# ----------------------------------------------------------------------------- P2-15: .gitignore
+# ----------------------------------------------------------------------------- .gitignore
 
 @unittest.skipUnless(shutil.which("git"), "git no instalado")
 class GitignoreTests(unittest.TestCase):
@@ -892,7 +892,7 @@ class GitignoreTests(unittest.TestCase):
             self.assertEqual(self.git("check-ignore", "--no-index", "-q", p).returncode, 1, p)
 
 
-# ----------------------------------------------------------------------------- P2-17: settings.json mal formado
+# ----------------------------------------------------------------------------- settings.json mal formado
 
 class AjustesRotosTests(unittest.TestCase):
     def setUp(self):

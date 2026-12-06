@@ -181,7 +181,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.wait_for_selector("#agFilas .gr-fila[data-fila='carpeta']", timeout=10000)
         self.assertIn("Así se graba ahora", pg.text_content("[data-secc='algrabar']"))
         pg.click(".aj-nav [data-sec='procesado']")
-        # «Dónde se procesan tus reuniones» (punto 37 del review): la tarjeta con lo que hay ahora, «Probar» y
+        # «Dónde se procesan tus reuniones»: la tarjeta con lo que hay ahora, «Probar» y
         # «Cambiar…»; las tres opciones y sus avisos, en el asistente
         pg.wait_for_selector("#modal .cfg-estado:has-text('Solo en este PC')", timeout=5000)
         self.assertEqual(pg.locator("#modal input[name='proc']").count(), 0)
@@ -292,7 +292,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         antes = pg.evaluate("api('/api/config')")["procesado"]
         pg.evaluate("abrirConfigurar()")
         pg.wait_for_selector(".dialog.wz h2:has-text('¿Dónde se procesan tus reuniones?')", timeout=5000)
-        # el botón de radio, a la izquierda y en la línea del título de su opción, no solo encima (punto 45 del review)
+        # el botón de radio, a la izquierda y en la línea del título de su opción, no solo encima
         cajas = pg.evaluate("""() => [...document.querySelectorAll('.dialog.wz .wz-opt')].map(o => {
           const r = o.querySelector('input').getBoundingClientRect(), t = o.querySelector('.t').getBoundingClientRect();
           return [r.right <= t.left, r.top + r.height / 2 > t.top && r.top + r.height / 2 < t.bottom]; })""")
@@ -317,7 +317,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(pg.evaluate("api('/api/config')")["procesado"], antes)  # una prueba no guarda nada
         pg.keyboard.press("Escape")
         pg.wait_for_function("document.querySelector('#modal').classList.contains('hidden')", timeout=5000)
-        # Ajustes por secciones: cambiar de opción se hace en el asistente («Cambiar…», punto 37 del review), y lo demás
+        # Ajustes por secciones: cambiar de opción se hace en el asistente («Cambiar…»), y lo demás
         # se guarda al cambiarlo, también en una sección oculta al abrir (el 07/11/2026 una variable «api» tapó la
         # función api() en todo Ajustes y solo lo vio la e2e de Windows)
         pg.click("#btnSettings")
@@ -356,7 +356,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
 
     def test_tarjeta_de_grabar(self):
         """La tarjeta «Así se va a grabar» (rediseño B1, 07/11/2026): cabe en 900×600, cada línea dice de dónde sale,
-        la reunión que llega tarde no pisa lo que has escrito (P2-30, D4), «Usarlo en» guarda para el proyecto y
+        la reunión que llega tarde no pisa lo que has escrito, «Usarlo en» guarda para el proyecto y
         «Empezar a grabar» manda a /api/rec/start exactamente el plan que se ve."""
         pg, errores, red = self.pagina()
         pg.set_viewport_size({"width": 900, "height": 600})
@@ -379,14 +379,14 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.wait_for_selector(".dialog.gr [data-fila='carpeta'] .gr-v code", timeout=8000)
         pg.wait_for_function("!document.querySelector('#rGo').disabled", timeout=5000)
         vis = pg.evaluate("[...document.querySelectorAll('.gr-fila:not(.hidden)')].map(f => f.dataset.fila)")
-        # (y qué pasa con el audio al terminar, punto 17 del review del 14/11/2026)
+        # (y qué pasa con el audio al terminar)
         self.assertEqual(vis, ["carpeta", "idioma", "vocab", "transcribe", "resume", "audio", "conservar"])
         for f in vis:
             self.assertTrue(pg.text_content(f".gr-fila[data-fila='{f}'] .gr-origen").strip(), f)
         b = pg.evaluate("(() => { const r = document.querySelector('#rGo').getBoundingClientRect();"
                         " return [r.top, r.bottom, innerHeight]; })()")
         self.assertTrue(0 <= b[0] and b[1] <= b[2], b)  # «Empezar a grabar» a la vista en 900×600
-        # el autocompletado: Intro elige la reunión y trae su proyecto, pero no empieza a grabar (revisión de B1)
+        # el autocompletado: Intro elige la reunión y trae su proyecto, pero no empieza a grabar
         pg.fill("#grNombre", "")
         # «Comité de pr»: con «Comit», otra reunión de la suite (la de «Copiar para correo», más reciente) iba primero
         pg.type("#grNombre", "Comité de pr")
@@ -468,7 +468,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertTrue(pg.is_checked("#agOcultar"))
         self.assertIn("Tú la sigues viendo", pg.inner_text("#agOcultarNota"))
         pg.click("#agOcultar")
-        self.guardado_junto_a(pg, "#agOcultar")  # como todo Ajustes (punto 12 del review): «Guardado ✓» a su lado
+        self.guardado_junto_a(pg, "#agOcultar")  # como todo Ajustes: «Guardado ✓» a su lado
         self.assertEqual(enviados, [{"activado": False}])
         self.assertFalse(pg.is_checked("#agOcultar"))
         pg.click("#agOcultar")
@@ -481,7 +481,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
 
     def test_ajustes_al_grabar_y_proyectos(self):
         """Ajustes (rediseño B2, 07/11/2026): abre en «Al grabar» con el plan del servidor arriba, que cambia con lo
-        que se elige (y se guarda al momento, punto 12 del review); «Proyectos» guarda el idioma de un proyecto en su
+        que se elige (y se guarda al momento); «Proyectos» guarda el idioma de un proyecto en su
         fila y lo dice como suyo;
         «Calendario y Teams» dice el estado de Teams en una frase."""
         pg, errores, red = self.pagina()
@@ -513,7 +513,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         nombre = {"pt": "Portugués", "de": "Alemán"}[otro]
         fila = "document.querySelector('#agFilas [data-fila=idioma] .gr-v').textContent"
         pg.wait_for_function(f"{fila}.includes('{nombre}')", timeout=5000)
-        self.guardado_junto_a(pg, "#sLang")  # guardado al momento (punto 12 del review)
+        self.guardado_junto_a(pg, "#sLang")  # guardado al momento
         self.assertEqual(pg.evaluate("api('/api/config')")["language"], otro)
         pg.select_option("#sLang", antes)  # se deja como estaba
         self.guardado_junto_a(pg, "#sLang")
@@ -530,7 +530,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertTrue(pg.evaluate("document.activeElement.matches('#pjTabla tr.pj-ed select')"))  # foco en la fila
         self.assertIn("Sin asignar (su carpeta", pg.inner_text("#pjTabla [data-pj-f]"))
         pg.select_option("#pjTabla [data-pj-l]", "en")
-        # se guarda al momento, sin ningún «Guardar» (revisión de B2: el de abajo lo perdía)
+        # se guarda al momento, sin ningún «Guardar» (antes, el de abajo lo perdía)
         pg.wait_for_function("document.querySelector('#pjTabla .pj-estado')?.textContent === 'Idioma guardado'",
                              timeout=5000)
         self.assertEqual(pg.evaluate("api('/api/config')")["project_langs"], {"Proyecto": "en"})
@@ -544,7 +544,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.click(".aj-nav [data-sec='calendario']")
         self.assertTrue(pg.inner_text("#ctTeamsEstado").strip())
         # Outlook una sola vez, en su fila: la casilla de reunion.js no se enseña y solo hay un «Activar» o un
-        # «Desactivar» a la vista (revisión 2, P1-5). Con fix-calendario la frase es su #rnEstado y guardan al momento
+        # «Desactivar» a la vista. Con fix-calendario la frase es su #rnEstado y guardan al momento
         # (aquí, con su estado simulado: en este PC no hay Outlook clásico)
         self.assertFalse(pg.is_visible("#rnOutlook"))
         self.assertTrue(pg.is_visible("#ctOutFila"))
@@ -559,7 +559,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
             self.assertTrue(pg.is_visible("#ctOutFila #rnEstado"))
             self.assertEqual(pg.get_attribute("#ctOutAcc [data-ct-outlook]", "aria-label"),
                              "Activar el calendario de Outlook")
-            # con el teclado: el foco sigue en el botón de la fila, también tras activar (revisión 3, P1-c)
+            # con el teclado: el foco sigue en el botón de la fila, también tras activar
             pg.focus("#ctOutAcc [data-ct-outlook='1']")
             pg.keyboard.press("Enter")
             pg.wait_for_function(f"{acc}.includes('Desactivar')", timeout=5000)
@@ -594,7 +594,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [])
 
     def test_proyectos_lo_de_una_fila_no_se_pierde(self):
-        """Revisión de B2 (09/11/2026, P0-1): una fila editada y Ajustes cerrado justo después: lo de la fila se guarda
+        """Una fila editada y Ajustes cerrado justo después: lo de la fila se guarda
         igual (al momento). Y la carpeta de un workstream también se elige en su fila."""
         pg, errores, red = self.pagina()
         pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
@@ -621,7 +621,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.click("#pjTabla [data-pj-no]")
         celda = f"document.querySelector('#pjTabla tr[data-pjw=\"{ws}\"] td:nth-child(2)').innerText"
         pg.wait_for_function(f"!{celda}.includes('la del proyecto')", timeout=5000)
-        # dos cambios seguidos en la misma fila y enseguida otra fila: no se pierde ninguno (revisión 2, P1-1)
+        # dos cambios seguidos en la misma fila y enseguida otra fila: no se pierde ninguno
         pg.click("#pjTabla [data-pj-editar='Proyecto']")
         pg.select_option("#pjTabla tr.pj-ed [data-pj-f]", "Proyecto")
         pg.select_option("#pjTabla tr.pj-ed [data-pj-l]", "de")  # enseguida, el otro desplegable
@@ -648,8 +648,8 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [], red)
 
     def test_ajustes_plan_solo_cambian_las_filas_que_cambian(self):
-        """Revisión 2 de B2 (P2-4): al recalcular el plan de Al grabar, solo cambian las filas que cambian: un lector de
-        pantalla no vuelve a leer el plan entero. (La opción de Procesado ya no se elige en Ajustes: punto 37.)"""
+        """Al recalcular el plan de Al grabar, solo cambian las filas que cambian: un lector de
+        pantalla no vuelve a leer el plan entero. (La opción de Procesado ya no se elige en Ajustes.)"""
         pg, errores, red = self.pagina()
         self.abrir_ajustes(pg)
         pg.wait_for_selector("#agFilas .gr-fila[data-fila='idioma']", timeout=10000)
@@ -673,7 +673,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [], red)
 
     def test_ajustes_lo_que_se_escribe_se_guarda_antes_de_salir(self):
-        """Punto 12 del review: sin borrador. Lo que se está escribiendo (aún en la pausa de 0,7 s) se guarda antes de
+        """Sin borrador. Lo que se está escribiendo (aún en la pausa de 0,7 s) se guarda antes de
         salir a un subdiálogo (editar una lista) y al cerrar Ajustes; al volver, Ajustes enseña lo guardado."""
         pg, errores, red = self.pagina()
         cfg0 = None
@@ -708,7 +708,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
                             "summary: {extra: c.summary.extra || ''}})", cfg0)
 
     def test_ajustes_confirmaciones_encima(self):
-        """Revisión 10 de B2: lo que se hace dentro de Ajustes no lo cierra. Las confirmaciones van encima («Apagar» ›
+        """Lo que se hace dentro de Ajustes no lo cierra. Las confirmaciones van encima («Apagar» ›
         «Cancelar» o Escape; «Quitar» una carpeta vinculada; «Activar» las voces) y «Probar otra vez» de las listas e
         «Importar listas…» se hacen ahí mismo: lo escrito sigue en el formulario (el mismo, sin repintar Ajustes) y lo
         que cambian (las carpetas vinculadas, «Reuniones sin proyecto», las listas, las voces) se pone al día."""
@@ -764,7 +764,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.wait_for_function("!['__auto', '__pick'].includes(document.querySelector('#pfFolder').value)", timeout=5000)
         rel = pg.input_value("#pfFolder")
         self.addCleanup(pg.evaluate, "p => api('/api/link/remove', { path: p }).catch(() => null)", rel)
-        self.guardado_junto_a(pg, "#pfFolder")  # elegida y guardada al momento (punto 12 del review)
+        self.guardado_junto_a(pg, "#pfFolder")  # elegida y guardada al momento
         self.assertEqual(pg.evaluate("api('/api/config')")["perfil"]["folder"], rel)
         # «quitar», en su sección y con un clic de verdad (el foco, en el botón)
         seccion = pg.evaluate("document.querySelector('#sLinks').closest('section').dataset.secc")
@@ -824,9 +824,9 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [], red)
 
     def test_ajustes_lista_renombrada_o_borrada_en_su_editor(self):
-        """Revisión 11 de B2: renombrar o borrar en su editor la lista guardada como «Proyecto al grabar» cambia ese
+        """Renombrar o borrar en su editor la lista guardada como «Proyecto al grabar» cambia ese
         ajuste en el servidor; al volver, Ajustes lo enseña así (con su nombre nuevo, o «Automático» si se borró). Antes
-        volvía con la configuración vieja: «(no se encuentra)» y «Guardar» daba 400. (Desde el punto 12 del review, sin
+        volvía con la configuración vieja: «(no se encuentra)» y «Guardar» daba 400. (Ahora, sin
         «Guardar»: se guarda al elegir.)"""
         pg, errores, red = self.pagina()
         pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
@@ -872,7 +872,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [], red)
 
     def test_ajustes_revisar_desde_el_asistente(self):
-        """Revisión 6 de B2: «Revisar en Ajustes» del asistente abierto desde Ajustes, con «Con tu cuenta de Claude»
+        """«Revisar en Ajustes» del asistente abierto desde Ajustes, con «Con tu cuenta de Claude»
         elegida y sin guardar, lleva a Procesado con su selector de modelo a la vista y dice que falta aplicarla."""
         pg, errores, red = self.pagina()
         pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
@@ -883,7 +883,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.wait_for_selector("#modal .dialog.wz", timeout=5000)
         pg.evaluate("W.modo = 'agente'; wzAccion('procesado')")
         pg.wait_for_selector("#modal .aj-nav [data-sec='procesado'].on", timeout=5000)
-        # (punto 37) sin las tres opciones en Ajustes: dice que aún no está aplicada y enseña su selector de modelo
+        # sin las tres opciones en Ajustes: dice que aún no está aplicada y enseña su selector de modelo
         self.assertIn("aún no está aplicada", pg.inner_text("#ajProcPedido"))
         self.assertTrue(pg.is_visible("#agModelo"))
         # «Cambiar…» vuelve al asistente con esa opción
@@ -895,7 +895,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [], red)
 
     def test_tarjeta_dice_los_avisos_del_plan(self):
-        """Revisión 4 de B2: los avisos del plan (aquí, «Falta la API key» con «API externa» sin clave) salen en la
+        """Los avisos del plan (aquí, «Falta la API key» con «API externa» sin clave) salen en la
         tarjeta de grabar, en su línea, como en Ajustes: es al grabar cuando importan."""
         pg, errores, red = self.pagina()
         nada = {"teams": None, "outlook": None, "reason": None, "sugerencia": {}}
@@ -911,7 +911,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(pg.inner_text(".dialog.gr [data-fila='resume'] .gr-aviso"),
                          "Falta la API key: ponla en Ajustes › Procesado.")
         pg.keyboard.press("Escape")
-        # y el de la carpeta: la de las reuniones sin proyecto, guardada y que ya no se encuentra (revisión 5)
+        # y el de la carpeta: la de las reuniones sin proyecto, guardada y que ya no se encuentra
         fuera = os.path.join(self.root, "Fuera")
         os.makedirs(fuera, exist_ok=True)
         self.addCleanup(shutil.rmtree, fuera, True)
@@ -930,7 +930,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(err, [], (err, red))
 
     def test_reunion_de_la_raiz_con_un_nombre_anterior_sigue_con_su_lista(self):
-        """Revisión de b7b9bea (P1): el proyecto de las listas de la raíz se llama como su carpeta («Chuleta» aquí);
+        """El proyecto de las listas de la raíz se llama como su carpeta («Chuleta» aquí);
         una reunión de la raíz guardada con otro de sus nombres («Tenca», con 4553b9c, o «Notas») sigue con su lista en
         la página de la reunión aunque otro proyecto tenga una lista que se llame igual (antes: «no se encuentra el
         archivo»). Con la función real de notas.js y las listas de /api/vocab sustituidas en la página."""
@@ -964,7 +964,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(err, [], (err, red))
 
     def test_rutas_con_el_nombre_de_la_carpeta_en_el_disco(self):
-        """P2 del renombrado (09/11/2026): la carpeta de esta suite se llama «Chuleta», como la de una instalación de
+        """Tras el renombrado, la carpeta de esta suite se llama «Chuleta», como la de una instalación de
         Tenca encima de Chuleta, que no la renombra. La tarjeta de grabar, su selector de carpeta y Ajustes › Proyectos
         enseñan la ruta de verdad («Chuleta\\…», «Chuleta (raíz)») y nunca «Tenca\\…», que no está en el Explorador; el
         nombre de la app sigue siendo Tenca."""
@@ -1024,7 +1024,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
                 pg.close()
 
     def test_ajustes_sin_poder_leer_las_listas(self):
-        """Revisión 2 de B2, P1-4: si /api/vocab falla, Proyectos no dice «Todavía no hay proyectos» (invitaba a
+        """Si /api/vocab falla, Proyectos no dice «Todavía no hay proyectos» (invitaba a
         crearlos otra vez): una frase con «Probar otra vez», también en las listas y en Al grabar."""
         pg, errores, red = self.pagina()
         pg.route("**/api/vocab*", lambda r: r.fulfill(status=500, json={"error": "OneDrive no responde"}))
@@ -1037,7 +1037,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.wait_for_selector("#pjTabla .ag-sin-listas", timeout=10000)
         self.assertIn("No se han podido leer las listas de vocabulario", pg.inner_text("#pjTabla"))
         self.assertNotIn("Todavía no hay", pg.inner_text("#pjTabla"))
-        pg.click(".aj-nav [data-sec='vocabulario']")  # las listas, en su sección (punto 37 del review)
+        pg.click(".aj-nav [data-sec='vocabulario']")  # las listas, en su sección
         pg.wait_for_selector("#sVocab .ag-sin-listas", timeout=10000)
         self.assertNotIn("Todavía no hay listas", pg.inner_text("#sVocab"))
         self.assertNotIn("OneDrive no responde", pg.inner_text("#modal"))  # sin el texto técnico
@@ -1053,7 +1053,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [], red)
 
     def test_ajustes_lo_guardado_que_ahora_no_se_encuentra(self):
-        """Revisión 2 de B2, P1-3: la carpeta de las reuniones sin proyecto y el proyecto al grabar guardados, si ahora
+        """La carpeta de las reuniones sin proyecto y el proyecto al grabar guardados, si ahora
         no se encuentran (una vinculada desconectada, una lista que no se lee), se ven tal cual y cualquier «Guardar»
         los conserva. Antes el desplegable enseñaba «Automática» y el «Guardar» de otra sección los borraba; ahora cada
         cambio manda solo lo suyo."""
@@ -1086,7 +1086,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(pg.evaluate(f"{elegido}('#pfFolder')"), "Omega\\Clientes (no se encuentra)")
         pg.click(".aj-nav [data-sec='resumen']")
         pg.fill("#sExtra", "Céntrate en fechas")
-        self.guardado_junto_a(pg, "#sExtra")  # se guarda solo lo cambiado (punto 12): lo demás no se toca
+        self.guardado_junto_a(pg, "#sExtra")  # se guarda solo lo cambiado: lo demás no se toca
         c = pg.evaluate("api('/api/config')")
         self.assertEqual(({k: c["perfil"][k] for k in perfil}, c["summary"]["extra"]), (perfil, "Céntrate en fechas"))
         err, red = self.limpiar(errores, red)
@@ -1094,7 +1094,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [], red)
 
     def test_ajustes_lo_no_guardado_errores_y_foco(self):
-        """Revisión de B2 (09/11/2026): al abrir, el foco va a la sección y el plan no se desplaza fuera de la vista
+        """Al abrir, el foco va a la sección y el plan no se desplaza fuera de la vista
         (900×600); el plan cambia con el motor del directo elegido en Procesado, y «Transcribe» dice que sale de allí;
         sin micrófono y sin audio del PC no se guarda, vuelve a lo guardado y lo dice; si el plan falla, una frase con
         «Probar otra vez» (en Al grabar y en Proyectos), sin el texto técnico."""
@@ -1172,8 +1172,8 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [], red)
 
     def test_ajustes_micro_sin_guardar_y_listas_que_cambian(self):
-        """Revisiones de B2 (09/11/2026): un micrófono elegido no se pierde por abrir el editor de una lista (se guarda
-        al elegirlo, punto 12 del review); y si cambian las listas de
+        """Un micrófono elegido no se pierde por abrir el editor de una lista (se guarda
+        al elegirlo); y si cambian las listas de
         vocabulario (p. ej. al conectar una carpeta, rama vocab-carpeta), la tabla de Proyectos y el selector de «Así se
         graba ahora» se rehacen."""
         pg, errores, red = self.pagina()
@@ -1190,7 +1190,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.wait_for_selector("#agMic option[value='m2']", state="attached", timeout=5000)
         self.addCleanup(pg.evaluate, "() => api('/api/settings', {rec_mic: 'default'})")
         pg.select_option("#agMic", "m2")
-        self.guardado_junto_a(pg, "#agMic")  # guardado al elegirlo (punto 12 del review)
+        self.guardado_junto_a(pg, "#agMic")  # guardado al elegirlo
         ws = "Proyecto/Vocabulario/General.txt"
         pg.click(".aj-nav [data-sec='proyectos']")
         pg.click(f"#pjTabla [data-pjw-editar='{ws}']")
@@ -1393,7 +1393,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
     def test_quitar_la_carpeta_del_tema_del_perfil_deja_guardar(self):
         """Quitar la carpeta de listas de la que sale el tema de «Perfil de reunión»: el servidor pone el tema en
         automático y Ajustes también, también con algo a medio escribir y un subdiálogo que reabre Ajustes: lo escrito
-        se guarda y el tema queda en automático (revisión de la fusión con ux-grabar, 09/11/2026: el selector se
+        se guarda y el tema queda en automático (antes el selector se
         quedaba con la lista quitada y «Guardar» daba 400 «Ese tema de vocabulario ya no existe»; con un borrador, lo
         dejaba en «Sin vocabulario»)."""
         listas = os.path.join(self.tmp, "Listas del perfil")
@@ -1561,7 +1561,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(err, [])
         self.assertEqual(red, [])
 
-    # ---------------------------------------------------------------- Ajustes: se guarda al cambiarlo (punto 12)
+    # ---------------------------------------------------------------- Ajustes: se guarda al cambiarlo
 
     def abrir_ajustes(self, pg, sec="algrabar"):
         pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
@@ -1578,7 +1578,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
                              arg=[sel, txt], timeout=8000)
 
     def test_ajustes_se_guarda_al_cambiar_cada_seccion(self):
-        """Punto 12 del review (14/11/2026): una sola forma de guardar. Cada control se guarda al cambiarlo, con
+        """Una sola forma de guardar. Cada control se guarda al cambiarlo, con
         «Guardado ✓» a su lado, y al volver a abrir la app sigue así. El pie solo tiene «Cerrar»."""
         pg, errores, red = self.pagina()
         cfg0 = None
@@ -1763,10 +1763,10 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [], red)
 
     def test_ajustes_revision_1(self):
-        """Revisión 1 de ajustes-uno: la tarjeta de Procesado se pone al día al guardar un motor (P1-1); un
-        campo vaciado no vuelve solo mientras se escribe y, al salir vacío, vuelve y lo dice (P1-3); el valor que ajusta
-        el servidor se dice (P2-5); la marca va fuera del <label> (P2-6) y al final de la fila de micro y audio (P2-10);
-        un texto que no se ha podido guardar no se borra (P2-4)."""
+        """La tarjeta de Procesado se pone al día al guardar un motor; un
+        campo vaciado no vuelve solo mientras se escribe y, al salir vacío, vuelve y lo dice; el valor que ajusta
+        el servidor se dice; la marca va fuera del <label> y al final de la fila de micro y audio;
+        un texto que no se ha podido guardar no se borra."""
         pg, errores, red = self.pagina()
         cfg0 = None
         try:
@@ -1813,7 +1813,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
             pg.click(".aj-nav [data-sec='vocabulario']")
             pg.fill("#sPrompt", "Texto largo que no se pierde r1")
             pg.press("#sPrompt", "Tab")
-            # (un 500: la frase de siempre y no el texto técnico, punto 11 del review; el técnico, al pasar por encima)
+            # (un 500: la frase de siempre y no el texto técnico; el técnico, al pasar por encima)
             self.guardado_junto_a(pg, "#sPrompt", "Algo ha fallado dentro de")
             self.assertEqual(pg.evaluate("document.querySelector('#sPrompt')._ajMarca.title"), "fallo pasajero r1")
             self.assertEqual(pg.input_value("#sPrompt"), "Texto largo que no se pierde r1")
@@ -1829,10 +1829,10 @@ class InterfazEnNavegadorTests(unittest.TestCase):
                             "live_auto: c.live_auto, rec_mic: c.rec_mic, prompt: c.prompt || ''})", cfg0)
 
     def test_ajustes_revision_1_claves_repintado_y_rev(self):
-        """Revisión 1: guardar una clave adicional no repinta Ajustes (el clic con el que se sale de la casilla llega a
-        su botón, P1-2) y quitar una ya guardada se pregunta antes (P2-7); el repintado por un cambio de otra ventana
-        conserva la opción pedida y el foco (P2-1, P2-2); y el config_rev es el de lo que enseña Ajustes, no el de
-        S.config: una lista vieja da 409 aunque otra cosa haya puesto S.config al día (P2-3)."""
+        """Guardar una clave adicional no repinta Ajustes (el clic con el que se sale de la casilla llega a
+        su botón) y quitar una ya guardada se pregunta antes; el repintado por un cambio de otra ventana
+        conserva la opción pedida y el foco; y el config_rev es el de lo que enseña Ajustes, no el de
+        S.config: una lista vieja da 409 aunque otra cosa haya puesto S.config al día."""
         pg, errores, red = self.pagina()
         pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
         pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
@@ -1952,9 +1952,9 @@ class InterfazEnNavegadorTests(unittest.TestCase):
             pg.keyboard.press("Escape")
 
     def test_ajustes_revision_2(self):
-        """Revisión 2 de ajustes-uno: un texto que acaba en espacio dice «Guardado ✓», no «Guardado como «todo el
-        texto»» (P1-A); quitar una clave guardada justo después de escribir otra la quita (las filas se ponen al día en
-        su sitio, P1-B); un texto que no se pudo guardar se reintenta al cerrar (P2-3)."""
+        """Un texto que acaba en espacio dice «Guardado ✓», no «Guardado como «todo el
+        texto»»; quitar una clave guardada justo después de escribir otra la quita (las filas se ponen al día en
+        su sitio); un texto que no se pudo guardar se reintenta al cerrar."""
         pg, errores, red = self.pagina()
         self.addCleanup(self.api_post, "/api/settings", {"cloud": {"extra_keys_by": {"groq": []}}, "prompt": "",
                                                          "summary": {"extra": ""}})
@@ -1984,7 +1984,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.click(".aj-nav [data-sec='resumen']")
         pg.route("**/api/settings", lambda r: r.fulfill(status=500, json={"error": "fallo r2"}))
         pg.fill("#sExtra", "Texto que falla r2")
-        self.guardado_junto_a(pg, "#sExtra", "Algo ha fallado dentro de")  # (un 500, punto 11)
+        self.guardado_junto_a(pg, "#sExtra", "Algo ha fallado dentro de")  # (un 500)
         pg.unroute("**/api/settings")
         pg.keyboard.press("Escape")
         pg.wait_for_function("api('/api/config').then(c => c.summary.extra === 'Texto que falla r2')", timeout=8000)
@@ -1993,7 +1993,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [], red)
 
     def test_reuniones_por_proyecto(self):
-        """Reuniones › Tabla (punto 43 del review): columna y filtro «Proyecto» en vez de «Carpeta»; fuera las columnas
+        """Reuniones › Tabla: columna y filtro «Proyecto» en vez de «Carpeta»; fuera las columnas
         sin datos y cada desplegable con su nombre accesible. Otros tests de la clase añaden reuniones al mismo
         servidor: se mira la del montaje («Comité de prueba», de Proyecto › General)."""
         pg, errores, red = self.pagina()
@@ -2037,10 +2037,10 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(err, [], (err, red))
         self.assertEqual(red, [], red)
 
-    # ---------------------------------------------------------------- errores que se leen (punto 11)
+    # ---------------------------------------------------------------- errores que se leen
 
     def test_avisos_de_error_no_caducan_y_se_releen(self):
-        """Punto 11 del review: un aviso de error ya no se va a los 9 s; se cierra con ✕ y lleva el botón de
+        """Un aviso de error ya no se va a los 9 s; se cierra con ✕ y lleva el botón de
         explicar.py, que hace lo suyo sin abrir la reunión. Un 500 dice «Algo ha fallado dentro de Tenca», con el texto
         de Python plegado en «Detalle». La Cola tiene «Avisos» para releerlos (también tras recargar), y el botón de
         un error de la Cola funciona (el clic se paraba en la Cola y no llegaba a configurar.js)."""
@@ -2097,7 +2097,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         f.locator("summary:has-text('Detalle')").click()
         self.assertIn("'NoneType' object has no attribute 'get'", f.locator(".toast-tec").inner_text())
         self.assertEqual(f.count(), 1)  # desplegar «Detalle» no lo cierra
-        # lo que no pasa por api(): subir un audio (XHR) e importarlo (fetch), con la misma frase (revisión 1, P2-1)
+        # lo que no pasa por api(): subir un audio (XHR) e importarlo (fetch), con la misma frase
         pg.route("**/api/import*", roto)
         pg.route("**/api/subir*", roto)
         subido = pg.evaluate("""() => sbEnviar('/api/subir?name=b.wav', new File(['x'], 'b.wav'), () => {}, {})
@@ -2109,8 +2109,8 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertNotIn("NoneType", imp.inner_text())
         self.assertEqual(imp.locator("summary:has-text('Detalle')").count(), 1)
         imp.locator(".toast-x").click()
-        # en pila (revisión 1, P1-3): a la vista solo el último, los de antes detrás de «N avisos más»; los que no
-        # caducan desde antes (keep: «quedan N min de disco»…) siguen a la vista (P1-2)
+        # en pila: a la vista solo el último, los de antes detrás de «N avisos más»; los que no
+        # caducan desde antes (keep: «quedan N min de disco»…) siguen a la vista
         pg.evaluate("toast('Quedan unos 10 min de disco de prueba', 'err', null, true)")
         pg.evaluate("toast('Segundo error de prueba', 'err')")
         disco = pg.locator("#toasts .toast.keep", has_text="Quedan unos 10 min")
@@ -2173,11 +2173,11 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual((err, red), ([], []))
 
     def test_avisos_con_un_dialogo_al_recargar_y_al_volver(self):
-        """Revisión 2 de interfaz-lote2: con un diálogo abierto, «N avisos más · Ver en la Cola» no sale (la Cola se
-        abría debajo, P1-A), los avisos no bajan tras su fondo aunque la Cola siga abierta, y un clic en un aviso sin
-        destino lo cierra (P2-1); el botón de explicar.py de la Cola la cierra; al recargar, lo que se vuelve a anunciar
-        no se duplica en «Avisos» y lo que se repite de verdad suma (P2-2); «Tenca no responde» se va cuando vuelve a
-        responder (P2-4)."""
+        """Con un diálogo abierto, «N avisos más · Ver en la Cola» no sale (la Cola se
+        abría debajo), los avisos no bajan tras su fondo aunque la Cola siga abierta, y un clic en un aviso sin
+        destino lo cierra; el botón de explicar.py de la Cola la cierra; al recargar, lo que se vuelve a anunciar
+        no se duplica en «Avisos» y lo que se repite de verdad suma; «Tenca no responde» se va cuando vuelve a
+        responder."""
         pg, errores, red = self.pagina()
         pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
         pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
@@ -2248,7 +2248,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         with pg.expect_request(lambda q: "/api/rec/status?ui=1" in q.url, timeout=15000):
             pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
         pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
-        # la app se quedó en una carpeta (revisión 1, P2-1): la tarjeta del aviso no la toma como «cambiada»
+        # la app se quedó en una carpeta: la tarjeta del aviso no la toma como «cambiada»
         pg.evaluate("location.hash = '#/f/Proyecto'")
         pg.wait_for_function("S.route.kind === 'f'", timeout=5000)
         with pg.expect_request(lambda q: "/api/rec/status?ui=1" in q.url, timeout=5000):
@@ -2274,7 +2274,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.wait_for_selector("#modal.hidden", state="attached", timeout=5000)
         time.sleep(2)  # otro sondeo: la misma petición no la vuelve a abrir
         self.assertFalse(pg.is_visible(".dialog.gr"))
-        # revisión 2, P3-1: con la tarjeta de «Subir audio» abierta (también .dialog.gr) no se pisa, pero se dice
+        # con la tarjeta de «Subir audio» abierta (también .dialog.gr) no se pisa, pero se dice
         pg.evaluate("(() => { const m = document.querySelector('#modal');"
                     " m.innerHTML = '<div class=\"dialog gr sb\"><div class=\"gr-kicker\">Subir audio</div></div>';"
                     " m.classList.remove('hidden'); })()")

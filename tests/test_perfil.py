@@ -658,7 +658,7 @@ class JobsOutputsTests(TempTree):
         self.assertLess(summ.index('save_text(base + ".resumen.md"'), summ.index("self.write_outputs(job.path)"))
         self.assertNotIn("write_outputs", src[src.index("def _run_live"):src.index("def submit(")])  # no a medias
         # el repaso final que falla se queda con el texto del directo y encadena como al cancelarlo: _final_pass_over
-        # con keep_live_text → _after_transcribe, que escribe los destinos (revisión 1 de motor-lote2b: y las voces)
+        # con keep_live_text → _after_transcribe, que escribe los destinos (y las voces)
         fallo = src[src.index("if job.final_pass:  # se queda el texto"):]
         self.assertIn("self._final_pass_over(job.path, keep_live_text=True)", fallo[:600])
         over = src[src.index("def _final_pass_over"):src.index("def _resume_final_passes")]
@@ -743,7 +743,7 @@ class RutasPerfilTests(TempTree):
         cls.port = cls.srv.server_address[1]
         cls._app, cls._port, cls._token = server.Handler.app, server.PORT, server.Handler.token
         server.PORT = cls.port
-        server.Handler.token = "prueba-perfil"  # el token de sesion que exige la API (P1-02)
+        server.Handler.token = "prueba-perfil"  # el token de sesion que exige la API
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 
     @classmethod

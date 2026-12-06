@@ -168,7 +168,7 @@ class IssTests(unittest.TestCase):
         # E2E en Windows, 09/11/2026)
         self.assertIn("ClickNext=Pulsa «Instalar» para seguir o «Cancelar» para salir.", msgs)
         # de tú, como la app. El del segundo doble clic (SetupMutex) es SetupAppRunningError: SetupAlreadyRunning no lo
-        # usa Inno (2.ª revisión del Setup)
+        # usa Inno
         self.assertNotIn("SetupAlreadyRunning=", msgs)
         for clave in ("InstallingLabel=", "ExitSetupMessage=", "SetupAppRunningError=El instalador de Tenca ya está"):
             self.assertIn(clave, msgs)
@@ -226,7 +226,7 @@ class DesdeSetupTests(unittest.TestCase):
 
 
 class ReabrirTests(unittest.TestCase):
-    """Revisión del Setup.exe (P1): desde el Setup no hay INSTALAR.bat a mano; los errores mandan a volver a abrir el
+    """Setup.exe: desde el Setup no hay INSTALAR.bat a mano; los errores mandan a volver a abrir el
     Setup. Sin -DesdeSetup, el texto de siempre."""
 
     @unittest.skipUnless(powershell(), "sin PowerShell (CHULETA_PWSH, powershell.exe o pwsh)")

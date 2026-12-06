@@ -329,7 +329,7 @@ class DescargaTests(unittest.TestCase):
         self.assertEqual(len([n for n, _ in self.srv.peticiones if n == "model.bin"]), 1)
 
     def test_respuesta_vacia_no_es_un_bucle_infinito(self):
-        """Revisión del 07/11: un 200 sin cuerpo se repetía sin esperar y sin fin (31.694 peticiones en 1,5 s)."""
+        """Un 200 sin cuerpo se repetía sin esperar y sin fin (31.694 peticiones en 1,5 s)."""
         m = self.gestor({"model.bin": ["vacio"] * 50})
         with self.assertRaises(engines.EngineError) as c:
             m.ensure("fake")
@@ -644,7 +644,7 @@ class ServidorModelosTests(TempTree):
         self.assertEqual(fake.started, ["medium"])  # el directo pasa a medium y su modelo empieza a bajar
         self.assertEqual(c["descarga"], "medium")
         self.assertEqual(c["procesado"], "agente")
-        # «Guardar» con el mismo modo no la vuelve a empezar (revisión del 07/11: relanzaba una descarga cancelada)
+        # «Guardar» con el mismo modo no la vuelve a empezar (antes relanzaba una descarga cancelada)
         with mock.patch.object(engines, "MODELS", fake), mock.patch.object(server, "log"):
             c = a.save_settings({"procesado": "agente"})
         self.assertEqual((fake.started, c["descarga"]), (["medium"], None))
@@ -678,7 +678,7 @@ class ServidorModelosTests(TempTree):
             a.save_settings({"procesado": "api", "live_preset": "medium"})
             st = a.settings.get()
             self.assertEqual((st["preset"], st["live_preset"]), ("nube", "medium"))
-        # ida y vuelta (revisión del 07/11): con la API, la cola en «turbo» (local, a propósito) y el directo en la
+        # ida y vuelta: con la API, la cola en «turbo» (local, a propósito) y el directo en la
         # nube; a Claude y de vuelta a la API: vuelven los de antes, no la nube en todo
         t = self.app(procesado="api", preset="turbo", live_preset="nube",
                      cloud=dict(server.DEFAULT_SETTINGS["cloud"], api_key="gsk_" + "k" * 30))
@@ -811,7 +811,7 @@ class InterfazModelosTests(unittest.TestCase):
         # (motorNotaHtml era la reserva del diálogo Grabar de antes; la tarjeta de grabar.js no la usa: 07/11/2026)
         for fn in ("modelosHtml", "bindModelos", "motorHtml"):  # de modelos.js, por import (antes, con typeof)
             self.assertTrue(importa(app, fn, "./modelos.js"), fn)
-        # «Dónde se procesan» (punto 37 del review, 14/11/2026): solo se cambia en el asistente, que lo aplica al
+        # «Dónde se procesan»: solo se cambia en el asistente, que lo aplica al
         # terminar (o con «Guardar sin probar») y, si toca, empieza a bajar el modelo; Ajustes ya no tiene su «Aplicar
         # ahora» ni el aviso al cerrar sin aplicar
         wz = open(os.path.join(APP, "static", "configurar.js"), encoding="utf-8").read()

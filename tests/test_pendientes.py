@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""«Mis pendientes» (review del 14/11/2026, punto 28): las tareas sin hacer de todas las reuniones, en Hoy.
+"""«Mis pendientes»: las tareas sin hacer de todas las reuniones, en Hoy.
 
 - Funciones puras de pendientes.py: leer las tareas de un resumen (formatos raros incluidos), quién es el responsable,
   el primer minuto, si es tuya, la clave normalizada, marcar y conservar lo hecho al regenerar.
@@ -110,7 +110,7 @@ class ExtraerTests(unittest.TestCase):
         # un resumen en inglés: «Me» o «I» (el «Yo» traducido), solos o con otros
         for r in ("Me", "I", "me", "Me and Ana", "Ana, I", "Ana / Me", "I & Ana", " I "):
             self.assertTrue(t(r), r)
-        # «I+D» o «Dirección e I+D» no son tuyas (revisión 1), ni lo que solo empieza por «I» o «Me»
+        # «I+D» o «Dirección e I+D» no son tuyas, ni lo que solo empieza por «I» o «Me»
         for r in ("Luis", "Yolanda", "Todos", "", None, "Ana García", "I+D", "Dirección e I+D", "I&D", "Mei", "I. Ruiz",
                   "Melanie", "Ireland team"):
             self.assertFalse(t(r), r)
@@ -144,7 +144,7 @@ class MarcarTests(unittest.TestCase):
         self.assertEqual(i, 2)
 
     def test_una_tarea_sin_letras_tambien_se_marca(self):
-        """«- [ ] ✅» o una tarea que es solo un minuto: su clave es el texto tal cual (revisión 1: daba siempre 409)."""
+        """«- [ ] ✅» o una tarea que es solo un minuto: su clave es el texto tal cual (daba siempre 409)."""
         t = "- [ ] ✅\n- [ ] [12:34]\n- [ ] 🎯\n"
         nuevo, i, cambiado = pendientes.marcar(t, 0, "✅", True)
         self.assertEqual((nuevo.split("\n")[0], i, cambiado), ("- [x] ✅", 0, True))
@@ -203,7 +203,7 @@ class ConservarHechasTests(unittest.TestCase):
                                     "- [x] Ana: enviar el presupuesto [12:34]", "- [x] Carmen: cerrar el acta"])
 
     def test_repetidas_tantas_como_habia_hechas(self):
-        """Dos tareas iguales salvo el minuto, una hecha y otra no: siguen una y una (revisión 1: salían las dos
+        """Dos tareas iguales salvo el minuto, una hecha y otra no: siguen una y una (salían las dos
         hechas y la abierta desaparecía de «Mis pendientes»)."""
         viejo = "## Próximos pasos\n- [x] Yo: llamar a Ana [10:00]\n- [ ] Yo: llamar a Ana [50:00]\n"
         nuevo = "## Próximos pasos\n- [ ] Yo: llamar a Ana [10:05]\n- [ ] Yo: llamar a Ana [50:10]\n"
@@ -214,7 +214,7 @@ class ConservarHechasTests(unittest.TestCase):
         self.assertEqual(pendientes.abiertas(pendientes.conservar_hechas(viejo, nuevo)), 1)
 
     def test_repetidas_por_el_minuto_mas_cercano(self):
-        """Si el nuevo trae las repetidas en otro orden, la hecha sigue siendo la de su minuto (revisión 2)."""
+        """Si el nuevo trae las repetidas en otro orden, la hecha sigue siendo la de su minuto."""
         viejo = "## Próximos pasos\n- [x] Yo: llamar a Ana [10:00]\n- [ ] Yo: llamar a Ana [50:00]\n"
         nuevo = "## Próximos pasos\n- [ ] Yo: llamar a Ana [50:10]\n- [ ] Yo: llamar a Ana [10:05]\n"
         self.assertEqual(pendientes.conservar_hechas(viejo, nuevo).split("\n")[1:3],
@@ -225,7 +225,7 @@ class ConservarHechasTests(unittest.TestCase):
                          "- [x] Yo: llamar\n- [ ] Yo: llamar")
 
     def test_en_su_seccion_aunque_haya_tareas_en_otra(self):
-        """Las hechas que se arrastran van a los próximos pasos, no tras una tarea de «Riesgos» (revisión 1)."""
+        """Las hechas que se arrastran van a los próximos pasos, no tras una tarea de «Riesgos»."""
         nuevo = ("## Próximos pasos\n- [ ] Yo: demo\n\n## Riesgos\n- [ ] Vigilar el plazo\n\n## Participantes\n- Ana\n")
         out = pendientes.conservar_hechas(self.VIEJO, nuevo).split("\n")
         self.assertEqual(out[:5], ["## Próximos pasos", "- [ ] Yo: demo", "- [x] Ana: enviar el presupuesto [12:34]",
@@ -295,10 +295,10 @@ class CacheTests(unittest.TestCase):
 
 
 class Revision1PendientesTests(unittest.TestCase):
-    """Revisión 1 de motor-lote2b, punto 28."""
+    """Casos límite de «Mis pendientes» al regenerar el resumen."""
 
     def test_regenerar_con_otro_responsable_no_la_reabre(self):
-        """P1: marcas «Persona 2: enviar el presupuesto», pones nombre a esa voz y regeneras: «Ana: enviar el
+        """Marcas «Persona 2: enviar el presupuesto», pones nombre a esa voz y regeneras: «Ana: enviar el
         presupuesto» sale hecha y la vieja no se duplica debajo."""
         viejo = "## Próximos pasos\n- [x] Persona 2: enviar el presupuesto al cliente [12:34]\n- [ ] Yo: demo\n"
         nuevo = "## Próximos pasos\n- [ ] Ana: enviar el presupuesto al cliente [12:40]\n- [ ] Yo: demo\n"
@@ -321,7 +321,7 @@ class Revision1PendientesTests(unittest.TestCase):
         self.assertIn("- [ ] Ana: acta", corto)
 
     def test_una_abierta_de_otro_no_sale_hecha(self):
-        """Revisión 2, P2: la tarea abierta de otra persona con el mismo texto que una hecha (que no vuelve tal cual) no
+        """La tarea abierta de otra persona con el mismo texto que una hecha (que no vuelve tal cual) no
         se marca: ya estaba en el resumen viejo, no es «la misma con otro responsable»."""
         viejo = ("## Próximos pasos\n- [x] Ana: revisar el borrador del contrato [30:10]\n"
                  "- [ ] Yo: revisar el borrador del contrato [30:10]\n")
@@ -337,7 +337,7 @@ class Revision1PendientesTests(unittest.TestCase):
         self.assertLess(time.time() - t0, 1.0)
 
     def test_la_gemela_no_se_marca(self):
-        """P3: dos tareas iguales en distinto minuto; si las líneas se movieron, se marca la del mismo texto."""
+        """Dos tareas iguales en distinto minuto; si las líneas se movieron, se marca la del mismo texto."""
         texto = "- [ ] Yo: llamar a Ana [10:00]\n- [ ] Yo: llamar a Ana [50:00]\n"
         nuevo, linea, cambiado = pendientes.marcar(texto, 0, "Yo: llamar a Ana [50:00]", True)
         self.assertEqual((linea, cambiado), (1, True))
@@ -487,7 +487,7 @@ class ServidorTests(TempTree):
         self.assertEqual(server.read_text(p).split("\n")[5], "- [ ] Ana García: llamar a otra persona")
 
     def test_post_resumen_que_no_se_puede_escribir(self):
-        """Revisión 1, P2: de solo lectura o abierto en otro programa: un 409 legible en menos de un segundo (antes,
+        """De solo lectura o abierto en otro programa: un 409 legible en menos de un segundo (antes,
         ~5 s con el candado de mover cogido y un 500)."""
         flat = self.flat()
         a = self.app(flat)
@@ -501,7 +501,7 @@ class ServidorTests(TempTree):
         self.assertLess(time.time() - t0, 1.0)
 
     def test_get_dice_cuantos_estan_solo_en_onedrive(self):
-        """Revisión 1, P2: los resúmenes «solo en línea» no se abren, pero se dicen (sin_leer)."""
+        """Los resúmenes «solo en línea» no se abren, pero se dicen (sin_leer)."""
         a = self.app(self.flat())
         with mock.patch.object(pendientes.CACHE, "tareas", return_value=None), \
                 mock.patch.object(pendientes, "solo_en_linea_ruta", return_value=True):
@@ -524,7 +524,7 @@ class ServidorTests(TempTree):
         self.assertEqual(e.exception.code, 403)
 
     def test_post_sin_audio_y_movida_en_esta_sesion(self):
-        """El resumen manda aunque el audio ya no esté (se borró al terminar, punto 17); y una reunión movida en esta
+        """El resumen manda aunque el audio ya no esté (se borró al terminar); y una reunión movida en esta
         sesión se busca en su ruta nueva."""
         flat = self.flat()
         a = self.app(flat)
@@ -560,7 +560,7 @@ class ServidorTests(TempTree):
 
     def test_post_conserva_bom_y_saltos_y_no_toca_otra_codificacion(self):
         """Marcar cambia solo el carácter de la casilla: el BOM y los \\r\\n se quedan; un resumen guardado a mano en
-        otra codificación no se reescribe (revisión 1, P1: todas sus tildes acababan en U+FFFD)."""
+        otra codificación no se reescribe (todas sus tildes acababan en U+FFFD)."""
         flat = self.flat()
         a = self.app(flat)
         p = flat[1]["_sum"]
@@ -581,7 +581,7 @@ class ServidorTests(TempTree):
 
     def test_post_con_un_retorno_de_carro_suelto_no_se_toca(self):
         """Un «\\r» suelto es un salto de línea para Hoy y la vista del resumen (read_text) y no para marcar: la línea
-        sería otra. No se toca (revisión 2: marcaba la de debajo)."""
+        sería otra. No se toca (marcaba la de debajo)."""
         flat = self.flat()
         a = self.app(flat)
         p = flat[1]["_sum"]
@@ -597,7 +597,7 @@ class ServidorTests(TempTree):
 
     def test_post_con_reuniones_moviendose_no_espera_para_siempre(self):
         """Con un movimiento largo en marcha, «marcar» espera un tope y dice que se vuelva a intentar, sin dejar cogido
-        el candado de los resúmenes (revisión 2: la cola de resúmenes se paraba mientras durara la copia)."""
+        el candado de los resúmenes (la cola de resúmenes se paraba mientras durara la copia)."""
         flat = self.flat()
         a = self.app(flat)
         cogido, soltar = threading.Event(), threading.Event()
@@ -626,7 +626,7 @@ class ServidorTests(TempTree):
 
     def test_post_solo_en_el_resumen_de_una_reunion(self):
         """«.», una carpeta o la raíz de una vinculada no son una reunión: antes «.» marcaba <padre>/Tenca.resumen.md,
-        fuera de la carpeta de la app (revisión 1)."""
+        fuera de la carpeta de la app."""
         fuera = os.path.join(self.tmp, os.path.basename(self.root) + ".resumen.md")
         with open(fuera, "w", encoding="utf-8") as f:
             f.write("- [ ] Yo: fuera\n")
@@ -640,8 +640,8 @@ class ServidorTests(TempTree):
         self.assertEqual(server.read_text(os.path.join(self.root, "Alfa.resumen.md")), "- [ ] Yo: carpeta\n")
 
     def test_post_con_el_resumen_que_da_la_biblioteca(self):
-        """Una reunión de la biblioteca cuyo resumen no va junto a su ruta (la que ya no tiene audio, punto 17, si su
-        ruta fuera la del propio resumen): el de la biblioteca (revisión 1: daba 404)."""
+        """Una reunión de la biblioteca cuyo resumen no va junto a su ruta (la que ya no tiene audio, si su
+        ruta fuera la del propio resumen): el de la biblioteca (daba 404)."""
         p = self.write("Alfa/solo-texto.resumen.md", "- [ ] Yo: acta\n")
         a = self.app([{"path": "Alfa/solo-texto.resumen.md", "date": "2026-11-10T10:00:00", "props": {}, "_sum": p,
                        "sin_audio": True}])
@@ -652,7 +652,7 @@ class ServidorTests(TempTree):
 
     def test_un_clic_que_espera_no_tiene_cogido_el_candado_de_mover(self):
         """Mientras se escribe un resumen regenerado (pendientes.LOCK cogido), el clic espera ese candado sin coger
-        antes el de mover: mover, borrar o el directo no se frenan (revisión 1)."""
+        antes el de mover: mover, borrar o el directo no se frenan."""
         flat = self.flat()
         a = self.app(flat)
         res = {}
@@ -813,7 +813,7 @@ class SumHtmlTests(unittest.TestCase):
 
     def test_sangrada_con_espacio_duro_sin_casilla(self):
         """El servidor solo cuenta la sangría con espacios o tabuladores: una tarea sangrada con un espacio duro no
-        lleva casilla que pulsar (daba siempre 409; revisión 1)."""
+        lleva casilla que pulsar (daba siempre 409)."""
         out = self.node(r"""const h = sumHtml('\u00a0- [ ] Yo: x\n\t- [ ] Yo: y\n\u3000* [x] Yo: z');
           console.log(JSON.stringify([...h.matchAll(/data-l="(\d+)"/g)].map(m => +m[1])));""")
         self.assertEqual(out, [1])
@@ -837,7 +837,7 @@ class PendientesHoyJsTests(unittest.TestCase):
 
     def test_la_segunda_marcada_sigue_en_su_sitio_con_deshacer(self):
         """Con 14 tuyas, se marcan la 1 y la 4; al releer (sin ellas), la 4 sigue tras la 3 y dentro de las 12
-        primeras, con su «Deshacer» (revisión 1: iba al final y lo perdía). Y «La última vez» se pide al momento."""
+        primeras, con su «Deshacer» (iba al final y lo perdía). Y «La última vez» se pide al momento."""
         out = self.node("""
           const t = n => ({path: 'p', i: n, texto: 'x' + n, responsable: 'Yo', tarea: 'tarea ' + n, segundo: null,
             tuya: true, titulo: 'R', fecha_txt: 'lun 9 nov'});

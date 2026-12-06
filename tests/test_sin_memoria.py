@@ -44,8 +44,8 @@ class SinMemoriaTests(unittest.TestCase):
 
     def test_la_espera_sobrevive_a_cerrar_tenca(self):
         """La espera del reintento se guarda en DATA_DIR (como resumen_espera.json): al cerrar y abrir Tenca la reunión
-        sigue esperando; un reintento pedido y sin terminar al cerrar vuelve a esperar (reverificación de la
-        integración del 29/11/2026: si no, con «Borrar al terminar» el audio iba a la papelera sin «Quién habla»)."""
+        sigue esperando; un reintento pedido y sin terminar al cerrar vuelve a esperar (si no, con «Borrar al terminar»
+        el audio iba a la papelera sin «Quién habla»)."""
         import os
         import shutil
         import tempfile

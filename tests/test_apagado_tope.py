@@ -58,7 +58,7 @@ class TopeTests(unittest.TestCase):
         self.assertLess(dura, apagado.SALIDA_TOPE_S + 1.5)
         exit_fn.assert_called_once_with(0)
         lineas = [c.args[0] for c in log.call_args_list]
-        # el paso colgado, en el log; y «apagado» al final, justo antes de terminar (revision: si el proceso
+        # el paso colgado, en el log; y «apagado» al final, justo antes de terminar (si el proceso
         # sigue vivo con esa linea, lo lento es la salida misma)
         self.assertIn("   apagar: cerrar la ventana no ha terminado en 1.5 s; se sigue", lineas)
         self.assertEqual(lineas[-1], "apagado")

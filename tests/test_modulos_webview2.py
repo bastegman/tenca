@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Los módulos de la interfaz (punto 52) en la ventana de verdad: server.py con pywebview y WebView2, como la abre el
+"""Los módulos de la interfaz en la ventana de verdad: server.py con pywebview y WebView2, como la abre el
 acceso directo. En Chromium (y en Edge) ya lo prueba test_ui_smoke; aquí, el motor de la ventana propia: que el único
 <script type="module"> carga, que la interfaz arranca (Hoy a la vista), que window.py encuentra onWindowClosing por
 su nombre y que nada más de la interfaz queda en window. Lo que contesta la página queda en los artefactos.

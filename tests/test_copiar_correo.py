@@ -99,7 +99,7 @@ class ActaTests(unittest.TestCase):
         self.assertIn("Participantes\n• Ana (cliente)\n• Luis (equipo)\n", r["text"])
 
     def test_lo_que_encontro_la_revision(self):
-        """Revisión independiente de f95c970 (07-nov): la puntuación solo se toca junto al minuto quitado; otros
+        """La puntuación solo se toca junto al minuto quitado; otros
         formatos de minuto; tablas; listas numeradas, líneas de continuación y negritas dentro de una tarea; enlaces;
         vallas de código; títulos con # al final."""
         src = "\n".join([

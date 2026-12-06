@@ -111,7 +111,7 @@ class DuplicatesTests(unittest.TestCase):
         self.assertEqual(d.muted, {})
 
     def test_copia_con_algo_propio_no_se_silencia(self):
-        """Revisión D7: la misma reunion con 200 ms y ademas una voz solo en B. Silenciar B borraba esa voz."""
+        """La misma reunion con 200 ms y ademas una voz solo en B. Silenciar B borraba esa voz."""
         v, extra = voz(20, seed=1), voz(20, f0=210, seed=11)
         for gain in (1.0, 0.5, 0.25):  # la voz propia de B a 0, -6 y -12 dB
             logs = []
@@ -124,7 +124,7 @@ class DuplicatesTests(unittest.TestCase):
 
     def test_se_queda_la_mas_fuerte(self):
         """La copia que suena antes puede ser bastante mas floja (aqui 12 dB): se queda la fuerte (la mezcla no se
-        hunde; revisión: con la que sonaba antes, 25 dB mas floja, la mezcla bajaba de -20,9 a -45,9 dB)."""
+        hunde; antes, con la que sonaba antes, 25 dB mas floja, la mezcla bajaba de -20,9 a -45,9 dB)."""
         v = voz(10, seed=1)
         d = eco.Duplicates()
         mix = np.concatenate(blocks(lambda x, y: d.feed({"A": x, "B": y}), v * 0.25, delay(v, 80)))
@@ -142,7 +142,7 @@ class DuplicatesTests(unittest.TestCase):
         self.assertAlmostEqual(lvl(mix, 1.0, 4.0), lvl(sigue, 1.0, 4.0), delta=0.1)  # en <= 1 s vuelve a oirse
 
     def test_una_pausa_no_suelta_la_copia(self):
-        """Segunda revisión: con silencio en lo ultimo mirado el residuo salia «100 % propio» y la copia se soltaba
+        """Antes, con silencio en lo ultimo mirado el residuo salia «100 % propio» y la copia se soltaba
         en cada pausa (voz doble 1-2 s)."""
         v = voz(14, seed=1, on=lambda t: ((t % 5) < 3).astype(float))  # 3 s de voz, 2 s de pausa
         logs = []

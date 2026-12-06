@@ -166,7 +166,7 @@ class SourceTimelineTests(unittest.TestCase):
 
     def test_un_retraso_al_leer_no_es_un_corte(self):
         """soundcard da un paquete por llamada: si el hilo se bloquea D ms, los paquetes atrasados llegan luego uno tras
-        otro casi a la vez, y el desfase baja de D a 0. Con D = 90, 200 y 300 ms (revisión: desde 160 ms se tomaba por
+        otro casi a la vez, y el desfase baja de D a 0. Con D = 90, 200 y 300 ms (antes, desde 160 ms se tomaba por
         un corte, metia silencio y pisaba audio) no se mueve nada."""
         for stall_ms in (90, 200, 300):
             s = self._src()
@@ -210,7 +210,7 @@ class SourceTimelineTests(unittest.TestCase):
         return pos + (n + 59) * 480
 
     def test_bloqueo_largo_con_cola_no_pierde_nada(self):
-        """Segunda revisión: con >= 340 ms se metia un hueco y se pisaba la voz. Mientras se vacia la cola atrasada
+        """Antes, con >= 340 ms se metia un hueco y se pisaba la voz. Mientras se vacia la cola atrasada
         (los bloques llegan mucho mas deprisa que su audio) no se decide nada."""
         for stall_ms in (400, 700):
             s = self._src()

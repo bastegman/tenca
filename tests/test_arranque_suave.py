@@ -118,11 +118,11 @@ class RehacerSuaveTests(RehacerBase):
         corta = self.llamadas[0]["cancel"]
         self.assertFalse(corta())
         with mock.patch.object(carga, "poca_memoria", return_value=True) as pm:
-            # REHACER_CORTE_LECTURAS lecturas seguidas (revision 2, P1-A: un vaiven de otro programa no lo corta)
+            # REHACER_CORTE_LECTURAS lecturas seguidas (un vaiven de otro programa no lo corta)
             self.assertEqual([corta() for _ in range(app_voces.REHACER_CORTE_LECTURAS)],
                              [False] * (app_voces.REHACER_CORTE_LECTURAS - 1) + [True])
-        # con un umbral menor que el de empezar: el propio proceso (~0,26 GB) no lo corta (revision 1, P1-1), con
-        # margen (revision 2, P1-A)
+        # con un umbral menor que el de empezar: el propio proceso (~0,26 GB) no lo corta, con
+        # margen
         self.assertEqual(pm.call_args.args, (app_voces.REHACER_CORTE_LIBRE,))
         self.assertLessEqual(app_voces.REHACER_CORTE_LIBRE + int(0.35 * carga.GB), app_voces.REHACER_MIN_LIBRE_TRAS)
         self.assertLess(app_voces.REHACER_MIN_LIBRE_TRAS, app_voces.REHACER_MIN_LIBRE)
@@ -172,8 +172,8 @@ class RehacerSuaveTests(RehacerBase):
         return res, lanzados, cortados, [c.args[0] for c in log.call_args_list], reloj[0]
 
     def test_un_pc_que_vive_con_poca_memoria_acaba_rehaciendo(self):
-        """Con 0,85 GB libres fijos: espera 10 min (REHACER_MEMORIA_MAX_S), empieza con 0,8 GB y no se corta a si mismo
-        (revisiones 1, 2 y 3)."""
+        """Con 0,85 GB libres fijos: espera 10 min (REHACER_MEMORIA_MAX_S), empieza con 0,8 GB y no se corta a si
+        mismo."""
         res, lanzados, cortados, lineas, t = self.con_memoria(0.85)
         self.assertEqual(res["rehechas"], 2)
         self.assertEqual(len(lanzados), 2)
@@ -187,8 +187,8 @@ class RehacerSuaveTests(RehacerBase):
         self.assertLess(t, 60)
 
     def test_con_muy_poca_memoria_se_deja_para_el_proximo_arranque(self):
-        """Por debajo de 0,8 GB durante 1 h sumada: no se lanza ningun proceso (con 0,6, 0,45 o 0,3 GB libres, el de
-        la revision 2 se lanzaba y se cortaba a si mismo 3 veces por huella; revision 3, P1-1)."""
+        """Por debajo de 0,8 GB durante 1 h sumada: no se lanza ningun proceso (con 0,6, 0,45 o 0,3 GB libres, antes
+        se lanzaba y se cortaba a si mismo 3 veces por huella)."""
         for base in (0.6, 0.45, 0.3):
             with self.subTest(base=base):
                 self.app._rehacer_tanda = None
@@ -203,7 +203,7 @@ class RehacerSuaveTests(RehacerBase):
         self.assertEqual(diagnostico.diag_line(linea), linea)
 
     def test_una_suspension_no_vence_los_topes(self):
-        """Un salto del reloj (el portatil suspendido) no cuenta como espera (revision 3, P2-1)."""
+        """Un salto del reloj (el portatil suspendido) no cuenta como espera."""
         reloj, n = [0.0], [0]
 
         def ocupado(*a, **k):
@@ -254,7 +254,7 @@ class RehacerSuaveTests(RehacerBase):
         self.assertEqual(res["rehechas"], 2)
 
     def test_el_tope_de_cpu_es_de_la_tanda(self):
-        """Vencido una vez, el resto de la tanda ya no espera a la CPU (revision 1, P2-1: era por espera, y cada huella
+        """Vencido una vez, el resto de la tanda ya no espera a la CPU (era por espera, y cada huella
         espera dos veces). Sigue mirando la memoria."""
         with mock.patch.object(carga, "ocupado", lambda *a, **k: "cpu"), \
                 mock.patch.object(app_voces, "REHACER_CPU_MAX_S", 0.5), \
@@ -305,7 +305,7 @@ class RehacerAlArrancarSuaveTests(RehacerBase):
 
     def test_una_cpu_que_va_y_viene_no_bloquea_la_calma(self):
         """Una muestra de cada tres con la CPU alta: el tiempo esperando a la CPU se suma en la tanda y, al pasar de
-        REHACER_CPU_MAX_S, la CPU ya no cuenta y la calma acaba (revision 2, P2-A: antes, nunca)."""
+        REHACER_CPU_MAX_S, la CPU ya no cuenta y la calma acaba (antes, nunca)."""
         reloj, n = [0.0], [0]
 
         def ocupado(*a, **k):
@@ -429,7 +429,7 @@ class VocesConMemoriaTests(TempTree):
         self.assertEqual(job.stage, "Preparando…")
 
     def test_run_voices_lo_pide_antes_del_subproceso_solo_la_automatica(self):
-        """La de al terminar una reunion espera; la pulsada a mano, no (revision 2, P3-B)."""
+        """La de al terminar una reunion espera; la pulsada a mano, no."""
         with open(os.path.join(APP, "trabajos.py"), encoding="utf-8") as f:
             src = f.read()
         cuerpo = src[src.index("    def _run_voices(self, job):"):]
@@ -612,7 +612,7 @@ class InstaladorNoSeCongelaTests(unittest.TestCase):
         w = _funcion(self.ps1, "New-InstallerWindow")
         self.assertLess(w.index("Open-Fondo"), w.index("$f.Show()"))
         # el Restart propio, en su linea (no el del manejador del temporizador): justo antes de arrancarlo
-        # (revision 2, P2-B: el test encontraba el del manejador y pasaba igual sin el arreglo)
+        # (el test encontraba el del manejador y pasaba igual sin el arreglo)
         lineas = [x.strip() for x in w.split("\n")]
         i = next(k for k, x in enumerate(lineas) if x.startswith("$script:latido.Restart()"))
         self.assertEqual(lineas[i + 1], "$tm.Start()")
