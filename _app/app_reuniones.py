@@ -25,7 +25,7 @@ from biblioteca import (IDIOMA_RE, NOTE_KEYS, PARTICIPANTES_ORIGENES, clean_icon
 import conservar
 from carpetas import backup_dir, por_reunion, project_folders_resolved, rec_folder_origin
 from common import APP_NAME, ApiError, fold, log, log_exc, parse_srt, read_text, save_text
-from diagnostico import DIAG_FREE, DIAG_MODELS, diag_line, masked, scrub
+from diagnostico import DIAG_FREE, DIAG_MODELS, diag_line, masked, scrub, unicas
 from listas import _norm_dir, find_vocab, perfil_de, root_names, theme_vocab
 from paquete import (DONAR_URL, RELEASES_URL, REPO_URL, TENCA_URL, comparar_version, license_name, open_dir,
                      ultima_version)
@@ -169,7 +169,8 @@ class Reuniones:
         cloud["api_key"] = masked(cloud.get("api_key"))
         # claves adicionales: enmascaradas (nunca en claro) y por proveedor, cada una con el suyo; en extra_keys, las
         # del proveedor configurado (las unicas que se usan)
-        by = {p: [masked(k) for k in (cloud.pop(f, None) or []) if k] for p, f in engines.EXTRA_KEYS_FIELDS.items()}
+        by = {p: unicas([masked(k) for k in (cloud.pop(f, None) or []) if k])
+              for p, f in engines.EXTRA_KEYS_FIELDS.items()}
         cloud["extra_keys_by"], cloud["extra_keys"] = by, by.get(cloud.get("provider") or "groq", [])
         cloud["quota"] = (self.jobs.cloud.keys.public(st["cloud"], model=engines.CloudEngine.live_model(st["cloud"]))
                           if cloud["has_key"] and getattr(self.jobs, "cloud", None) is not None else None)

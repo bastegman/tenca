@@ -137,6 +137,31 @@ class GrabacionCortadaUI(unittest.TestCase):
         self.captura(pg, "continuacion_no_arranca")
         self.assertEqual(self.errores, [])
 
+    def test_1c_escritura_colgada_franja_en_cualquier_vista(self):
+        """La grabadora que no contesta (escritura colgada, `atascada` en /api/rec/status): una franja fija en
+        cualquier vista, no solo en la del directo; se quita sola al volver."""
+        self.poner(["vive"])
+        pg = self.pagina()
+        self.grabar(pg)
+        self.addCleanup(lambda: pg.evaluate("() => api('/api/rec/stop', {}).catch(() => null)"))
+        pg.wait_for_function("() => S.rec.recording", timeout=10000)
+        atascada = [True]
+
+        def estado(route):
+            resp = route.fetch()
+            body = resp.json()
+            body["atascada"] = atascada[0]
+            route.fulfill(response=resp, json=body)
+        pg.route("**/api/rec/status*", estado)
+        franja = pg.locator("[data-franja='atascada']")
+        franja.wait_for(timeout=10000)
+        self.assertIn("La grabadora no contesta", franja.inner_text())
+        self.assertIn("Hoy", pg.inner_text("#main h1"))  # en Hoy, fuera de la vista del directo
+        atascada[0] = False
+        franja.wait_for(state="detached", timeout=10000)
+        pg.unroute("**/api/rec/status*")
+        self.assertEqual(self.errores, [])
+
     def test_2_sin_respuesta_franja_que_se_quita_sola(self):
         self.poner(["vive"])
         pg = self.pagina()

@@ -17,7 +17,7 @@ import probar
 from ajustes import PROCESADOS, PRUEBA_VOZ_DB, TEMAS, agente_de, procesado_de, proveedor_elegido, tema_avisos
 from api import WINDOW
 from common import APP_NAME, WINDOWS, ApiError, default_threads, log, log_exc
-from diagnostico import masked
+from diagnostico import masked, unicas
 from listas import (AJUSTES_CAMBIADOS, LIVE_PRESETS, SIN_AUDIO, _decode_list, check_perfil, list_vocab, perfil_de,
                     update_perfil)
 from paquete import PKG_ROOT, build_package, desktop_dir
@@ -156,8 +156,11 @@ class Ajustes:
                 field = engines.extra_keys_field(prov)
                 if not field or not isinstance(incoming, list):
                     continue
-                old = {masked(k): k for k in d["cloud"].get(field) or []}
-                new = [old.get(k.strip(), k.strip()) for k in incoming if isinstance(k, str) and k.strip()]
+                # dos con la misma mascara: cada una con la suya (unicas: « (2)»…), tambien si una pagina vieja
+                # manda la mascara sin numerar dos veces
+                keys = [k for k in d["cloud"].get(field) or [] if k]
+                old = dict(zip(unicas([masked(k) for k in keys]), keys))
+                new = [old.get(k, k) for k in unicas([k.strip() for k in incoming if isinstance(k, str) and k.strip()])]
                 d["cloud"][field] = [k for k in new if "…" not in k and "•" not in k][:10]
         self.settings.update(upd, rev=True)
         if b.get("tema") in TEMAS and WINDOW is not None:  # la barra de título de la ventana, ya (window.py)
