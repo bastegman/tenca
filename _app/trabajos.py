@@ -1161,7 +1161,7 @@ class Jobs:
     def nube_apagada(self):
         """Ajustes deja de ser «API externa»: lo que estuviera en la nube no sigue. Los directos en nube pasan a local
         desde el siguiente trozo (como set_live_preset) y los trabajos de nube y los resumenes en cola se cancelan."""
-        cambiados = []
+        cambiados, repasos = [], []
         with self.lock:
             for j in self.list:
                 en_nube = (engines.PRESETS_BY_ID.get(j.preset) or {}).get("engine") == "cloud"
@@ -1172,6 +1172,8 @@ class Jobs:
                 elif j.status == "queued" and (j.engine == "cloud" or j.kind == "summary"):
                     j.status, j.stage = "cancelled", "Cancelado: la nube se ha desactivado en Ajustes"
                     j.finished = time.time()
+                    if getattr(j, "final_pass", False):  # un repaso final en cola: como al cancelarlo a mano (cancel)
+                        repasos.append(j.path)
                 elif j.status == "running" and getattr(j, "fondo", False):  # el repaso retomado (quiza en pausa):
                     # se queda el texto del directo (_run), como con uno que ya no se puede hacer, y con el los
                     # destinos y el resumen ya (los de la cola, al volver a abrir)
@@ -1179,6 +1181,11 @@ class Jobs:
         for j in cambiados:
             self._cloud_text().set(j.path, False)
             log(f"   directo {j.name}: modelo medium (la nube se ha desactivado en Ajustes)")
+        # se queda el texto del directo y con él los destinos, las voces y el resumen, ya (antes seguían apuntados en
+        # repasos_pendientes.json y se cerraban al volver a abrir la app)
+        for rel in repasos:
+            threading.Thread(target=self._final_pass_over, args=(rel, True), daemon=True,
+                             name="repaso-sin-nube").start()
         return len(cambiados)
 
     # --- quien habla (voces): subproceso de prioridad baja al terminar cada transcripcion

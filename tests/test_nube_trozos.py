@@ -344,6 +344,30 @@ class FondoTests(LiveJobs):
         self.assertEqual(job.stage, "Cancelado: la nube se ha desactivado en Ajustes")
         self.assertIn("r.wav", jobs.after)  # con el texto del directo: destinos y resumen
 
+    def test_apagar_la_nube_cierra_ya_los_repasos_de_la_cola(self):
+        """Los repasos finales en cola (el retomado al arrancar y el de un directo que acaba de terminar) se cancelan
+        al apagar la nube y se cierran ya con el texto del directo (destinos, voces y resumen), como al cancelarlos a
+        mano: antes seguían apuntados y se cerraban al volver a abrir la app."""
+        self.pendiente()
+        jobs = self.jobs()
+        jobs._resume_final_passes(delay=0)  # el retomado, en la cola «fondo»
+        self.wav("b.wav", seconds=2.0)
+        directo = self.live_job()
+        directo.path = directo.name = "b.wav"
+        self.assertTrue(jobs._final_pass(directo))  # y el de un directo que acaba de terminar
+        self.assertEqual([j.status for j in jobs.list if j.final_pass], ["queued", "queued"])
+        jobs.nube_apagada()
+        fin = time.time() + 5
+        while len(jobs.after) < 2 and time.time() < fin:
+            time.sleep(0.02)
+        self.assertEqual(sorted(jobs.after), ["b.wav", "r.wav"])
+        self.assertEqual([j.status for j in jobs.list if j.final_pass], ["cancelled", "cancelled"])
+        with open(os.path.join(self.data_dir, "repasos_pendientes.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {})  # al volver a abrir, nada que cerrar
+        again = self.jobs()
+        again._resume_final_passes(delay=0)
+        self.assertEqual((again.list, again.after), ([], []))
+
     def test_sin_cola_fondo_no_cede(self):
         """Revision 1, P3-1: un Jobs sin la cola «fondo» lo pone en la de siempre y entonces no debe ceder (lo que pide
         el usuario iria detras de el en la misma cola: bloqueo mutuo)."""
