@@ -230,9 +230,13 @@ El detalle de cada pantalla. `LEEME.txt`, el que va en el zip, cabe en una panta
   driver), la grabadora lo detecta sola en unos segundos y no suma la copia («igual que …: no se
   suma» en el medidor de ● Grabar). Si con altavoces el micro recoge la reunión, o una salida
   lleva tu micro, el medidor te lo dice con qué hacer (auriculares; quitar «Escuchar este
-  dispositivo» en Sonido de Windows). Con auriculares no hace falta nada.
+  dispositivo» en Sonido de Windows). Con auriculares no hace falta nada. Si hablas a la vez que
+  la reunión y por los altavoces suena más alta que tu voz, la grabadora no puede separarlas: deja
+  tu micro en una ganancia prudente (tu voz queda un poco más baja, en torno a 1,5 dB) y no
+  cancela el eco. Con auriculares no pasa.
 - Dos pistas: la grabación guarda tu micro y el audio del PC por separado (canal izquierdo y
-  derecho del mismo WAV). Al escucharla en Tenca suenan mezclados; el botón «Pistas», abajo a la
+  derecho del mismo WAV). El audio del PC va en mono (la media de sus dos canales): para una
+  reunión basta y ocupa menos disco. Al escucharla en Tenca suenan mezclados; el botón «Pistas», abajo a la
   derecha, deja subir o bajar «Tú» y «Los demás» y quitar el eco de los altavoces de tu micro
   (no cambia el archivo). Para usarla en otro programa, «Exportar audio mezclado» deja en el
   Escritorio un WAV normal: el original, abierto fuera, suena con tu voz en un oído.
