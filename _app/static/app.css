@@ -499,6 +499,9 @@ body:has(#modal:not(.hidden)) #toastMas { display: none; }
 /* franjas fijas bajo la barra de arriba (app.js): «Tenca no responde» y la grabación cortada; no se van solas */
 .franjas { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; gap: 6px; width: min(760px, calc(100vw - 24px)); }
 .franjas:empty { display: none; }
+/* con una franja a la vista, la página empieza debajo (su alto, --franjas-h, lo pone app.js): tapaba la cabecera de Hoy
+   y de la reunión. Al bajar, la franja sigue encima, como siempre */
+body:has(> .franjas:not(:empty)) .main::before { content: ''; display: block; height: calc(var(--franjas-h, 0px) + 8px); }
 .franja { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 9px 14px; border-radius: var(--radius); background: var(--err); color: var(--err-ink); box-shadow: var(--shadow); font-size: 13.5px; }
 .franja .sp { flex: 1; }
 .franja .btn { color: inherit; border-color: currentColor; background: transparent; }
@@ -1285,6 +1288,9 @@ body.lat-sobre .sidebar { position: fixed; top: 56px; left: 0; bottom: 0; width:
 .qh-t { font-size: 11.5px; }
 .qh-parece { font-size: 11.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qh-aviso { margin: 0; }
+.vz-why { margin-top: 4px; font-size: 12px; }
+.vz-why > summary { cursor: pointer; color: var(--muted); }
+.vz-why code { display: block; margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
 .qh-oir svg { width: 12px; height: 12px; }
 .qh-nombre { height: 30px; min-width: 0; }
 .qh-yo { grid-column: span 3; font-size: 13px; }
@@ -1297,7 +1303,10 @@ body.lat-sobre .sidebar { position: fixed; top: 56px; left: 0; bottom: 0; width:
 .qh-fila.poca .qh-nombre::placeholder { color: var(--muted); }
 .qh-ayuda { font-size: 12.5px; }
 .qh .chk.sub { margin: 0; font-size: 12.5px; }
-@media (max-width: 760px) { .qh-fila { grid-template-columns: auto 92px auto 1fr; } .qh-nombre { grid-column: 2 / -1; } .qh-yo { grid-column: 2 / -1; } }
+/* apilado por el ancho del bloque, no de la ventana: a 1.366 px, con el resumen al lado, el bloque va en media página
+   (~470 px) y la casilla del nombre se quedaba en su mínimo */
+.qh { container-type: inline-size; }
+@container (max-width: 600px) { .qh-fila { grid-template-columns: auto 92px auto 1fr; } .qh-nombre { grid-column: 2 / -1; } .qh-yo { grid-column: 2 / -1; } }
 
 /* ---------------------------------------------------------------- ventanas pequeñas (04/12/2026)
    La ventana ya no abre siempre a 1500×920 sino a una parte del monitor (mínimo 900×600; un portátil al 150 % puede

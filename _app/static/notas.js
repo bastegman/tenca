@@ -161,6 +161,18 @@ async function loadVocab(language) {
     return { items: S.vocab, last: S.vocabLast || '', carpetas: S.vocabCarpetas || [] };
   }
 }
+/* las listas que se llaman así. Durante un repintado de la tabla de Reuniones, de un índice por nombre (tblMemo, en
+   viewTable) */
+let tblMemo = null;
+function vocabMismoNombre(ws) {
+  const k = fold(ws);
+  if (!tblMemo) return S.vocab.filter(v => fold(v.name) === k);
+  if (!tblMemo.listas) {
+    tblMemo.listas = new Map();
+    for (const v of S.vocab || []) { const f = fold(v.name); if (!tblMemo.listas.has(f)) tblMemo.listas.set(f, []); tblMemo.listas.get(f).push(v); }
+  }
+  return tblMemo.listas.get(k) || [];
+}
 function vocabOf(a) {
   const p = a.props || {};
   if (!p.workstream) return null;
@@ -169,7 +181,7 @@ function vocabOf(a) {
   // no dicen cuál es
   const byId = p.vocabulario ? S.vocab.find(v => v.id === p.vocabulario) : null;
   if (byId && fold(byId.name) === fold(p.workstream) && deProyecto(byId, p.proyecto)) return byId;
-  const same = S.vocab.filter(v => fold(v.name) === fold(p.workstream));
+  const same = vocabMismoNombre(p.workstream);
   return same.find(v => fold(v.project) === fold(p.proyecto || '')) || same.find(v => deProyecto(v, p.proyecto))
     || (same.length === 1 ? same[0] : null);
 }
@@ -400,8 +412,8 @@ function applyTab(a) {
 function resumenAutor(m) {
   const mod = String(m.modelo || '').trim(), prov = String(m.proveedor || '').trim();
   const quien = prov ? (mod ? `${prov} (${mod})` : prov) : !mod ? '' : /claude|sonnet|opus|haiku/i.test(mod) ? `Claude (${mod})` : mod;
-  const g = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(m.generado || '');
-  const cuando = g ? `el ${+g[3]} ${MES[+g[2] - 1]} ${g[1]} a las ${g[4]}:${g[5]}` : '';
+  const gen = String(m.generado || '').trim(), g = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(gen);
+  const cuando = g ? `el ${+g[3]} ${MES[+g[2] - 1]} ${g[1]}${g[4] ? ` a las ${g[4]}:${g[5]}` : ''}` : gen ? `(${esc(gen)})` : '';
   return `Resumen hecho con IA${quien ? ` por ${esc(quien)}` : ''}${cuando ? ` ${cuando}` : ''}`;
 }
 
@@ -415,13 +427,13 @@ const stampSecs = t => t.split(':').reduce((acc, x) => acc * 60 + +x, 0);
    la casilla manda la línea del .resumen.md (la del cuerpo + S.sum.desde) y su texto a POST /api/pendientes/hecha, como
    «Mis pendientes» en Hoy. Cada línea de tarea lleva una marca (\uE000n\uE001, n = su línea en el cuerpo) que md()
    deja pasar tal cual: así la casilla es la de esa línea y no la n-ésima de la lista (una tarea que md() no pinta como
-   lista no descuadra las demás). Solo «-», «*» y «1.», sangradas con espacios o tabuladores: las que md() pinta como
-   lista y el servidor (pendientes._TAREA) cuenta como tarea. */
-const SUM_TAREA = /^([ \t]*(?:[-*]|\d+[.)])[ \t]+)\[([ xX])\][ \t]*(\S.*?)[ \t]*$/;
+   lista no descuadra las demás). Solo «-», «*», «+» y «1.», sangradas con espacios o tabuladores: las que el servidor
+   (pendientes._TAREA) cuenta como tarea; md() no pinta «+» como lista, así que esas van a md() como «-». */
+const SUM_TAREA = /^([ \t]*(?:[-*+]|\d+[.)])[ \t]+)\[([ xX])\][ \t]*(\S.*?)[ \t]*$/;
 function sumHtml(text) {
   const src = String(text || '').split('\n').map((l, k) => {
     const m = l.match(SUM_TAREA);
-    return m ? `${m[1]}[${m[2]}] \uE000${k}\uE001${m[3]}` : l;
+    return m ? `${m[1].replace('+', '-')}[${m[2]}] \uE000${k}\uE001${m[3]}` : l;
   }).join('\n');
   return linkStamps(md(src)
     .replace(/<li>\[([ xX])\]\s?\uE000(\d+)\uE001/g, (x, c, k) => {
@@ -923,6 +935,12 @@ function allTags() { const s = new Set(); allAudios().forEach(a => ((a.props || 
    el nombre del proyecto, de su lista si se encuentra (una lista de la raíz lleva en la cabecera el nombre de la carpeta).
    '' = sin proyecto */
 function tblProy(a) {
+  if (tblMemo && tblMemo.proy.has(a)) return tblMemo.proy.get(a);
+  const r = tblProyCalc(a);
+  if (tblMemo) tblMemo.proy.set(a, r);
+  return r;
+}
+function tblProyCalc(a) {
   const p = a.props || {};
   if (!p.workstream) return '';
   const v = (S.vocab || []).length ? vocabOf(a) : null;
@@ -1021,7 +1039,14 @@ function tblCitas() {
 }
 /* los desplegables con su nombre (punto 43 del review: los lectores de pantalla decían «cuadro combinado» a secas) */
 const TBL_NOMBRES = { folder: 'Carpeta', proy: 'Proyecto', tag: 'Etiqueta', estado: 'Estado', tx: 'Transcripción', group: 'Agrupar', sort: 'Orden' };
+/* durante un repintado de la tabla, el proyecto de cada reunión se calcula una vez y las listas se buscan por nombre en
+   un índice: antes cada fila recorría todas las listas varias veces (con 2.000 reuniones y 200 listas, ~0,9 s por
+   repintado, y el filtro repinta con cada tecla) */
 function viewTable(opts) {
+  tblMemo = { proy: new Map(), listas: null };
+  try { return viewTablePintar(opts); } finally { tblMemo = null; }
+}
+function viewTablePintar(opts) {
   const t = S.tbl, cols = tblCols();
   // al entrar en Reuniones (lo de antes no era esta tabla) o al cambiar el orden o la agrupación: se abre en «Hoy»
   const anclar = (opts && opts.anclar) || !main.querySelector('.db-table');
@@ -1288,6 +1313,6 @@ $('#sideNav').addEventListener('click', e => { const a = e.target.closest('[data
 export {
   applyTab, closePop, closeSlash, CONSENT_TEXT, curAudio, favHtml, fIcon, fillTagList, flushNotes, iconOf,
   importFiles, isFav, loadSummary, loadVocab, onSummaryJobs, openPalette, openVocabEditor, pageTitle, propsHtml, pushRecent,
-  renderMeetChip, renderSideNav, saveProps, tabsHtml, tblProyTxt, titleOf, titleRowHtml, viewCalendar, viewTable,
-  vocabCaben, vocabFit, vocabOf, vocabOptions, welcomeCard, wsPatch, wsSelect,
+  renderMeetChip, renderSideNav, resumenAutor, saveProps, tabsHtml, tblProyTxt, titleOf, titleRowHtml, viewCalendar,
+  viewTable, vocabCaben, vocabFit, vocabOf, vocabOptions, welcomeCard, wsPatch, wsSelect,
 };

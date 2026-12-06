@@ -74,6 +74,7 @@ function renderVoicesBar(a) {
   if (qh && !s && !j && S.qhAbierto === a.path) return;
   if (qh && misma && !j && S.qhAbierto === a.path && (qh.contains(document.activeElement) || qh.dataset.sucio || qh.dataset.busy)) return;
   const borrador = misma ? qhBorrador(qh) : null;  // lo escrito en las demás filas no se pierde al guardar una (P1-2)
+  if (S.qhPerdido && S.qhPerdido.path !== a.path) S.qhPerdido = null;  // (lo de otra reunión ya no se dice)
   // lo escrito que no se puede reponer aquí (las voces se vuelven a identificar: el bloque se va mientras tanto o vuelve
   // con otras filas) se apunta: con la misma identificación se repone al volver; con otra, se dice
   if (qh && S.qhAbierto === a.path && (!misma || !html.includes('id="qhBloque"'))) {
@@ -567,13 +568,20 @@ function vzErroresHtml(st) {
   if (!es.length) return '';
   return `<div class="help vz-errores" style="margin-top:6px;color:var(--err)">${es.map(e => `⚠ No se pudo guardar la huella de ${esc(e.nombre || 'una persona')}${e.reunion ? ` (de «${esc(String(e.reunion).split('/').pop().replace(/\.[^.]+$/, ''))}»)` : ''}: ${esc(e.error || 'error desconocido')}. Vuelve a pulsar «Recordar» en esa reunión.`).join('<br>')}</div>`;
 }
+/* huellas guardadas con un modelo de voz anterior (`por_rehacer`): se rehacen solas desde el audio de sus reuniones; sin
+   ninguna huella (ni por rehacer) no se reconoce sola en otras reuniones */
+function vzHuellasNota(x, st) {
+  if (x.por_rehacer) return ` <span class="muted vz-rehacer" title="Se guardaron con un modelo de voz anterior: ${esc(APP_NAME)} las rehace en segundo plano desde el audio de sus reuniones. Si ese audio ya no está, pulsa «Recordar» en una reunión suya.">· ${x.por_rehacer} por rehacer</span>`;
+  if (!x.huellas && !(st.huellas_guardando || []).includes(x.id)) return ' <span class="muted vz-sin-huella" title="Sin huella de voz no se reconoce sola en otras reuniones">· pulsa «Recordar» en una reunión suya</span>';
+  return '';
+}
 function bindVocesSettings(d) {
   let timer = null;
   const draw = st => {
     const m = $('#vzModels', d), p = $('#vzPeople', d);
     if (!m || !p) return;
     if (!st.enabled) { m.innerHTML = ''; return; }
-    if (st.available === false) m.innerHTML = `<span style="color:var(--err)">✖ La librería de voces (sherpa-onnx) no carga en este PC: vuelve a ejecutar INSTALAR.bat. ${esc(st.why || '')}</span>`;
+    if (st.available === false) m.innerHTML = `<span style="color:var(--err)">✖ La librería de voces (sherpa-onnx) no carga en este PC: vuelve a ejecutar INSTALAR.bat.</span>${st.why ? `<details class="vz-why"><summary>Detalle técnico</summary><code>${esc(st.why)}</code></details>` : ''}`;
     else if (st.models.downloading) m.innerHTML = `${esc(st.models.stage || 'Descargando modelos…')} ${Math.round((st.models.frac || 0) * 100)} %`;
     else if (st.models.error) m.innerHTML = `<span style="color:var(--err)">✖ No se pudieron descargar los modelos: ${esc(st.models.error)}</span> <button class="btn ghost sm" type="button" id="vzRetry">Reintentar</button>`;
     else if (st.models.ready) m.innerHTML = `<span style="color:var(--ok)">✓ Modelos listos</span> · se guardan en %LOCALAPPDATA%\\AudiosApp\\models\\voces`;
@@ -584,7 +592,7 @@ function bindVocesSettings(d) {
         <td><input class="input sm" data-vzname="${esc(x.id)}" value="${esc(x.nombre)}" spellcheck="false"></td>
         <td>${x.es_usuario ? '✓' : `<button class="btn ghost sm" type="button" data-vzme="${esc(x.id)}" title="Esta persona soy yo">Soy yo</button>`}</td>
         <td>${vzProyectoHtml(x)}</td>
-        <td>${x.huellas}${(st.huellas_guardando || []).includes(x.id) ? ' <span class="muted vz-guardando" title="Se está calculando su huella de voz en segundo plano">· guardando…</span>' : ''}${x.mezcla ? ' <span class="vz-mix" title="Sus huellas no se parecen entre sí: puede llevar la voz de otra persona. Olvídala y vuelve a guardarla desde una reunión.">⚠</span>' : ''}</td><td>${x.ultima ? esc(x.ultima.slice(0, 10)) : '—'}</td>
+        <td>${x.huellas}${vzHuellasNota(x, st)}${(st.huellas_guardando || []).includes(x.id) ? ' <span class="muted vz-guardando" title="Se está calculando su huella de voz en segundo plano">· guardando…</span>' : ''}${x.mezcla ? ' <span class="vz-mix" title="Sus huellas no se parecen entre sí: puede llevar la voz de otra persona. Olvídala y vuelve a guardarla desde una reunión.">⚠</span>' : ''}</td><td>${x.ultima ? esc(x.ultima.slice(0, 10)) : '—'}</td>
         <td><button class="btn ghost sm danger" type="button" data-vzforget="${esc(x.id)}">Olvidar</button></td></tr>`).join('')}</table>
       ${vzErroresHtml(st)}
       ${ps.some(x => x.es_usuario && x.mezcla) ? '<div class="help" style="margin-top:6px;color:var(--err)">⚠ Tu persona tiene huellas que no se parecen entre sí: puede llevar la voz de otra persona (pasaba al poner nombre a un «Tú» antes del 07/11/2026). Mientras, tu voz no se reconoce sola: se pregunta. Pulsa «Olvidar» en tu fila y, en tu próxima reunión, «Soy yo» con «Recordar».</div>' : ''}

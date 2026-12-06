@@ -789,16 +789,15 @@ class SumHtmlTests(unittest.TestCase):
             .map(m => [+m[2], !!m[1], m[3]]);
           console.log(JSON.stringify({{cajas, marcas: /\\uE000|\\uE001/.test(h), minuto: h.includes('data-ts="12:34"'),
             mas: h.includes('+ [ ] Equipo')}}));""")
-        lineas = cuerpo.split("\n")
-        # las de «-», «*» y «1.»/«2)», cada una con su línea del cuerpo; «+ [ ]» (md() no la pinta como lista), no
-        esperadas = [(t["i"], t["hecha"]) for t in pendientes.extraer(cuerpo)
-                     if not lineas[t["i"]].lstrip().startswith("+")]
+        # todas las que cuenta el servidor, cada una con su línea del cuerpo: «-», «*», «1.»/«2)» y también «+ [ ]»
+        # (md() no pinta «+» como lista: sumHtml se la pasa como «-»)
+        esperadas = [(t["i"], t["hecha"]) for t in pendientes.extraer(cuerpo)]
         self.assertEqual([(k, h) for k, h, _ in out["cajas"]], esperadas)
         self.assertEqual({c for _, h, c in out["cajas"] if h}, {"☑"})
         self.assertEqual({c for _, h, c in out["cajas"] if not h}, {"☐"})
         self.assertFalse(out["marcas"])
         self.assertTrue(out["minuto"])  # los minutos siguen siendo enlaces
-        self.assertTrue(out["mas"])
+        self.assertFalse(out["mas"])  # «+ [ ] Equipo» ya no sale tal cual: es una tarea con su casilla
 
     def test_sangrada_con_espacio_duro_sin_casilla(self):
         """El servidor solo cuenta la sangría con espacios o tabuladores: una tarea sangrada con un espacio duro no

@@ -227,7 +227,7 @@ function perfilResumenHtml() {
   const c = S.config || {};
   return `<fieldset><legend>${I.spark}Resumen</legend>
       <label for="sSumLang">Idioma del resumen</label><select id="sSumLang">${[['es', 'Español'], ['en', 'Inglés'], ['same', 'El de la reunión']].map(([v, l]) => perfilOpt(v, l, c.summary?.lang || 'es')).join('')}</select>
-      <label for="sExtra">Instrucciones extra para el resumen <span class="muted" style="font-weight:400">· opcional</span></label><textarea id="sExtra" placeholder="p. ej. Céntrate en riesgos, dependencias y fechas">${esc(c.summary?.extra || '')}</textarea>
+      <label for="sExtra">Instrucciones extra para el resumen <span class="muted" style="font-weight:400">· opcional, hasta 500 caracteres</span></label><textarea id="sExtra" maxlength="500" placeholder="p. ej. Céntrate en riesgos, dependencias y fechas">${esc(c.summary?.extra || '')}</textarea>
       <div class="help">Quién resume y si lo hace solo al terminar se elige en <a href="#" data-sec-ir="procesado">Procesado</a>.</div>
     </fieldset>`;
 }

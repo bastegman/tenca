@@ -42,8 +42,8 @@ const AUDIO_ESPERA = {
   ocupada: `cuando ${APP_NAME} termine con ella`, nube: 'cuando OneDrive la tenga en este PC (ahora está solo en línea)',
 };
 const AUDIO_NO = {
-  sin_papelera: 'Esta carpeta no tiene papelera de Windows (una unidad de red o un USB, o la papelera borra al momento): el audio no se borra. Bórralo a mano si quieres.',
-  grande: 'El audio no cabe en la papelera de Windows (Windows lo borraría para siempre): no se borra. Bórralo a mano si quieres.',
+  sin_papelera: 'Esta carpeta no tiene papelera de Windows (una unidad de red o un USB, o la papelera borra al momento): el audio no se borra. Bórralo a mano si quieres. Si cambias qué hacer con el audio, se vuelve a mirar.',
+  grande: 'El audio no cabe en la papelera de Windows (Windows lo borraría para siempre): no se borra. Bórralo a mano si quieres. Si cambias qué hacer con el audio, se vuelve a mirar.',
   en_uso: 'No se ha podido mandar el audio a la papelera: está abierto en otro programa (o en el reproductor). Se vuelve a intentar cada pocos minutos.',
 };
 const AUDIO_MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
