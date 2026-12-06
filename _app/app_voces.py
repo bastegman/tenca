@@ -426,7 +426,8 @@ class Voces:
         if not data or h not in (data.get("hablantes") or {}):
             raise ApiError("Ese hablante ya no está en esta reunión (¿se volvió a identificar?).")
         if creado and data.get("creado") and creado != data["creado"]:
-            raise ApiError("Las voces de esta reunión se han vuelto a identificar: abre otra vez la etiqueta.")
+            raise ApiError("Las voces de esta reunión se han vuelto a identificar y pueden ser otras: revisa los "
+                           "nombres y vuelve a guardar.")
         return data
 
     def _not_the_user(self, rel, h, before, target):
@@ -558,7 +559,7 @@ class Voces:
                 abs_path = safe(alias_of(path), "reunion")
                 side = self._speaker_check(abs_path, h, b.get("creado"))  # antes de crear a nadie
             if b.get("recordar") and side.get("creado") and not b.get("creado"):  # guardar una huella: solo de la
-                raise ApiError("Vuelve a abrir la etiqueta para guardar la huella.")  # identificacion que se ve
+                raise ApiError("Vuelve a abrir la reunión para guardar la huella.")  # identificacion que se ve
             before = side["hablantes"][h].get("persona")
             pid = self._persona_for_speaker(v, b, nombre, consent, self.jobs.proyecto_de(abs_path)
                                             if hasattr(self.jobs, "proyecto_de") else "")

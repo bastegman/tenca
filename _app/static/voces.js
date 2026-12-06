@@ -56,7 +56,7 @@ function renderVoicesBar(a) {
     const parcial = !s.parcial ? '' : grabando ? ` · hasta el min ${Math.round(s.parcial / 60)} (el resto, al terminar)`
       : ` · solo hasta el min ${Math.round(s.parcial / 60)}${on ? ': «Volver a identificar» hace el resto' : ''}`;
     html = `<span class="vz-st">${I.voice}Voces: ${relevantes} ${relevantes === 1 ? 'persona' : 'personas'}${pocas ? ` (y ${pocas} que ${pocas === 1 ? 'habla' : 'hablan'} poco)` : ''} · ${s.known} reconocida${s.known === 1 ? '' : 's'}${Object.values(s.hablantes || {}).some(x => x.usuario && !x.provisional) ? ' · Tú' : ''}${parcial}</span>
-      <button class="btn sm${sinNombre && !abierto ? ' primary' : ''}" type="button" data-act="qh-abrir" aria-expanded="${abierto}" aria-controls="qhBloque">${abierto ? 'Plegar' : sinNombre ? `Ponles nombre (${sinNombre})` : 'Quién habla'}</button>
+      <button class="btn sm${sinNombre && !abierto ? ' primary' : ''}" type="button" data-act="qh-abrir" aria-expanded="${abierto}"${abierto ? ' aria-controls="qhBloque"' : ''}>${abierto ? 'Plegar' : sinNombre ? `Ponles nombre (${sinNombre})` : 'Quién habla'}</button>
       <span class="sp"></span>
       ${S.tx && S.tx.kind === 'srt' ? `<button class="btn ghost sm" data-act="voz-export" title="Guarda <reunión>.hablantes.txt junto al audio">${I.text}Exportar con hablantes</button>` : ''}
       ${on && !isLive(a) ? `<button class="btn ghost sm" data-act="voz-identify" title="Repetir la identificación">${I.refresh}Volver a identificar</button>` : ''}
@@ -74,8 +74,21 @@ function renderVoicesBar(a) {
   if (qh && !s && !j && S.qhAbierto === a.path) return;
   if (qh && misma && !j && S.qhAbierto === a.path && (qh.contains(document.activeElement) || qh.dataset.sucio || qh.dataset.busy)) return;
   const borrador = misma ? qhBorrador(qh) : null;  // lo escrito en las demás filas no se pierde al guardar una (P1-2)
+  if (S.qhPerdido && S.qhPerdido.path !== a.path) S.qhPerdido = null;  // (lo de otra reunión ya no se dice)
+  // lo escrito que no se puede reponer aquí (las voces se vuelven a identificar: el bloque se va mientras tanto o vuelve
+  // con otras filas) se apunta: con la misma identificación se repone al volver; con otra, se dice
+  if (qh && S.qhAbierto === a.path && (!misma || !html.includes('id="qhBloque"'))) {
+    const nombres = qhEscritos(qh);
+    if (nombres.length) S.qhPerdido = { path: a.path, creado: qh.dataset.creado, borrador: qhBorrador(qh), nombres };
+  }
   el.innerHTML = html ? `<div class="card voz-bar${S.qhAbierto === a.path ? ' abierto' : ''}">${html}</div>` : '';
   if (borrador && $('#qhBloque', el)) qhReponer($('#qhBloque', el), borrador);
+  const perdido = S.qhPerdido && S.qhPerdido.path === a.path ? S.qhPerdido : null, nb = $('#qhBloque', el);
+  if (perdido && nb) {
+    S.qhPerdido = null;
+    if (nb.dataset.creado === perdido.creado) qhReponer(nb, perdido.borrador);
+    else nb.insertAdjacentHTML('afterbegin', `<div class="notice info qh-aviso" role="status">Las voces se han vuelto a identificar y pueden ser otras: se ha quitado lo que habías escrito (${perdido.nombres.map(n => `«${esc(n)}»`).join(', ')}). Revisa los nombres.</div>`);
+  }
   if (S.qhIr && $('#qhBloque', el)) {
     S.qhIr = false;
     const b = $('#qhBloque', el);
@@ -85,6 +98,7 @@ function renderVoicesBar(a) {
 }
 
 /* ---------------------------------------------------------------- B8: el bloque «Quién habla» */
+const qhEscritos = b => $$('[data-qh-nombre]', b).filter(n => n.value.trim() && n.value !== n.defaultValue).map(n => n.value.trim());
 function qhBorrador(b) {
   const filas = {};
   $$('.qh-fila', b).forEach(f => {
@@ -107,7 +121,8 @@ function qhReponer(b, d) {
   $('[data-qh-unir]', b).disabled = $$('[data-qh-sel]', b).filter(x => x.checked).length < 2;
   if (d.guardada) {  // tras guardar una, el foco a la siguiente sin nombre
     S.qhGuardada = null;
-    ($$('.qh-principal [data-qh-nombre]', b).find(x => !x.value.trim()) || $('[data-qh-unir]', b))?.focus({ preventScroll: true });
+    ($$('.qh-principal [data-qh-nombre]', b).find(x => !x.value.trim()) || $('[data-qh-unir]:not(:disabled)', b)
+      || b.closest('.voz-bar')?.querySelector('[data-act="qh-abrir"]'))?.focus({ preventScroll: true });
   }
 }
 /* todas las voces, de la que más habla a la que menos, cada una con su nombre (si lo tiene), su parte del tiempo de voz
@@ -176,12 +191,14 @@ function qhSugerencias(a, s, filas) {
   return { todas: out, proy, citas: part.filter(n => !usados.has(fold(n))), origen: (a.props || {}).participantes_origen };
 }
 function qhFilaHtml(f) {
+  // una voz provisional (parece alguien, pero no es seguro) sigue sin nombre hasta confirmarlo; se dice a quién se parece
+  const parece = !f.i.provisional ? '' : f.i.usuario ? 'tu voz' : f.persona ? f.persona.nombre : '';
   return `<div class="qh-fila${f.poca ? ' poca' : ''}" role="listitem" data-h="${esc(f.h)}">
       <input type="checkbox" data-qh-sel aria-label="Elegir ${esc(spkLabel(f.h))} para juntarla con otras">
-      <span class="qh-quien">${spkChip(f.h)}<span class="qh-t muted">${fmtSecs(f.i.segundos || 0)} · ${qhPct(f)}</span></span>
+      <span class="qh-quien">${spkChip(f.h)}<span class="qh-t muted">${fmtSecs(f.i.segundos || 0)} · ${qhPct(f)}</span>${parece ? `<span class="qh-parece muted" title="Parece ${esc(parece)}, pero no es seguro">Parece ${esc(parece)}</span>` : ''}</span>
       <button type="button" class="btn sm ghost qh-oir" data-qh-oir aria-label="Oír 5 segundos de ${esc(spkLabel(f.h))}" title="Oír unos 5 segundos de esta voz (la página no se mueve)">${I.play}Oír</button>
       ${f.tu ? `<span class="qh-yo muted">Tú <small>(para cambiarlo, clic en la etiqueta)</small></span>`
-        : `<input class="input qh-nombre" data-qh-nombre value="${esc(f.nombre)}" placeholder="${f.poca ? 'Sin nombre (habla poco)' : '¿Quién es?'}" list="qhSugs" autocomplete="off" spellcheck="false" aria-label="Nombre de ${esc(spkLabel(f.h))}">
+        : `<input class="input qh-nombre" data-qh-nombre value="${esc(f.nombre)}" placeholder="${parece && !f.i.usuario ? `¿Es ${esc(parece)}?` : parece ? '¿Eres tú?' : f.poca ? 'Sin nombre (habla poco)' : '¿Quién es?'}" list="qhSugs" autocomplete="off" spellcheck="false" aria-label="Nombre de ${esc(spkLabel(f.h))}">
       <label class="chk qh-rec"><input type="checkbox" data-qh-rec> Recordar</label>
       <button type="button" class="btn sm" data-qh-guardar>Guardar</button>`}
     </div>`;
@@ -198,7 +215,7 @@ function qhBloqueHtml(a, s) {
     ${pocas.length ? `<details class="qh-pocas"${S.qhPocas === a.path ? ' open' : ''}><summary>${pocas.length === 1 ? '1 voz habla' : `${pocas.length} voces hablan`} poco <span class="muted">(menos de 10 s o del ${qhUmbral(s)} % del tiempo): se quedan sin nombre</span></summary>
       <div class="qh-lista" role="list">${pocas.map(qhFilaHtml).join('')}</div></details>` : ''}
     <datalist id="qhSugs">${sug.todas.map(n => `<option value="${esc(n)}"${sug.proy[fold(n)] ? ` label="${esc(sug.proy[fold(n)])}"` : ''}>`).join('')}</datalist>
-    <label class="chk sub qh-consent hidden"><input type="checkbox" id="qhConsent"> Tengo el consentimiento de las personas que marco con «Recordar» para guardar su huella de voz en este PC</label>
+    <label class="chk sub qh-consent hidden"><input type="checkbox" id="qhConsent"> Tengo el consentimiento de la persona que marco con «Recordar» para guardar su huella de voz en este PC</label>
     <div class="qh-pie"><button type="button" class="btn sm" data-qh-unir disabled>Son la misma persona</button>
       <span class="muted qh-ayuda">Marca dos o más voces que la app ha separado y júntalas en una.</span></div>
     <div class="sp-estado hidden" role="status" aria-live="polite"></div>
@@ -551,13 +568,27 @@ function vzErroresHtml(st) {
   if (!es.length) return '';
   return `<div class="help vz-errores" style="margin-top:6px;color:var(--err)">${es.map(e => `⚠ No se pudo guardar la huella de ${esc(e.nombre || 'una persona')}${e.reunion ? ` (de «${esc(String(e.reunion).split('/').pop().replace(/\.[^.]+$/, ''))}»)` : ''}: ${esc(e.error || 'error desconocido')}. Vuelve a pulsar «Recordar» en esa reunión.`).join('<br>')}</div>`;
 }
+/* huellas guardadas con un modelo de voz anterior (`por_rehacer`): se rehacen solas desde el audio de sus reuniones; sin
+   ninguna huella (ni por rehacer) no se reconoce sola en otras reuniones. En la celda, corto; debajo de la tabla, una
+   línea que lo explica (vzHuellasAyuda) */
+const vzSinHuella = (x, st) => !x.huellas && !x.por_rehacer && !(st.huellas_guardando || []).includes(x.id);
+function vzHuellasNota(x, st) {
+  if (x.por_rehacer) return ` <span class="muted vz-rehacer">· ${x.por_rehacer} por rehacer</span>`;
+  return vzSinHuella(x, st) ? ' <span class="muted vz-sin-huella">· sin huella</span>' : '';
+}
+function vzHuellasAyuda(st) {
+  const ps = st.personas || [], txt = [];
+  if (ps.some(x => x.por_rehacer)) txt.push(`Las huellas «por rehacer» se guardaron con un modelo de voz anterior: ${esc(APP_NAME)} las rehace en segundo plano desde el audio de sus reuniones.`);
+  if (ps.some(x => x.por_rehacer || vzSinHuella(x, st))) txt.push('Una persona sin huella (o cuyas reuniones ya no tienen audio) no se reconoce sola en otras reuniones: pulsa «Recordar» en una reunión suya.');
+  return txt.length ? `<div class="help vz-huellas-ayuda" style="margin-top:6px">${txt.join(' ')}</div>` : '';
+}
 function bindVocesSettings(d) {
   let timer = null;
   const draw = st => {
     const m = $('#vzModels', d), p = $('#vzPeople', d);
     if (!m || !p) return;
     if (!st.enabled) { m.innerHTML = ''; return; }
-    if (st.available === false) m.innerHTML = `<span style="color:var(--err)">✖ La librería de voces (sherpa-onnx) no carga en este PC: vuelve a ejecutar INSTALAR.bat. ${esc(st.why || '')}</span>`;
+    if (st.available === false) m.innerHTML = `<span style="color:var(--err)">✖ La librería de voces (sherpa-onnx) no carga en este PC: vuelve a ejecutar INSTALAR.bat.</span>${st.why ? `<details class="vz-why"><summary>Detalle técnico</summary><code>${esc(st.why)}</code></details>` : ''}`;
     else if (st.models.downloading) m.innerHTML = `${esc(st.models.stage || 'Descargando modelos…')} ${Math.round((st.models.frac || 0) * 100)} %`;
     else if (st.models.error) m.innerHTML = `<span style="color:var(--err)">✖ No se pudieron descargar los modelos: ${esc(st.models.error)}</span> <button class="btn ghost sm" type="button" id="vzRetry">Reintentar</button>`;
     else if (st.models.ready) m.innerHTML = `<span style="color:var(--ok)">✓ Modelos listos</span> · se guardan en %LOCALAPPDATA%\\AudiosApp\\models\\voces`;
@@ -568,9 +599,9 @@ function bindVocesSettings(d) {
         <td><input class="input sm" data-vzname="${esc(x.id)}" value="${esc(x.nombre)}" spellcheck="false"></td>
         <td>${x.es_usuario ? '✓' : `<button class="btn ghost sm" type="button" data-vzme="${esc(x.id)}" title="Esta persona soy yo">Soy yo</button>`}</td>
         <td>${vzProyectoHtml(x)}</td>
-        <td>${x.huellas}${(st.huellas_guardando || []).includes(x.id) ? ' <span class="muted vz-guardando" title="Se está calculando su huella de voz en segundo plano">· guardando…</span>' : ''}${x.mezcla ? ' <span class="vz-mix" title="Sus huellas no se parecen entre sí: puede llevar la voz de otra persona. Olvídala y vuelve a guardarla desde una reunión.">⚠</span>' : ''}</td><td>${x.ultima ? esc(x.ultima.slice(0, 10)) : '—'}</td>
+        <td>${x.huellas}${vzHuellasNota(x, st)}${(st.huellas_guardando || []).includes(x.id) ? ' <span class="muted vz-guardando" title="Se está calculando su huella de voz en segundo plano">· guardando…</span>' : ''}${x.mezcla ? ' <span class="vz-mix" title="Sus huellas no se parecen entre sí: puede llevar la voz de otra persona. Olvídala y vuelve a guardarla desde una reunión.">⚠</span>' : ''}</td><td>${x.ultima ? esc(x.ultima.slice(0, 10)) : '—'}</td>
         <td><button class="btn ghost sm danger" type="button" data-vzforget="${esc(x.id)}">Olvidar</button></td></tr>`).join('')}</table>
-      ${vzErroresHtml(st)}
+      ${vzHuellasAyuda(st)}${vzErroresHtml(st)}
       ${ps.some(x => x.es_usuario && x.mezcla) ? '<div class="help" style="margin-top:6px;color:var(--err)">⚠ Tu persona tiene huellas que no se parecen entre sí: puede llevar la voz de otra persona (pasaba al poner nombre a un «Tú» antes del 07/11/2026). Mientras, tu voz no se reconoce sola: se pregunta. Pulsa «Olvidar» en tu fila y, en tu próxima reunión, «Soy yo» con «Recordar».</div>' : ''}
       <div class="row" style="margin-top:8px"><button class="btn ghost sm danger" type="button" id="vzForgetAll">Olvidar todas</button></div>` : '<div>Todavía no hay personas guardadas: aparecerán cuando pongas nombre a un hablante en una reunión y pulses «Recordar».</div>'}
       <div style="margin-top:8px">Qué se guarda y dónde: por reunión, <code>&lt;grabación&gt;.hablantes.json</code> junto al audio (tramos y «Persona N», sin datos de voz); las huellas de voz (vectores de 192 números por persona, máximo 5) solo en <code>%LOCALAPPDATA%\\AudiosApp\\voces.json</code>, cifrado con la cuenta de Windows y fuera de OneDrive. Son datos biométricos: guarda huellas solo con el consentimiento de cada persona; olvidarlas las borra de verdad. Nada se envía a la nube${st.store_error ? `<br><span style="color:var(--err)">voces.json no se pudo leer y se apartó (${esc(st.store_error)})</span>` : ''}.</div>`;

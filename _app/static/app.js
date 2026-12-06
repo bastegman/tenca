@@ -505,7 +505,11 @@ function onRecChange() {
 /* ---------------------------------------------------------------- franjas fijas: Tenca no responde y grabación cortada */
 function franjasEl() {
   let el = $('#franjas');
-  if (!el) { el = document.createElement('div'); el.id = 'franjas'; el.className = 'franjas'; el.setAttribute('role', 'alert'); document.body.prepend(el); }
+  if (!el) {
+    el = document.createElement('div'); el.id = 'franjas'; el.className = 'franjas'; el.setAttribute('role', 'alert'); document.body.prepend(el);
+    // su alto, para que la página empiece debajo y no tapen su cabecera (app.css, .main::before)
+    new ResizeObserver(() => document.documentElement.style.setProperty('--franjas-h', el.offsetHeight + 'px')).observe(el);
+  }
   return el;
 }
 function franja(id, html) {
