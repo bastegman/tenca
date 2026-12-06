@@ -23,7 +23,7 @@ import unittest
 from datetime import datetime
 from unittest import mock
 
-from support import APP, TempTree, server, srt_text
+from support import APP, REPO, TempTree, server, srt_text
 import calendario  # noqa: E402
 import recording  # noqa: E402
 import window  # noqa: E402
@@ -782,6 +782,83 @@ class VentanaRealTests(unittest.TestCase):
         (l2, t2, r2, b2), _, _ = self.rect_y_area(hwnd)
         self.assertEqual((l2, t2, r2 - l2, b2 - t2), normal, self.read_log()[-2000:])
 
+    def test_maximizada_y_minimizada_vuelve_maximizada(self):
+        """Maximizada y luego minimizada a la barra de tareas, y cerrada así con la X: ventana.json dice «maximizada»
+        (GetWindowPlacement) con el tamaño normal de antes de maximizar, y el siguiente arranque la abre maximizada."""
+        ctypes.windll.user32.SetProcessDPIAware()  # como la app: mismos px para comparar
+        self.start()
+        hwnd = int(self.wait_log(r"ventana abierta \(WebView2; hwnd (\d+)\)").group(1))
+        u = ctypes.WinDLL("user32")
+        for fn in (u.IsWindowVisible, u.IsZoomed, u.IsIconic):
+            fn.argtypes = [ctypes.c_void_p]
+        self.assertTrue(self.esperar(lambda: u.IsWindowVisible(hwnd)), self.read_log()[-3000:])
+        time.sleep(3)  # que la página termine de cargar
+        # window.geometria() da por hecho que la ventana es «system DPI aware» (pywebview: SetProcessDPIAware): un DPI
+        # para todos los monitores, el del sistema, y px virtuales en los de otro escalado (test_arranque_tamano,
+        # test_monitores_con_escalado_distinto). Si pywebview cambia a «per monitor», esto lo dice
+        u.GetWindowDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        u.GetWindowDpiAwarenessContext.restype = ctypes.c_void_p
+        u.GetAwarenessFromDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        conciencia = u.GetAwarenessFromDpiAwarenessContext(u.GetWindowDpiAwarenessContext(hwnd))
+        self.assertEqual(conciencia, 1, "DPI_AWARENESS_SYSTEM_AWARE")
+        (l, t, r, b), _, _ = self.rect_y_area(hwnd)
+        normal = (l, t, r - l, b - t)
+        self.send(hwnd, 0x0112, 0xF030, 0)  # SC_MAXIMIZE
+        self.assertTrue(self.esperar(lambda: u.IsZoomed(hwnd)), self.read_log()[-3000:])
+        self.send(hwnd, 0x0112, 0xF020, 0)  # SC_MINIMIZE
+        self.assertTrue(self.esperar(lambda: u.IsIconic(hwnd)), self.read_log()[-3000:])
+        ok, _ = self.send(hwnd, 0x0112, 0xF060, 0)  # la X (desde la barra de tareas): oculta y guarda
+        self.assertTrue(ok)
+        json_path = os.path.join(self.data, "ventana.json")
+        self.assertTrue(self.esperar(lambda: os.path.isfile(json_path)), self.read_log()[-3000:])
+        with open(json_path, encoding="utf-8") as f:
+            guardada = json.load(f)
+        self.assertEqual((guardada["x"], guardada["y"], guardada["ancho"], guardada["alto"], guardada["max"]),
+                         normal + (True,), guardada)
+        self.assertEqual(self.http("/api/apagar", b"{}").get("ok"), True)
+        self.assertEqual(self.p.wait(30), 0, self.read_log()[-3000:])
+        self.out.close()
+        self.out = open(os.path.join(self.data, "consola-2.txt"), "wb")
+        self.start()
+        hwnd = int(self.wait_log(r"ventana abierta \(WebView2; hwnd (\d+)\)").group(1))
+        self.wait_log(r"ventana: \d+×\d+ en .* maximizada \(guardada")
+        self.assertTrue(self.esperar(lambda: u.IsZoomed(hwnd)), self.read_log()[-3000:])
+
+    def test_cerrar_la_consola_apaga_en_orden(self):
+        """Con consola (Tenca.bat, modo diagnóstico): cerrar su ventana apaga como Ajustes > Apagar dentro de los 5 s
+        que da Windows (borra sesion.token y escribe «apagado»); antes Windows mataba el proceso a medias y la sesión
+        siguiente decía «terminó sin apagar»."""
+        code = (
+            "import ctypes, os, sys\n"
+            "sys.path.insert(0, os.getcwd())\n"
+            "datos = sys.argv[sys.argv.index('--data') + 1]\n"
+            "with open(os.path.join(datos, 'consola.hwnd'), 'w') as f:\n"
+            "    f.write(str(ctypes.windll.kernel32.GetConsoleWindow()))\n"
+            "sys.argv = [os.path.join(os.getcwd(), 'server.py')] + sys.argv[1:]\n"
+            "import server\n"
+            "server.main()\n")
+        self.p = subprocess.Popen([sys.executable, "-c", code, "--port", str(self.port), "--data", self.data],
+                                  cwd=APP, stdout=self.out, stderr=subprocess.STDOUT,
+                                  creationflags=subprocess.CREATE_NEW_CONSOLE)
+        self.wait_log(r"con consola: cerrarla apaga la app")
+        with open(os.path.join(self.data, "consola.hwnd"), encoding="utf-8") as f:
+            hwnd = int(f.read() or 0)
+        if not hwnd:
+            self.skipTest("sin ventana de consola propia (terminal sin conhost)")
+        self.wait_log(r"ventana abierta \(WebView2; hwnd \d+\)")
+        time.sleep(2)
+        self.assertTrue(os.path.isfile(os.path.join(self.data, "sesion.token")))
+        ctypes.windll.user32.PostMessageW(ctypes.c_void_p(hwnd), 0x0010, 0, 0)  # WM_CLOSE: la X de la consola
+        try:
+            rc = self.p.wait(30)
+        except subprocess.TimeoutExpired:
+            self.fail("la app no ha terminado al cerrar la consola:\n" + self.read_log()[-3000:])
+        log = self.read_log()
+        self.assertIn("se cierra la consola: se apaga como desde Ajustes", log, log[-3000:])
+        self.assertIn("apagando (consola cerrada)", log, log[-3000:])
+        self.assertFalse(os.path.isfile(os.path.join(self.data, "sesion.token")), log[-3000:])
+        self.assertEqual(rc, 0, log[-3000:])  # lo termina el apagado (os._exit(0)), no Windows a los 5 s
+
     def test_bandeja_la_x_oculta_y_el_icono_la_vuelve_a_abrir(self):
         """Ítem 2: con la ventana propia, la app tiene icono en la bandeja. La X la oculta sin el aviso de
         la página (la primera vez, un globo en el icono) y la app sigue; un clic en el icono la vuelve a enseñar; al
@@ -817,6 +894,85 @@ class VentanaRealTests(unittest.TestCase):
 
     def test_doble_apertura_con_la_ventana_sin_ensenar(self):
         self.doble_apertura("start", CHULETA_LENTO_INIT="0", CHULETA_LENTO_START="9")
+
+
+# ----------------------------------------------------------------------------- ABRIR TENCA.bat sin consola
+
+class AbrirTencaBatTests(unittest.TestCase):
+    """ABRIR TENCA.bat abre Tenca con pythonw.exe, sin la consola «Tenca - servidor…» todo el rato (lo que «parece de
+    terminal»); sin pythonw.exe, como antes (_app\\Tenca.bat, que es el modo con mensajes)."""
+
+    def leer(self, *rel):
+        with open(os.path.join(REPO, *rel), "rb") as f:
+            return f.read()
+
+    def test_usa_pythonw_y_si_no_lo_de_antes(self):
+        bat = self.leer("ABRIR TENCA.bat")
+        self.assertEqual(bat, self.leer("_app", "export", "ABRIR TENCA.bat"))
+        bat.decode("ascii")  # cmd lee el .bat con la página de códigos de la consola: nada fuera de ASCII
+        self.assertNotIn(b"\n", bat.replace(b"\r\n", b""))
+        lineas = bat.decode("ascii").split("\r\n")
+        arranque = [i for i, l in enumerate(lineas) if 'start "" /d "%~dp0_app" "%PYW%"' in l]
+        respaldo = [i for i, l in enumerate(lineas) if l == 'call "%~dp0_app\\Tenca.bat" %*']
+        self.assertEqual(len(arranque), 1, lineas)
+        self.assertEqual(len(respaldo), 1, lineas)
+        self.assertLess(arranque[0], respaldo[0])
+        self.assertIn("pythonw.exe", bat.decode("ascii"))
+        self.assertIn('"%~dp0_app\\server.py" %*', lineas[arranque[0]])
+
+    @unittest.skipUnless(WIN, "solo Windows (cmd.exe)")
+    def test_de_verdad_abre_con_pythonw_y_cmd_no_se_queda(self):
+        pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        if not os.path.isfile(pyw):
+            self.skipTest("este Python no tiene pythonw.exe")
+        tmp = tempfile.mkdtemp(prefix="tenca-abrir-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        raiz = os.path.join(tmp, "Tenca (prueba)")
+        shutil.copytree(APP, os.path.join(raiz, "_app"), ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copyfile(os.path.join(REPO, "ABRIR TENCA.bat"), os.path.join(raiz, "ABRIR TENCA.bat"))
+        with open(os.path.join(raiz, "_app", "python.txt"), "w", encoding="ascii") as f:
+            f.write(sys.executable)
+        datos, port = os.path.join(tmp, "datos"), free_port()
+        os.makedirs(datos)
+        t0 = time.time()
+        # sin tuberías: la app (start) heredaría su extremo y run() esperaría a que se cerrara
+        r = subprocess.run(f'"ABRIR TENCA.bat" --no-browser --port {port} --data "{datos}"', shell=True, cwd=raiz,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(r.returncode, 0)
+        self.assertLess(time.time() - t0, 30)  # cmd no espera a la app: su ventana se va
+        log_path, pid = os.path.join(datos, "server.log"), None
+        fin = time.time() + 90
+        while time.time() < fin and pid is None:
+            try:
+                with open(log_path, encoding="utf-8", errors="replace") as f:
+                    m = re.search(r"arranque · .* pid (\d+)", f.read())
+                pid = int(m.group(1)) if m else None
+            except OSError:
+                pass
+            time.sleep(0.5)
+        self.assertIsNotNone(pid, "la app no ha arrancado")
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = wintypes.HANDLE
+        h = k.OpenProcess(0x1000 | 0x00100000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE
+        self.assertTrue(h)
+        try:
+            buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+            self.assertTrue(k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)))
+            self.assertEqual(os.path.basename(buf.value).lower(), "pythonw.exe", buf.value)
+            import urllib.request
+            with open(os.path.join(datos, "sesion.token"), encoding="utf-8") as f:
+                token = f.read().strip()
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/apagar", data=b"{}", method="POST",
+                                         headers={"X-Chuleta-Token": token, "X-Audios": "1",
+                                                  "Content-Type": "application/json"})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10) as resp:
+                self.assertTrue(json.load(resp).get("ok"))
+            self.assertEqual(k.WaitForSingleObject(h, 30000), 0)  # WAIT_OBJECT_0: ha terminado
+        finally:
+            if k.WaitForSingleObject(h, 0) != 0:
+                k.TerminateProcess(h, 1)
+            k.CloseHandle(h)
 
 
 # ----------------------------------------------------------------------------- P1-12 · correcciones de la transcripción

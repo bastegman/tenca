@@ -43,6 +43,7 @@ from diagnostico import (  # noqa: F401 (fachada: server.X sigue valiendo)
     DIAG_CHECKS, DIAG_CODES, diag_codes, diag_exceptions, DIAG_FREE, _DIAG_HEAD, _DIAG_INNER, diag_line, DIAG_LINES,
     DIAG_MAX, _diag_meeting_app, DIAG_MODELS, _DIAG_RX, _diag_rx, _diag_value, KEY_LIKE, masked, scrub)
 from inicio_windows import arranque_de_windows  # «Arrancar con Windows» sin abrir la ventana (04/12/2026)
+from inicio_windows import aviso_en_marcha  # y, sin ventana propia, un aviso de que esta en marcha
 from inicio_windows import (  # noqa: F401 (fachada: server.X sigue valiendo)
     inicio_windows_al_dia, inicio_windows_leer, inicio_windows_poner, _lnk_apunta_a, _lnk_cadenas, shell_folder,
     _startup_antiguos, STARTUP_APPROVED, _startup_aprobado_copiar, _startup_lnks, _startup_quitar)
@@ -61,8 +62,8 @@ from instancia import (  # noqa: F401 (fachada: server.X sigue valiendo)
     retire_other_version, show_running, start_session, _UI_LOCK, _UI_OPENED, UI_REOPEN_GAP, ui_url, wait_instance,
     _wait_port_free, write_token)
 from apagado import (  # noqa: F401 (fachada: server.X sigue valiendo)
-    apagando, arranca, ask_yes_no, esperar_salida, make_tray, schedule_shutdown, shutdown, tell, tray_abrir,
-    tray_balloon, tray_estado, tray_grabar, tray_salir)
+    apagando, arranca, ask_yes_no, esperar_salida, make_tray, poner_cierre_de_consola, schedule_shutdown, shutdown,
+    tell, tray_abrir, tray_balloon, tray_estado, tray_grabar, tray_salir)
 from biblioteca import (  # noqa: F401 (fachada: server.X sigue valiendo)
     apply_edits, _CARPETAS, _CARPETAS_LOCK, carpetas_reunion, CarpetasReunion, clean_icon, CLOUD_TEXT_LOCK, CloudText,
     COMPLETE, Complete, DATE_RE, dump_notes, Durations, ICON_BAD, ICON_MAX, IDIOMA_RE, is_partial, Library, LINK_DEPTH,
@@ -583,6 +584,7 @@ def main():
                                             tray=make_tray(ico), oculta=oculta)
     _compartir("WINDOW")
     inicio_windows_al_dia()
+    poner_cierre_de_consola()  # con Tenca.bat (consola): cerrarla apaga en orden, no a medias
     if WINDOW is not None and WINDOW.available:
         # la ventana propia exige el hilo principal: el servidor pasa a un hilo y aqui se bloquea hasta apagar
         threading.Thread(target=srv.serve_forever, daemon=True, name="http").start()
@@ -598,6 +600,7 @@ def main():
             if oculta and not mostrar_pedido(DATA_DIR):
                 log("no se pudo crear la ventana propia (detalle arriba); arranque con Windows: no se abre nada (el "
                     "acceso directo la abre en Edge)")
+                aviso_en_marcha()
             else:
                 log("no se pudo abrir la ventana propia (detalle arriba): se abre en Edge")
                 open_ui(inicio=True)
@@ -611,6 +614,7 @@ def main():
     _compartir("WINDOW")
     if oculta and not no_browser and not mostrar_pedido(DATA_DIR):
         log("arranque con Windows: sin ventana propia, no se abre Edge (el acceso directo la abre)")
+        aviso_en_marcha()
     elif not no_browser:
         threading.Timer(0.3, open_ui, kwargs={"inicio": True}).start()
     try:

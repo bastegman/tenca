@@ -378,8 +378,9 @@ El detalle de cada pantalla. `LEEME.txt`, el que va en el zip, cabe en una panta
   Tenca funciona igual; para quitarla: clic derecho en _app\desinstalar.ps1 > "Ejecutar con
   PowerShell".
 - Registro del desinstalador: %TEMP%\tenca-desinstalar.log.
-- Si el acceso directo no abre nada, ABRIR TENCA.bat arranca la app con una ventana de consola
-  donde se ven los mensajes (ciérrala para apagar).
+- ABRIR TENCA.bat abre Tenca sin ventana de consola, como el acceso directo. Si no abre nada,
+  _app\Tenca.bat la arranca con una ventana de consola donde se ven los mensajes (ciérrala para
+  apagar).
 - Para pedir ayuda: ⚙ Ajustes > Ayuda > "Copiar diagnóstico" copia solo datos técnicos: la
   versión, el sistema, el motor y el modelo y, de las últimas líneas del registro, lo fijo de
   cada mensaje con sus cifras y códigos de error. Los nombres de reuniones, carpetas y personas

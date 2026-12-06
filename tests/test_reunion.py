@@ -617,6 +617,38 @@ class AvisoCerrarTests(unittest.TestCase):
         self.assertEqual(a.resultado, "elegir")
         self.assertEqual(a.subs, ["Abriendo la tarjeta de grabar…", f"La tarjeta está abierta en {aviso.APP_NAME}"])
 
+    def test_cambiar_sin_ventana_propia_con_edge_delante_no_lo_dice(self):
+        """Si la app ha podido traer delante la ventana de Edge (instancia.traer_edge), el aviso se cierra sin más."""
+        self.srv.respuesta = {"ok": True, "abierta": True, "delante": True, "tarjeta": 1}
+        a = self.doble("")
+        a.subs = []
+        a.sub = lambda texto, color=None: a.subs.append(texto)
+        for m in ("_sin_cambiar", "_elegir", "_error"):
+            setattr(a, m, getattr(aviso.Aviso, m).__get__(a))
+        aviso.Aviso.elegir(a)
+        fin = time.time() + 10
+        while a.resultado is None and time.time() < fin:
+            time.sleep(0.05)
+        self.assertEqual(a.resultado, "elegir")
+        self.assertEqual(a.subs, ["Abriendo la tarjeta de grabar…"])
+
+
+class VentanaDeEdgeTests(unittest.TestCase):
+    """Sin ventana propia, la de Edge con la interfaz se reconoce por su título (el de la página) y su clase."""
+
+    def test_es_ventana_de_edge(self):
+        import instancia
+        si = [("Tenca", "Chrome_WidgetWin_1"), ("(42 %) Tenca", "Chrome_WidgetWin_1"),
+              ("Tenca · apagada", "Chrome_WidgetWin_1")]
+        no = [("Tenca", "CabinetWClass"), ("Tenca - Personal: Microsoft Edge", "Chrome_WidgetWin_1"),
+              ("Mi Tenca", "Chrome_WidgetWin_1"), ("", "Chrome_WidgetWin_1"), (None, None)]
+        for t, c in si:
+            self.assertTrue(instancia.es_ventana_de_edge(t, c, "Tenca"), t)
+        for t, c in no:
+            self.assertFalse(instancia.es_ventana_de_edge(t, c, "Tenca"), (t, c))
+        if not instancia.WINDOWS:
+            self.assertFalse(instancia.traer_edge())
+
 
 class FakeProc:
     def __init__(self, cmd, **kw):
@@ -750,8 +782,11 @@ class ElegirAlEmpezarTests(unittest.TestCase):
         self.assertEqual((r["tarjeta"], self.mostradas), (1, [{}]))  # sin interfaz abierta: se trae la ventana
         self.assertEqual(self.a.rec_status({})["tarjeta"], 1)
         self.a.rec_status({"ui": "1"})  # la interfaz sondea: sin ventana propia (Edge), no se abre otro Edge
-        with unittest.mock.patch("app_grabar.WINDOW", None):
-            self.assertEqual(self.a.rec_elegir({"origen": "aviso"})["abierta"], True)
+        with unittest.mock.patch("app_grabar.WINDOW", None), \
+                unittest.mock.patch("app_grabar.traer_edge", return_value=True) as traer:
+            r = self.a.rec_elegir({"origen": "aviso"})
+        self.assertEqual((r["abierta"], r["delante"]), (True, True))  # su ventana de Edge, delante
+        traer.assert_called_once_with()
         self.assertEqual((self.a.rec_status({})["tarjeta"], len(self.mostradas)), (2, 1))
         with unittest.mock.patch("app_grabar.WINDOW", object()):  # con ventana propia, siempre se trae delante
             self.assertEqual(self.a.rec_elegir({})["tarjeta"], 3)

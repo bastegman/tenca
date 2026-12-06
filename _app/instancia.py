@@ -198,6 +198,55 @@ def allow_foreground(pid=None):
         return False
 
 
+def es_ventana_de_edge(titulo, clase, app=APP_NAME):
+    """¿Es la ventana de Edge (modo app) con la interfaz? Su titulo es el de la pagina: «Tenca», o «(42 %) Tenca»
+    con un trabajo en marcha; la clase, la de las ventanas de Chromium. Una carpeta «Tenca» del Explorador o una
+    pestana normal de Edge («Tenca - Perfil - Microsoft Edge») no lo son."""
+    t = str(titulo or "")
+    return clase == "Chrome_WidgetWin_1" and (t == app or (t.startswith("(") and t.endswith(") " + app))
+                                              or t == f"{app} · apagada")
+
+
+def traer_edge():
+    """Sin ventana propia: la de Edge con la interfaz, delante (restaurada si estaba minimizada). Windows lo deja si
+    quien acaba de recibir el clic ha cedido el permiso (el aviso flotante: aviso.ceder_primer_plano). True si queda
+    delante; solo Windows."""
+    if not WINDOWS:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.GetForegroundWindow.restype = wintypes.HWND
+        halladas = []
+
+        def cb(h, _l):
+            if u.IsWindowVisible(h):
+                titulo, clase = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(64)
+                u.GetWindowTextW(h, titulo, 256)
+                u.GetClassNameW(h, clase, 64)
+                if es_ventana_de_edge(titulo.value, clase.value):
+                    halladas.append(h)
+            return True
+        proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        u.EnumWindows.argtypes = [proc, wintypes.LPARAM]
+        u.EnumWindows(proc(cb), 0)
+        if not halladas:
+            return False
+        h = halladas[0]  # EnumWindows va de delante atras: la ultima que se uso
+        for fn in (u.IsIconic, u.ShowWindow, u.SetForegroundWindow):
+            fn.argtypes = [wintypes.HWND] + ([ctypes.c_int] if fn is u.ShowWindow else [])
+        if u.IsIconic(h):
+            u.ShowWindow(h, 9)  # SW_RESTORE
+        u.SetForegroundWindow(h)
+        delante = u.GetForegroundWindow() == h
+        log(f"   Edge con la interfaz: {'delante' if delante else 'Windows no la deja ponerse delante'}")
+        return bool(delante)
+    except Exception:
+        log_exc()
+        return False
+
+
 def ask_running_to_show(token=None):
     """Pide a la copia que ya corre que ensene su ventana (POST /api/mostrar) y le cede el primer plano. Devuelve su
     respuesta ({"ok": true} y, si su ventana aun se esta abriendo, "pending"; si ha abierto Edge, "browser") o None si

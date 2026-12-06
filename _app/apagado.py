@@ -4,8 +4,11 @@ ask_yes_no) y el apagado ordenado (shutdown).
 
 Salio tal cual de server.py al partirlo (15/11/2026); server.py lo reexporta. SERVER, WINDOW y DATA_DIR los fija
 main() al arrancar: server.py los copia aqui (server.COMPARTIDAS)."""
+import json
 import logging
 import os
+import subprocess
+import sys
 import threading
 import time
 
@@ -49,12 +52,21 @@ def tray_grabar():
             pass  # rec_toggle ya lo ha dicho (toast) y anotado
 
 
-def tell(titulo, texto):
+def tell(titulo, texto, de_tenca=False):
     """Aviso de Windows (MessageBox, delante de todo) desde un hilo cualquiera; fuera de Windows, al log. Para lo que no
-    puede quedarse en un globo de la bandeja (con «No molestar» Windows no los ensena)."""
+    puede quedarse en un globo de la bandeja (con «No molestar» Windows no los ensena). de_tenca: un texto corto (una
+    linea), con el aviso de Tenca (recording._aviso_de_tenca, una ventana propia: sale tambien con «No molestar»); si
+    no se puede, el MessageBox."""
     log(f"   aviso: {titulo}")
     if not WINDOWS:
         return
+    if de_tenca:
+        try:
+            from recording import _aviso_de_tenca  # aqui: recording ya lo ha cargado server
+            if _aviso_de_tenca(titulo, texto):
+                return
+        except Exception:
+            log_exc()
     try:
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, texto, titulo, 0x0 | 0x40 | 0x10000 | 0x40000)  # MB_OK, ICONINFORMATION
@@ -75,6 +87,32 @@ def ask_yes_no(titulo, texto):
         return False
 
 
+def pregunta_de_tenca(titulo, texto, boton, segundos=30):
+    """Una pregunta Si/No con el aviso de Tenca (aviso.py --pregunta: la cabecera con el pajaro, el tema de los avisos y
+    un boton que dice si; la ✕ o el tiempo dicen no), en vez del MessageBox de Windows, que no parecia de Tenca.
+    Espera la respuesta. True o False, o None si no se ha podido ensenar (sin tkinter o
+    sin escritorio): entonces, el de Windows. Titulo y texto, de una linea."""
+    try:
+        from recording import AVISO_ASPECTO, AVISO_OCULTAR, tk_disponible  # aqui: recording ya lo ha cargado server
+        if not tk_disponible():
+            return None
+        app_dir = os.path.dirname(os.path.abspath(__file__))
+        r = subprocess.run(
+            [sys.executable, os.path.join(app_dir, "aviso.py"), "--pregunta", f"--titulo={titulo}", f"--sub={texto}",
+             f"--boton={boton}", "--segundos", str(segundos), f"--aspecto={AVISO_ASPECTO[0]}"]
+            + (["--ocultar-captura"] if AVISO_OCULTAR[0] else []), cwd=app_dir, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=segundos + 30,
+            creationflags=0x08000000 if WINDOWS else 0)  # CREATE_NO_WINDOW
+        res = json.loads(r.stdout.strip().splitlines()[-1]).get("resultado")
+    except Exception:  # sin respuesta (timeout, sin python, salida rota): la de Windows
+        log_exc()
+        return None
+    if res in ("si", "cerrar", "tiempo"):
+        log(f"   pregunta «{titulo}»: {'sí' if res == 'si' else 'no'} (aviso de {APP_NAME})")
+        return res == "si"
+    return None
+
+
 def tray_salir():
     """«Salir» del icono de la bandeja: el mismo apagado que Ajustes > Apagar (App.apagar). Grabando, no (un globo lo
     dice); con trabajos en marcha, la misma pregunta que la pagina antes de apagar."""
@@ -83,15 +121,20 @@ def tray_salir():
         return
     if a.rec and a.rec.alive():
         log("   salir desde la bandeja: está grabando, no se sale")
-        tell(f"{APP_NAME} está grabando", "Para la grabación antes de salir (Ctrl+Alt+R o su botón Parar).")
+        tell(f"{APP_NAME} está grabando", "Párala antes de salir (Ctrl+Alt+R).", de_tenca=True)
         return
     n = tray_estado()["trabajos"]
-    if n and not ask_yes_no(f"Salir de {APP_NAME}",
+    if n:
+        si = pregunta_de_tenca(f"Hay {n} trabajo{'s' if n != 1 else ''} en marcha",
+                               "Se cancelan. Podrás relanzarlos.", "Salir") if WINDOWS else None
+        if si is None:  # sin el aviso de Tenca: el Si/No de Windows, con todo el texto
+            si = ask_yes_no(f"Salir de {APP_NAME}",
                             f"Hay {n} trabajo{'s' if n != 1 else ''} en marcha (transcripciones o resúmenes): se "
                             "cancelan (lo ya escrito se conserva) y podrás relanzarlos al volver.\n\n"
-                            f"¿Salir de {APP_NAME}?"):
-        log("   salir desde la bandeja: cancelado (trabajos en marcha)")
-        return
+                            f"¿Salir de {APP_NAME}?")
+        if not si:
+            log("   salir desde la bandeja: cancelado (trabajos en marcha)")
+            return
     try:
         a.apagar({"origen": "bandeja"})
     except ApiError as e:  # ha empezado a grabar entretanto
@@ -190,6 +233,49 @@ def shutdown(reason, exit_fn=os._exit):
     log("apagado")
     logging.shutdown()
     exit_fn(0)
+
+
+CTRL_CLOSE_EVENT = 2  # se cierra la ventana de la consola (la X de Tenca.bat): Windows da 5 s y termina el proceso
+_CONSOLA = [None]  # el manejador puesto (ctypes no debe soltarlo mientras viva el proceso)
+
+
+def cierre_de_consola(evento, apagar=None):
+    """El manejador de SetConsoleCtrlHandler: al cerrar la consola (Tenca.bat, modo diagnostico), el apagado ordenado
+    de Ajustes > Apagar, en vez de que Windows mate el proceso a medias (y la siguiente sesion diga «termino sin
+    apagar»). Ctrl+C y los demas, como siempre (False: los atiende Python). Corre en un hilo que crea Windows."""
+    if evento != CTRL_CLOSE_EVENT:
+        return False
+    if apagando():  # ya se estaba apagando (Ajustes, la bandeja): que termine ese, dentro de los 5 s de Windows
+        time.sleep(4.5)
+        return True
+    try:
+        log("se cierra la consola: se apaga como desde Ajustes")
+        (apagar or shutdown)("consola cerrada")
+    except Exception:
+        log_exc()
+    return True
+
+
+def poner_cierre_de_consola():
+    """En main, con LA app arrancada: solo si este proceso tiene consola (python.exe con Tenca.bat; con pythonw.exe no
+    hay). True si queda puesto."""
+    if not WINDOWS or _CONSOLA[0] is not None:
+        return False
+    try:
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        if not k.GetConsoleWindow():
+            return False
+        manejador = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)(lambda ev: 1 if cierre_de_consola(ev) else 0)
+        k.SetConsoleCtrlHandler.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        if not k.SetConsoleCtrlHandler(manejador, 1):
+            return False
+        _CONSOLA[0] = manejador
+        log("   con consola: cerrarla apaga la app como Ajustes > Apagar")
+        return True
+    except Exception:
+        log_exc()
+        return False
 
 
 def schedule_shutdown(reason, delay=0.5):

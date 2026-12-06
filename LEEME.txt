@@ -30,7 +30,7 @@ DÓNDE QUEDA TODO
 
 SI ALGO FALLA
   - INSTALAR.bat se puede volver a ejecutar sin problema.
-  - Si el acceso directo no abre nada, ABRIR TENCA.bat la arranca con una ventana de mensajes.
+  - Si el acceso directo no abre nada, _app\Tenca.bat la arranca con una ventana de mensajes.
   - Si no consigue descargar las librerías, suele ser el proxy de la red: prueba con otra red.
   - Para pedir ayuda: ⚙ Ajustes > Ayuda > "Copiar diagnóstico" (solo datos técnicos; revísalo
     antes de pegarlo).

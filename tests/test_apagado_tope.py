@@ -111,5 +111,43 @@ class HiloPrincipalTests(unittest.TestCase):
         self.assertIn("esperar_salida()", main[main.index("srv.serve_forever()\n"):])
 
 
+class CierreDeConsolaTests(unittest.TestCase):
+    """Cerrar la consola de Tenca.bat (modo diagnóstico) apaga en orden, como Ajustes > Apagar: si no, Windows mataba
+    el proceso a medias y la sesión siguiente decía «terminó sin apagar». Ctrl+C y lo demás, como siempre."""
+
+    def test_cerrar_la_consola_apaga_en_orden(self):
+        apagar = mock.Mock()
+        with mock.patch.object(apagado, "log"):
+            self.assertTrue(apagado.cierre_de_consola(apagado.CTRL_CLOSE_EVENT, apagar))
+        apagar.assert_called_once_with("consola cerrada")
+
+    def test_ctrl_c_y_los_demas_como_siempre(self):
+        apagar = mock.Mock()
+        for ev in (0, 1, 5, 6):  # Ctrl+C, Ctrl+Pausa, cerrar sesión, apagar (estos dos llegan por la ventana)
+            self.assertFalse(apagado.cierre_de_consola(ev, apagar))
+        apagar.assert_not_called()
+
+    def test_si_ya_se_apagaba_no_se_apaga_otra_vez(self):
+        apagar = mock.Mock()
+        apagado._APAGANDO.set()
+        self.addCleanup(apagado._APAGANDO.clear)
+        with mock.patch.object(apagado.time, "sleep") as dormir:
+            self.assertTrue(apagado.cierre_de_consola(apagado.CTRL_CLOSE_EVENT, apagar))
+        apagar.assert_not_called()
+        dormir.assert_called_once()
+
+    def test_un_error_al_apagar_no_se_escapa(self):
+        with mock.patch.object(apagado, "log"), mock.patch.object(apagado, "log_exc") as log_exc:
+            self.assertTrue(apagado.cierre_de_consola(apagado.CTRL_CLOSE_EVENT, mock.Mock(side_effect=OSError)))
+        log_exc.assert_called_once()
+
+    def test_sin_consola_o_fuera_de_windows_no_se_pone(self):
+        if not apagado.WINDOWS:
+            self.assertFalse(apagado.poner_cierre_de_consola())
+        src = codigo_del_servidor()
+        main = src[src.index("def main():"):]
+        self.assertIn("poner_cierre_de_consola()", main[:main.index("WINDOW.run()")])
+
+
 if __name__ == "__main__":
     unittest.main()
