@@ -19,3 +19,6 @@ LEEME.txt text eol=crlf
 *.aiff binary
 *.mp4 binary
 *.3gp binary
+# el lanzador de macOS (mac/Tenca.app.zip) y su icono: con firma ad-hoc, un byte distinto es otra app para macOS
+*.zip binary
+*.icns binary

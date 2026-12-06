@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>es</string>
+	<key>CFBundleDisplayName</key>
+	<string>Tenca</string>
+	<key>CFBundleExecutable</key>
+	<string>Tenca</string>
+	<key>CFBundleIconFile</key>
+	<string>Tenca</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.bastegman.tenca</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Tenca</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1</string>
+	<key>CFBundleSignature</key>
+	<string>????</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Tenca graba lo que suena en el Mac (la voz de los demás en la llamada) para transcribir tus reuniones, en este Mac o en la nube según tus ajustes.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Tenca lee tu calendario para proponer el nombre de la reunión que grabas.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Tenca lee tu calendario para proponer el nombre de la reunión que grabas.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Tenca recibe por la red local los audios que subes desde el móvil.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Tenca graba tu micrófono para transcribir tus reuniones, en este Mac o en la nube según tus ajustes.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+</dict>
+</plist>

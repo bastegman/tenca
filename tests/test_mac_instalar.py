@@ -1,0 +1,473 @@
+# -*- coding: utf-8 -*-
+"""Instalador de una línea para macOS (mac/instalar.sh) y arranque en Python (mac/arranque.py).
+
+- Estático (Linux, Windows y Mac): las dos líneas LANZADOR_* que lee mac/comprobar_app.py, uv fijado con sus dos
+  sha256, nada de herramientas que pidan contraseña, quiten la cuarentena o compilen o firmen, nada escrito fuera del
+  HOME, sh POSIX (`sh -n` y `dash -n` si están) y la llamada final que protege de una descarga cortada.
+- Las salidas tempranas del instalador (sha inválido, macOS viejo, avisos de 13 y 14.0-14.3, ganchos mal puestos), con
+  un HOME temporal que tiene que quedar vacío: sin red.
+- arranque.py con un HOME temporal: el entorno, SIGUSR1 ignorada, la salida 3 sin server.py y el execv (con un doble
+  y, en POSIX, de verdad: mismo PID y la señal sigue ignorada en el servidor).
+- Solo en macOS y con TENCA_PRUEBA_INSTALAR=1: la instalación real (descarga uv y Python) con HOME en un temporal, el
+  código desde un tar local con la carpeta nombrada como la de codeload y un Tenca.app falso; luego una actualización,
+  un cambio de lanzador y dos fallos que no deben tocar nada.
+"""
+import contextlib
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+# Sin importar support: estos tests no necesitan el servidor y así no cargan _app/
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MAC = os.path.join(REPO, "mac")
+INSTALAR = os.path.join(MAC, "instalar.sh")
+ARRANQUE = os.path.join(MAC, "arranque.py")
+UV_SHA = {"aarch64": "e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d",
+          "x86_64": "153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4"}
+POSIX = os.name == "posix"
+MAC_OS = sys.platform == "darwin"
+SHA_A = "0123456789abcdef0123456789abcdef01234567"
+SHA_B = "89abcdef0123456789abcdef0123456789abcdef"
+
+
+def leer(ruta):
+    with open(ruta, encoding="utf-8") as f:
+        return f.read()
+
+
+def lineas_de_codigo(texto):
+    """Las líneas del script sin los comentarios de línea entera (la cabecera habla de lo que NO hace)."""
+    return [ln for ln in texto.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+
+
+def cargar_arranque():
+    spec = importlib.util.spec_from_file_location("tenca_arranque_mac", ARRANQUE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def sha256(ruta):
+    h = hashlib.sha256()
+    with open(ruta, "rb") as f:
+        for trozo in iter(lambda: f.read(1 << 20), b""):
+            h.update(trozo)
+    return h.hexdigest()
+
+
+def borrar(ruta):
+    def forzar(func, path, _exc):
+        with contextlib.suppress(OSError):
+            os.chmod(path, stat.S_IRWXU)
+            func(path)
+    shutil.rmtree(ruta, onerror=forzar)
+
+
+class InstalarEstaticoTests(unittest.TestCase):
+    def setUp(self):
+        self.texto = leer(INSTALAR)
+        self.codigo = "\n".join(lineas_de_codigo(self.texto))
+
+    def test_lineas_del_lanzador(self):
+        self.assertEqual(re.findall(r"^LANZADOR_VERSION=.*$", self.texto, re.M), ["LANZADOR_VERSION=1"])
+        shas = re.findall(r"^LANZADOR_SHA256=.*$", self.texto, re.M)
+        self.assertEqual(len(shas), 1, shas)
+        self.assertRegex(shas[0], r"^LANZADOR_SHA256=[0-9a-f]{64}$")
+
+    def test_uv_fijado_con_sus_dos_sha256(self):
+        self.assertIn("\nUV_VERSION=0.13.10\n", self.texto)
+        self.assertIn(f"\nUV_SHA256_AARCH64={UV_SHA['aarch64']}\n", self.texto)
+        self.assertIn(f"\nUV_SHA256_X86_64={UV_SHA['x86_64']}\n", self.texto)
+        self.assertIn("https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$UV_ARCH-apple-darwin.tar.gz",
+                      self.texto)
+        self.assertIn("\nPYTHON_VERSION=3.12\n", self.texto)
+
+    def test_codigo_del_commit_y_lock_con_hashes(self):
+        self.assertIn('"https://codeload.github.com/bastegman/tenca/tar.gz/$SHA"', self.texto)
+        self.assertIn("curl -fsSL https://raw.githubusercontent.com/bastegman/tenca/<sha>/mac/instalar.sh "
+                      "| sh -s -- <sha>", self.texto)
+        self.assertRegex(self.codigo, r"pip sync [^\n]*--require-hashes")
+        self.assertIn('"$CODIGO/mac/requirements-mac.txt"', self.codigo)
+        self.assertIn('UV_PYTHON_INSTALL_DIR="$SOPORTE/python"', self.codigo)
+        self.assertIn('UV_CACHE_DIR="$TRABAJO/cache-uv"', self.codigo)
+        self.assertIn('ditto -x -k "$ZIP_LANZADOR"', self.codigo)
+        self.assertIn('open -a "$APPS/Tenca.app"', self.codigo)
+        for gancho in ("TENCA_TARBALL_URL", "TENCA_LANZADOR_ZIP", "TENCA_LANZADOR_SHA256", "TENCA_NO_ABRIR"):
+            self.assertIn(gancho, self.texto.split("LANZADOR_VERSION=1")[0], f"{gancho} sin documentar en la cabecera")
+
+    def test_sin_herramientas_que_pidan_permisos_compilen_o_firmen(self):
+        for palabra in ("sudo", "xattr", "codesign", "clang", "gcc", "cc", "xcrun", "swiftc", "spctl", "osascript",
+                        "installer", "launchctl"):
+            self.assertNotRegex(self.codigo, rf"(?<![\w.-]){palabra}(?![\w.-])", palabra)
+
+    def test_no_escribe_fuera_del_home(self):
+        raices = r"(Applications|Library|System|Users|Volumes|usr/local|opt|private|tmp|var|etc|cores)"
+        self.assertEqual(re.findall(r"(?<![\w}\"$~])/" + raices + r"\b", self.codigo), [])
+        self.assertNotIn("TMPDIR", self.codigo)
+        for llamada in re.findall(r"mktemp[^\n]*", self.codigo):
+            self.assertIn('"$SOPORTE/', llamada)
+        for destino in ("$HOME/Library/Application Support/Tenca", "$HOME/Tenca", "$HOME/Applications"):
+            self.assertIn(destino, self.codigo)
+
+    def test_sh_posix(self):
+        prohibido = [r"\[\[", r"\bfunction\b", r"\blocal\b", r"\$'", r"echo -e", r"\bsource\b", r"<<<", r"pipefail",
+                     r"\$\{\w+//", r"\[ [^]]*==", r"\b\w+=\(", r"\$RANDOM", r"\bdeclare\b", r"&>", r"\breadarray\b"]
+        for patron in prohibido:
+            self.assertEqual(re.findall(patron, self.codigo), [], patron)
+        # el sh de macOS (bash 3.2) con locale UTF-8 toma un byte no ASCII pegado a $VAR como parte del nombre
+        self.assertEqual(re.findall(r"\$[A-Za-z_]\w*[^\x00-\x7f]", self.codigo, re.A), [])
+        self.assertTrue(self.texto.startswith("#!/bin/sh\n"))
+
+    def test_sh_n(self):
+        conchas = [c for c in ("sh", "dash") if shutil.which(c)] if POSIX else []
+        if not conchas:
+            self.skipTest("sin sh")
+        for concha in conchas:
+            r = subprocess.run([shutil.which(concha), "-n", INSTALAR], capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.returncode, 0, f"{concha} -n: {r.stderr}")
+
+    def test_todo_dentro_de_principal(self):
+        """Una descarga cortada no ejecuta nada: la única orden de nivel superior es la llamada final."""
+        ultima = [ln for ln in self.texto.splitlines() if ln.strip()][-1]
+        self.assertEqual(ultima, 'principal "$@" </dev/null')
+        fuera = [ln for ln in lineas_de_codigo(self.texto) if not ln.startswith((" ", "}"))]
+        permitidas = re.compile(r"""^(\w+\(\) \{.*|[A-Z0-9_]+=('[^']*'|\S*)|principal "\$@" </dev/null)$""")
+        self.assertEqual([ln for ln in fuera if not permitidas.match(ln)], [])
+
+    def test_arranque_py_y_scripts_sin_lineas_largas(self):
+        for ruta in (INSTALAR, os.path.join(MAC, "probar_instalar.sh")):
+            if os.path.exists(ruta):
+                largas = [n for n, ln in enumerate(leer(ruta).splitlines(), 1) if len(ln) > 120]
+                self.assertEqual(largas, [], ruta)
+
+
+class ProbarInstalarTests(unittest.TestCase):
+    """mac/probar_instalar.sh: la prueba de punta a punta de la CI (instala en el HOME real: fuera de la CI, nada)."""
+    RUTA = os.path.join(MAC, "probar_instalar.sh")
+
+    def test_procesos_sin_la_linea_de_argumentos(self):
+        codigo = "\n".join(lineas_de_codigo(leer(self.RUTA)))
+        for llamada in re.findall(r"(?<![\w-])ps [^\n|)]*", codigo):
+            self.assertIn("-o pid=,ppid=,comm=", llamada)
+        self.assertEqual(re.findall(r"pgrep -[a-zA-Z]*[fla]", codigo), [])
+        self.assertIn('osascript -e \'quit app "Tenca"\'', codigo)
+        self.assertIn('codesign --verify', codigo)
+        self.assertIn('mac/comprobar_ruedas.py', codigo)
+        self.assertIn('mac/construir_app.sh', codigo)
+
+    @unittest.skipUnless(POSIX and shutil.which("bash"), "hace falta bash")
+    def test_fuera_de_la_ci_no_hace_nada(self):
+        bash = shutil.which("bash")
+        self.assertEqual(subprocess.run([bash, "-n", self.RUTA], capture_output=True).returncode, 0)
+        env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", "GITHUB_SHA", "RUNNER_TEMP")}
+        r = subprocess.run([bash, self.RUTA], env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("solo corre en la CI", r.stderr)
+        self.assertEqual(r.stdout, "")
+
+
+@unittest.skipUnless(POSIX and shutil.which("sh"), "hace falta sh")
+class InstalarSalidasTempranasTests(unittest.TestCase):
+    """Fallos que el instalador detecta antes de escribir nada: el HOME temporal tiene que quedar vacío."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="tenca-home-")
+        self.addCleanup(borrar, self.home)
+
+    def correr(self, *args, **extra):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("TENCA_", "UV_"))}
+        env.update(HOME=self.home, TENCA_NO_ABRIR="1", **extra)
+        r = subprocess.run(["sh", INSTALAR, *args], env=env, capture_output=True, text=True, encoding="utf-8",
+                           timeout=60)
+        self.assertEqual(os.listdir(self.home), [], "ha escrito en el HOME antes de fallar")
+        return r
+
+    def test_sha_invalido(self):
+        for args in ((), ("abc",), (SHA_A.upper(),), (SHA_A + "0",), (SHA_A[:-1],), (SHA_A[:-1] + "g",)):
+            r = self.correr(*args)
+            self.assertEqual(r.returncode, 1, args)
+            self.assertIn("40 caracteres hexadecimales", r.stderr, args)
+            self.assertIn("No se ha completado la instalación", r.stderr)
+
+    @unittest.skipIf(MAC_OS, "solo fuera de macOS")
+    def test_solo_macos(self):
+        r = self.correr(SHA_A)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("es para macOS", r.stderr)
+
+    @unittest.skipUnless(MAC_OS, "solo en macOS")
+    def test_macos_viejo_y_avisos(self):
+        # TENCA_LANZADOR_SHA256 sin zip para justo después de los avisos de versión: sin red ni nada escrito
+        casos = {"12.7.6": (False, "macOS 14 o posterior"), "11.0": (False, "macOS 14 o posterior"),
+                 "13.6": (False, "macOS 14 o posterior"), "14.0": (True, "solo vale junto a"),
+                 "14.3.1": (True, "solo vale junto a"), "14.4": (False, "solo vale junto a"),
+                 "15.7.2": (False, "solo vale junto a"), "26": (False, "solo vale junto a"),
+                 "x.y": (False, "no sé qué versión")}
+        for version, (solo_micro, error) in casos.items():
+            r = self.correr(SHA_A, TENCA_PRUEBA_MACOS=version, TENCA_LANZADOR_SHA256="f" * 64)
+            self.assertEqual(r.returncode, 1, version)
+            self.assertIn(error, r.stderr, version)
+            self.assertEqual("Tenca grabará solo el micrófono" in r.stdout, solo_micro, (version, r.stdout))
+
+    @unittest.skipUnless(MAC_OS, "solo en macOS")
+    def test_ganchos_del_lanzador_mal_puestos(self):
+        r = self.correr(SHA_A, TENCA_LANZADOR_ZIP="/no/existe.zip")
+        self.assertIn("TENCA_LANZADOR_SHA256 (64 hexadecimales)", r.stderr)
+        r = self.correr(SHA_A, TENCA_LANZADOR_ZIP=os.path.join(self.home, "no.zip"), TENCA_LANZADOR_SHA256="a" * 64)
+        self.assertIn("no existe TENCA_LANZADOR_ZIP", r.stderr)
+
+    @unittest.skipUnless(MAC_OS, "solo en macOS")
+    def test_sin_lanzador_construido_no_instala(self):
+        if not re.search(r"^LANZADOR_SHA256=0{64}$", leer(INSTALAR), re.M):
+            self.skipTest("el lanzador ya tiene su sha256 fijado")
+        r = self.correr(SHA_A)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("aún no trae el lanzador Tenca.app construido", r.stderr)
+
+
+class ArranqueTests(unittest.TestCase):
+    def setUp(self):
+        self.mod = cargar_arranque()
+        self.home = tempfile.mkdtemp(prefix="tenca-arranque-")
+        self.addCleanup(borrar, self.home)
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        if hasattr(signal, "SIGUSR1"):
+            previa = signal.getsignal(signal.SIGUSR1)
+            self.addCleanup(signal.signal, signal.SIGUSR1, previa)
+            signal.signal(signal.SIGUSR1, signal.SIG_DFL)
+        entorno = mock.patch.dict(os.environ, {"HOME": self.home, "USERPROFILE": self.home,
+                                               "PATH": os.pathsep.join(["/usr/bin", "/bin"])})
+        entorno.start()
+        self.addCleanup(entorno.stop)
+        os.environ.pop("PYTHONUTF8", None)
+        os.environ.pop("PYTHONIOENCODING", None)
+        self.app = os.path.join(self.home, "Tenca", "_app")
+        self.server = os.path.join(self.app, "server.py")
+        self.log = os.path.join(self.home, "Library", "Logs", "Tenca", "arranque.log")
+
+    def poner_server(self, texto="print('hola')\n"):
+        os.makedirs(self.app, exist_ok=True)
+        with open(self.server, "w", encoding="utf-8") as f:
+            f.write(texto)
+
+    def test_sin_server_sale_con_3_y_lo_apunta(self):
+        with mock.patch.object(self.mod.os, "execv") as execv, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.mod.main([]), 3)
+        execv.assert_not_called()
+        texto = leer(self.log)
+        self.assertIn("falta " + self.server, texto)
+        self.assertIn("instalada del todo", texto)
+        if hasattr(signal, "SIGUSR1"):
+            self.assertEqual(signal.getsignal(signal.SIGUSR1), signal.SIG_IGN)
+
+    def test_exec_del_servidor_con_su_entorno(self):
+        self.poner_server()
+        visto = {}
+
+        class Exec(Exception):
+            pass
+
+        def execv(ruta, args):
+            visto.update(ruta=ruta, args=list(args), cwd=os.getcwd(), env=dict(os.environ))
+            if hasattr(signal, "SIGUSR1"):
+                visto["usr1"] = signal.getsignal(signal.SIGUSR1)
+            raise Exec
+
+        with mock.patch.object(self.mod.os, "execv", side_effect=execv), mock.patch.object(
+                self.mod.sys, "argv", ["arranque.py", "--port", "9", "--no-browser"]):
+            with self.assertRaises(Exec):
+                self.mod.main()
+        self.assertEqual(visto["ruta"], sys.executable)
+        self.assertEqual(visto["args"], [sys.executable, "-u", self.server, "--port", "9", "--no-browser"])
+        self.assertEqual(os.path.realpath(visto["cwd"]), os.path.realpath(self.app))
+        env = visto["env"]
+        self.assertEqual((env["PYTHONUTF8"], env["PYTHONIOENCODING"]), ("1", "utf-8"))
+        extras = [os.path.join(self.home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"]
+        self.assertEqual(env["PATH"].split(os.pathsep), ["/usr/bin", "/bin", *extras])
+        if hasattr(signal, "SIGUSR1"):
+            self.assertEqual(visto["usr1"], signal.SIG_IGN)
+        self.assertFalse(os.path.exists(self.log))
+
+    def test_path_sin_repetir_y_vacio(self):
+        env = {"PATH": os.pathsep.join(["/usr/local/bin", "/usr/bin"])}
+        self.mod.preparar_entorno(env)
+        partes = env["PATH"].split(os.pathsep)
+        self.assertEqual(partes[:2], ["/usr/local/bin", "/usr/bin"])
+        self.assertEqual(partes.count("/usr/local/bin"), 1)
+        self.assertEqual(partes[-2:], [os.path.join(self.home, ".local", "bin"), "/opt/homebrew/bin"])
+        env = {}
+        self.mod.preparar_entorno(env)
+        self.assertEqual(env["PATH"].split(os.pathsep)[:4], ["/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+
+    @unittest.skipUnless(POSIX, "execv de verdad solo en POSIX")
+    def test_exec_de_verdad_mismo_pid_y_senal_ignorada(self):
+        self.poner_server(
+            "import json, os, signal, sys\n"
+            "print(json.dumps({'argv': sys.argv, 'cwd': os.getcwd(), 'pid': os.getpid(),\n"
+            "                  'usr1': signal.getsignal(signal.SIGUSR1) == signal.SIG_IGN,\n"
+            "                  'utf8': sys.flags.utf8_mode, 'u': '-u' in sys.orig_argv,\n"
+            "                  'enc': os.environ.get('PYTHONIOENCODING')}))\n")
+        p = subprocess.Popen([sys.executable, ARRANQUE, "--port", "1"], stdout=subprocess.PIPE, text=True,
+                             env=dict(os.environ))
+        salida, _ = p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 0)
+        datos = json.loads(salida)
+        self.assertEqual(datos["pid"], p.pid)
+        self.assertEqual(datos["argv"], [self.server, "--port", "1"])
+        self.assertEqual(os.path.realpath(datos["cwd"]), os.path.realpath(self.app))
+        self.assertTrue(datos["usr1"])
+        self.assertEqual((datos["utf8"], datos["u"], datos["enc"]), (1, True, "utf-8"))
+
+
+def hacer_tar(base, sha):
+    """El código como lo da codeload: una carpeta tenca-<sha> con _app y mac (sin cachés de Python)."""
+    ruta = os.path.join(base, f"tenca-{sha}.tar.gz")
+
+    def filtro(info):
+        partes = info.name.split("/")
+        if "__pycache__" in partes or info.name.endswith(".pyc") or partes[-1] == ".DS_Store":
+            return None
+        return info
+
+    with tarfile.open(ruta, "w:gz") as tar:
+        for carpeta in ("_app", "mac"):
+            tar.add(os.path.join(REPO, carpeta), arcname=f"tenca-{sha}/{carpeta}", filter=filtro)
+    return ruta
+
+
+def hacer_lanzador(base, marca):
+    """Un Tenca.app falso (Info.plist y un ejecutable cualquiera: el instalador no lo ejecuta) zipeado con ditto."""
+    origen = os.path.join(base, f"lanzador-{marca}")
+    macos = os.path.join(origen, "Tenca.app", "Contents", "MacOS")
+    os.makedirs(macos)
+    with open(os.path.join(origen, "Tenca.app", "Contents", "Info.plist"), "w", encoding="utf-8") as f:
+        f.write('<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'
+                "<key>CFBundleExecutable</key><string>Tenca</string>"
+                "<key>CFBundleIdentifier</key><string>io.github.bastegman.tenca</string></dict></plist>\n")
+    exe = os.path.join(macos, "Tenca")
+    with open(exe, "w", encoding="utf-8") as f:
+        f.write(f"#!/bin/sh\n# lanzador falso {marca}\nexit 0\n")
+    os.chmod(exe, 0o755)
+    zip_ = os.path.join(base, f"Tenca-{marca}.app.zip")
+    subprocess.run(["ditto", "-c", "-k", "--keepParent", os.path.join(origen, "Tenca.app"), zip_], check=True)
+    return zip_, sha256(zip_)
+
+
+@unittest.skipUnless(MAC_OS and os.environ.get("TENCA_PRUEBA_INSTALAR") == "1",
+                     "instalación real: solo en macOS y con TENCA_PRUEBA_INSTALAR=1 (descarga uv y Python)")
+class InstalacionRealTests(unittest.TestCase):
+    def test_instala_actualiza_y_cambia_el_lanzador(self):
+        base = tempfile.mkdtemp(prefix="tenca-instalar-")
+        self.addCleanup(borrar, base)
+        home = os.path.join(base, "home")
+        reunion = os.path.join(home, "Tenca", "Reunión 1", "notas.txt")
+        os.makedirs(os.path.dirname(reunion))
+        with open(reunion, "w", encoding="utf-8") as f:
+            f.write("no tocar\n")
+        tar_a, tar_b = hacer_tar(base, SHA_A), hacer_tar(base, SHA_B)
+        zip_1, sha_1 = hacer_lanzador(base, "1")
+        zip_2, sha_2 = hacer_lanzador(base, "2")
+        soporte = os.path.join(home, "Library", "Application Support", "Tenca")
+        app = os.path.join(home, "Applications", "Tenca.app")
+        exe = os.path.join(app, "Contents", "MacOS", "Tenca")
+        codigo = os.path.join(home, "Tenca", "_app")
+        python = os.path.join(soporte, "venv", "bin", "python3")
+
+        def instalar(sha, tar, zip_, sha_zip, concha="/bin/sh"):
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("TENCA_", "UV_", "PYTHON", "VIRTUAL_ENV"))}
+            env.update(HOME=home, TENCA_NO_ABRIR="1", TENCA_TARBALL_URL="file://" + tar, TENCA_LANZADOR_ZIP=zip_,
+                       TENCA_LANZADOR_SHA256=sha_zip)
+            t0 = time.monotonic()
+            r = subprocess.run([concha, INSTALAR, sha], env=env, capture_output=True, text=True, encoding="utf-8",
+                               timeout=1800)
+            r.segundos = time.monotonic() - t0
+            r.todo = f"rc={r.returncode} en {r.segundos:.0f} s\n--- stdout\n{r.stdout}\n--- stderr\n{r.stderr}"
+            return r
+
+        def foto(ruta):
+            st = os.stat(ruta)
+            return st.st_ino, st.st_mtime_ns
+
+        # 1. instalación nueva
+        r = instalar(SHA_A, tar_a, zip_1, sha_1)
+        print(f"\ninstalación real: {r.segundos:.0f} s", file=sys.stderr)
+        self.assertEqual(r.returncode, 0, r.todo)
+        self.assertIn("Tenca está instalada (versión 0123456)", r.stdout)
+        self.assertNotIn("te volverá a pedir", r.stdout)
+        uv = subprocess.run([os.path.join(soporte, "bin", "uv"), "--version"], capture_output=True, text=True)
+        self.assertTrue(uv.stdout.startswith("uv 0.13.10 "), uv.stdout)
+        info = subprocess.run([python, "-c", "import json, platform, sys; print(json.dumps([list(sys.version_info[:2]),"
+                               " platform.machine(), sys.base_prefix]))"], capture_output=True, text=True)
+        version, maquina, base_prefix = json.loads(info.stdout)
+        self.assertEqual(version, [3, 12])
+        self.assertIn(maquina, ("arm64", "x86_64"))
+        self.assertTrue(os.path.realpath(base_prefix).startswith(os.path.realpath(os.path.join(soporte, "python"))),
+                        base_prefix)
+        ruedas = subprocess.run([python, os.path.join(MAC, "comprobar_ruedas.py"), python, "--lock",
+                                 os.path.join(MAC, "requirements-mac.txt")], capture_output=True, text=True)
+        self.assertEqual(ruedas.returncode, 0, ruedas.stdout + ruedas.stderr)
+        self.assertEqual(leer(os.path.join(soporte, "version.txt")), SHA_A + "\n")
+        self.assertEqual(leer(os.path.join(soporte, "lanzador.txt")), f"1 {sha_1}\n")
+        self.assertEqual(leer(os.path.join(soporte, "arranque.py")), leer(ARRANQUE))
+        self.assertTrue(os.path.isfile(os.path.join(app, "Contents", "Info.plist")))
+        self.assertTrue(os.access(exe, os.X_OK))
+        self.assertTrue(os.path.isfile(os.path.join(codigo, "server.py")))
+        self.assertEqual(leer(reunion), "no tocar\n")
+        self.assertEqual(sorted(os.listdir(home)), ["Applications", "Library", "Tenca"])
+        self.assertEqual(os.listdir(os.path.join(home, "Library")), ["Application Support"])
+        self.assertEqual(sorted(os.listdir(soporte)),
+                         ["arranque.py", "bin", "lanzador.txt", "python", "venv", "version.txt"])
+        self.assertEqual(sorted(os.listdir(os.path.join(home, "Tenca"))), ["Reunión 1", "_app"])
+        for ruta in (app, exe, os.path.realpath(python)):  # curl, ditto y uv no ponen cuarentena
+            q = subprocess.run(["xattr", "-p", "com.apple.quarantine", ruta], capture_output=True, text=True)
+            self.assertNotEqual(q.returncode, 0, f"{ruta} en cuarentena: {q.stdout}")
+
+        # 2. actualización con dash (si está): el lanzador no se toca, el código sí
+        antes_exe, antes_codigo = foto(exe), os.stat(codigo).st_ino
+        r = instalar(SHA_B, tar_b, zip_1, sha_1, concha="/bin/dash" if os.path.exists("/bin/dash") else "/bin/sh")
+        print(f"actualización: {r.segundos:.0f} s", file=sys.stderr)
+        self.assertEqual(r.returncode, 0, r.todo)
+        self.assertNotIn("descargando uv", r.stdout)
+        self.assertNotIn("te volverá a pedir", r.stdout)
+        self.assertEqual(foto(exe), antes_exe)
+        self.assertNotEqual(os.stat(codigo).st_ino, antes_codigo)
+        self.assertEqual(leer(os.path.join(soporte, "version.txt")), SHA_B + "\n")
+        self.assertEqual(leer(reunion), "no tocar\n")
+        self.assertEqual(sorted(os.listdir(os.path.join(home, "Tenca"))), ["Reunión 1", "_app"])
+
+        # 3. otro lanzador: se reinstala y avisa de los permisos
+        r = instalar(SHA_B, tar_b, zip_2, sha_2)
+        self.assertEqual(r.returncode, 0, r.todo)
+        self.assertIn("macOS te volverá a pedir los permisos de micrófono y audio del sistema", r.stdout)
+        self.assertIn("lanzador falso 2", leer(exe))
+        self.assertEqual(leer(os.path.join(soporte, "lanzador.txt")), f"1 {sha_2}\n")
+
+        # 4. un zip que no casa con su sha256 y 5. un tar de otro commit: fallan sin tocar nada
+        antes = (foto(exe), os.stat(codigo).st_ino, leer(os.path.join(soporte, "version.txt")))
+        r = instalar(SHA_B, tar_b, zip_1, "0" * 63 + "1")
+        self.assertEqual(r.returncode, 1, r.todo)
+        self.assertIn("Tenca.app.zip no casa con su sha256", r.stderr)
+        r = instalar(SHA_A, tar_b, zip_2, sha_2)
+        self.assertEqual(r.returncode, 1, r.todo)
+        self.assertIn("no es el del commit", r.stderr)
+        self.assertEqual((foto(exe), os.stat(codigo).st_ino, leer(os.path.join(soporte, "version.txt"))), antes)
+        self.assertEqual(sorted(os.listdir(soporte)),
+                         ["arranque.py", "bin", "lanzador.txt", "python", "venv", "version.txt"])
+
+
+if __name__ == "__main__":
+    unittest.main()

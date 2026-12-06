@@ -1,0 +1,82 @@
+name: mac
+
+# Tenca en macOS (14.4 o posterior, Apple silicon e Intel): la suite, el lock de dependencias, la grabadora del audio
+# del sistema (process taps de Core Audio), el lanzador Tenca.app y el instalador de punta a punta, en las cuatro
+# imagenes de macOS que quedan en GitHub (no hay de 13 ni de 14).
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    # Tenca.app (lanzador nativo universal2 + Info.plist + icono) se construye y se firma ad-hoc AQUI, una sola vez: el
+    # artefacto es el que se commitea como mac/Tenca.app.zip, y ni el instalador ni las actualizaciones lo recompilan
+    # ni lo refirman (con firma ad-hoc, macOS ata los permisos de micro y audio del sistema al cdhash del bundle: un
+    # byte distinto y los vuelve a pedir). Ademas se comprueba que el zip commiteado casa con el sha256 fijado en
+    # instalar.sh y con las fuentes (main.m e Info.plist): cambiarlas sin reconstruir ni subir LANZADOR_VERSION falla.
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8  # v5.0.0
+      - name: Construir Tenca.app (universal2, firma ad-hoc, sin hardened runtime)
+        run: bash mac/construir_app.sh "$RUNNER_TEMP/app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: Tenca.app.zip
+          path: ${{ runner.temp }}/app/Tenca.app.zip
+          if-no-files-found: error
+      - name: El zip commiteado casa con su sha256 fijado y con las fuentes
+        run: python3 mac/comprobar_app.py mac/Tenca.app.zip
+
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8  # v5.0.0
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c  # v6.0.0
+        with:
+          python-version: "3.12"
+      - name: Maquina
+        run: |
+          sw_vers
+          uname -m
+          sysctl -n machdep.cpu.brand_string
+          system_profiler SPAudioDataType | head -40
+      - name: numpy, requests y uv
+        run: python -m pip install --disable-pip-version-check numpy requests uv==0.11.1
+      - name: Tests (falla si se ejecutan 0)
+        run: python tests/run.py
+      - name: Lock de Mac (uv, --require-hashes), ruedas frente al suelo 14.0 e imports
+        if: ${{ !cancelled() }}
+        run: |
+          PY="$RUNNER_TEMP/venv-lock/bin/python"
+          uv venv "$RUNNER_TEMP/venv-lock" --python 3.12
+          uv pip sync --python "$PY" --require-hashes mac/requirements-mac.txt
+          "$PY" mac/comprobar_ruedas.py "$PY" --lock mac/requirements-mac.txt
+          "$PY" -c "import faster_whisper, ctranslate2, onnxruntime, sherpa_onnx, av, soundcard, webview"
+          "$PY" -c "import CoreAudio, keyring, cryptography; print('imports OK')"
+      - name: Salida de audio (BlackHole 2ch si el runner no tiene ninguna)
+        if: ${{ !cancelled() }}
+        run: bash mac/ci_salida_audio.sh "$RUNNER_TEMP/venv-lock/bin/python"
+      - name: Tap del audio del sistema sin permiso (ceros y el detector lo ve, o audio si ya hay permiso)
+        if: ${{ !cancelled() }}
+        run: |
+          "$RUNNER_TEMP/venv-lock/bin/python" mac/ci_tap.py
+      - name: Intento de captura real con filas en TCC.db (no rompe el job)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          bash mac/ci_tcc.sh "$RUNNER_TEMP/venv-lock/bin/python"
+          "$RUNNER_TEMP/venv-lock/bin/python" mac/ci_tap.py --espera audio
+      - name: Instalador de punta a punta en el HOME del runner y humo del lanzador (abrir, reabrir, salir)
+        if: ${{ !cancelled() }}
+        run: bash mac/probar_instalar.sh

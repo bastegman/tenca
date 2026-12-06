@@ -1,0 +1,34 @@
+# Entrada del lock de macOS (macOS 14+, Python 3.12, Apple silicon e Intel). El lock que se instala es
+# mac/requirements-mac.txt, con versiones fijadas y hashes; la orden para regenerarlo está en su cabecera.
+# Las dos arquitecturas tienen que resolver a las mismas versiones: si un paquete sale distinto en arm64 y en x86_64,
+# se fija aquí la versión que valga en las dos.
+
+# --- lo mismo que requirements.txt de Windows (tests/test_mac_lock.py comprueba que las versiones coinciden) ---
+faster-whisper==1.2.1
+requests
+truststore
+# ventana propia de la app: en macOS usa WKWebView por pyobjc (Cocoa, Quartz, WebKit, Security)
+pywebview==6.2.1
+# quien habla: diarización y huellas de voz en local
+sherpa-onnx==2.0.1
+
+# --- solo macOS ---
+# micro y altavoces por CoreAudio
+soundcard==0.4.6
+# 1.23.2 es la última con rueda macOS x86_64: desde la 1.24 solo hay ruedas arm64 y se perdería Intel
+onnxruntime==1.23.2
+# audio del sistema con process taps (macOS 14.2+). El estado del permiso del micro se lee con pyobjc-core sin
+# pyobjc-framework-AVFoundation (objc.loadBundle de AVFoundation.framework + lookUpClass("AVCaptureDevice")): con
+# Python 3.12, las ruedas cp311-cp313 de pyobjc-framework-CoreMedia 13.1 (dependencia de AVFoundation) enlazan con
+# @rpath/libswiftCoreMedia.dylib en vez de CoreMedia.framework y `import AVFoundation` falla
+pyobjc-core==13.1
+pyobjc-framework-CoreAudio==13.1
+# secretos en el Llavero y cifrado AES-GCM de los datos locales
+keyring
+# 48.0.1 es la última con rueda macOS x86_64 para el suelo 14.0: sin fijarla, arm64 resuelve una más nueva que Intel
+# no tiene y el lock dejaría de ser uno solo
+cryptography==48.0.1
+
+# --- fijadas para que arm64 y x86_64 resuelvan lo mismo ---
+# PyAV (decodifica el audio en faster-whisper): rueda nativa con versiones mínimas de macOS distintas por arquitectura
+av==19.0.2

@@ -616,8 +616,8 @@ _RAIZ_SIN_GIT = ("CHANGELOG.md", "README.md", "LEEME.txt", "LICENSE", "INSTALAR.
 
 def ficheros_del_repo(root=REPO):
     """Lo que publica el repo, relativo a `root` y con «/»: `git ls-files`. Sin git, los ficheros conocidos de la raíz
-    y todo _app, tests, scripts, .github y design, sin __pycache__ ni Vocabulario (las carpetas de reuniones que haya
-    en la raíz no son del repo)."""
+    y todo _app, tests, scripts, .github, design y mac, sin __pycache__ ni Vocabulario (las carpetas de reuniones que
+    haya en la raíz no son del repo)."""
     import subprocess
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}  # p. ej. GIT_DIR desde un hook de git
     try:
@@ -627,7 +627,7 @@ def ficheros_del_repo(root=REPO):
     except (OSError, subprocess.SubprocessError):
         pass
     rels = [n for n in _RAIZ_SIN_GIT if os.path.isfile(os.path.join(root, n))]
-    for top in ("_app", "tests", "scripts", ".github", "design"):
+    for top in ("_app", "tests", "scripts", ".github", "design", "mac"):
         for d, dirs, names in os.walk(os.path.join(root, top)):
             dirs[:] = [x for x in dirs if x not in ("__pycache__", "Vocabulario")]
             rels += [os.path.relpath(os.path.join(d, n), root).replace(os.sep, "/") for n in names]

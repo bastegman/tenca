@@ -691,7 +691,19 @@ def main():
         sys.stderr.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
         sys.stderr.flush()
 
-    if a.sys == "all":
+    sys_motivo = None  # macOS sin process taps: se graba solo el micro y el estado de «sys» dice por que
+    if a.sys != "none" and sys.platform == "darwin" and hasattr(soundcard, "coreaudio"):
+        # en Mac (soundcard sobre Core Audio, sin loopback), un tap global (mac_audio): no hay «todas las salidas» ni
+        # salida concreta. Un soundcard sin Core Audio (el falso de los tests) sigue por el camino de siempre.
+        # FuenteSistema hereda de ESTE Source: corriendo como script, su «import recorder» no debe crear otra copia con
+        # otro EPOCH
+        sys.modules.setdefault("recorder", sys.modules[__name__])
+        import mac_audio
+        ok, sys_motivo = mac_audio.taps_disponibles()
+        if ok:
+            sources["sys"] = mac_audio.FuenteSistema(log=elog)
+            sources["sys"].start()
+    elif a.sys == "all":
         sources["sys"] = AllOutputs(log=elog)
     elif a.sys != "none":
         sources["sys"] = Source("sys", a.sys)
@@ -793,6 +805,8 @@ def main():
             if now - last >= 0.25 or final:
                 last = now
                 st = {k: s.status() for k, s in sources.items()}
+                if sys_motivo:
+                    st["sys"] = mac_audio.estado_sin_sistema(sys_motivo)
                 for gate, k in ((echo, "mic"), (mon, "sys")):
                     if gate is None or not gate.enabled or muted["mic"]:  # con el micro silenciado no se mide
                         continue
