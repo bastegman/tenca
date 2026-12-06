@@ -11,12 +11,17 @@ import os
 import time
 import unittest
 
+from support import wav_bytes
 from test_ui_hoy import Base
 
 AVISOS = "avisosLista().map(a => [a.html, a.n || 1])"
+TECNICO = "'NoneType' object has no attribute 'get'"
+WAV = wav_bytes(1.0, rate=16000, channels=1)
 
 
 class AvisosTests(Base):
+    ENV = {"CHULETA_PRUEBAS_RED_MOVIL": "127.0.0.1"}  # recibir del móvil sin wifi de verdad (como test_ui_movil)
+
     @classmethod
     def preparar(cls, root):
         os.makedirs(os.path.join(root, "Proyecto"), exist_ok=True)
@@ -71,6 +76,54 @@ class AvisosTests(Base):
         sigue.wait_for(state="detached", timeout=10000)  # el servidor ha vuelto: ya no es verdad
         self.assertLess(time.time() - t0, 9)
         self.sin_errores(permitidas=("/api/rec/status",))
+
+    def quinientos(self, pg, *patrones):
+        for p in patrones:
+            pg.route(p, lambda r: r.fulfill(status=500, content_type="application/json",
+                                            body=json.dumps({"error": TECNICO})))
+        self.addCleanup(pg.unroute_all, behavior="ignoreErrors")
+
+    def detalle(self, loc):
+        """La frase del 500 y, al desplegar «Detalle», el texto técnico."""
+        loc.wait_for(timeout=10000)
+        self.assertIn("Algo ha fallado dentro de", loc.inner_text())
+        self.assertNotIn("NoneType", loc.inner_text())
+        loc.locator("summary:has-text('Detalle')").click()
+        self.assertIn(TECNICO, loc.locator(".toast-tec").inner_text())
+
+    def test_un_500_fuera_de_un_aviso_lleva_su_detalle(self):
+        # «Ahora» de Hoy
+        pg = self.pagina()
+        self.quinientos(pg, "**/api/hoy*")
+        pg.reload(wait_until="networkidle")
+        self.detalle(pg.locator(".hoy-ahora", has_text="Algo ha fallado"))
+        # la tarjeta de grabar: el plan, y el aviso de dispositivos (su title)
+        pg = self.pagina()
+        self.quinientos(pg, "**/api/grabar/plan", "**/api/rec/devices")
+        pg.evaluate("openRec()")
+        self.detalle(pg.locator("#grFilas .notice"))
+        pg.keyboard.press("Escape")
+        pg.unroute("**/api/grabar/plan")
+        pg.evaluate("openRec()")
+        aviso = pg.locator("#modal .gr-aviso", has_text="lista de micrófonos")
+        aviso.wait_for(timeout=10000)
+        self.assertIn(TECNICO, aviso.get_attribute("title"))
+        pg.keyboard.press("Escape")
+        # la tarjeta de subir: el audio que no se ha podido subir
+        self.quinientos(pg, "**/api/subir*")
+        pg.evaluate("b => abrirSubir([new File([new Uint8Array(b)], 'b.wav', { type: 'audio/wav' })])", list(WAV))
+        pg.wait_for_selector(".dialog.sb #rGo:not([disabled])", timeout=10000)
+        pg.click("#rGo")
+        self.detalle(pg.locator("#sbError:not(.hidden)"))
+        pg.keyboard.press("Escape")
+        # recibir del móvil: el código que no se ha podido abrir
+        self.quinientos(pg, "**/api/movil/abrir")
+        pg.evaluate("() => abrirSubir(null, {movil: true})")
+        pg.wait_for_selector(".dialog.mvd #rGo:not([disabled])", timeout=10000)
+        pg.click("#rGo")
+        self.detalle(pg.locator(".dialog.mvd #sbError:not(.hidden)"))
+        self.sin_errores(permitidas=("/api/hoy", "/api/grabar/plan", "/api/rec/devices", "/api/subir",
+                                     "/api/movil/abrir"))
 
 
 if __name__ == "__main__":

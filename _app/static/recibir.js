@@ -6,7 +6,7 @@
    valer. */
 // orden de arranque: este fichero se evalúa justo después de grabar.js (la cadena, en main.js)
 import { abrirSubir, elegirAudios, G, grMontar, grPedir, grSoltar, sbTam, voc0 } from './grabar.js';
-import { $, $$, api, APP_NAME, closeModal, esc, I, nfc, openModal, pollJobs, refreshTree, S, toast } from './app.js';
+import { $, $$, api, APP_NAME, closeModal, detalleHtml, esc, I, nfc, openModal, pollJobs, refreshTree, S, toast } from './app.js';
 
 const MV_I = {
   movil: '<svg viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>',
@@ -126,10 +126,11 @@ async function mvMontar(d) {
   }
 }
 
-function mvError(texto) {
+function mvError(texto, err) {
   const e = $('#sbError', G?.d);
   if (!e) return;
   e.textContent = texto;
+  if (texto && detalleHtml(err)) e.insertAdjacentHTML('beforeend', detalleHtml(err));  // un 500: su técnico, plegado
   e.classList.toggle('hidden', !texto);
 }
 
@@ -164,7 +165,7 @@ async function mvMostrar() {
     mvSondear(g);
   } catch (err) {
     sub.abriendo = false;
-    if (G === g) { mvError(err.message); b.disabled = false; }
+    if (G === g) { mvError(err.message, err); b.disabled = false; }
   }
 }
 

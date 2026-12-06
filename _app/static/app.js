@@ -3237,7 +3237,13 @@ function detalleInternoHtml(html) {
   const f = falloInternoUltimo;
   if (!f || Date.now() - f.t > 5000 || !html.includes(esc(f.frase))) return '';
   falloInternoUltimo = null;
-  return `<details class="toast-det"><summary>Detalle</summary><div class="toast-tec">${esc(f.detalle)}</div></details>`;
+  return detalleHtml({ interno: true, detalle: f.detalle });
+}
+/* Lo mismo para lo que pinta la frase de un error fuera de un aviso («Ahora» de Hoy, la tarjeta de subir…): con un
+   500 (err.interno), su texto técnico plegado en «Detalle»; si no, nada */
+function detalleHtml(err) {
+  return err && err.interno && err.detalle
+    ? `<details class="toast-det"><summary>Detalle</summary><div class="toast-tec">${esc(err.detalle)}</div></details>` : '';
 }
 function abrirCola() {
   const p = $('#jobsPanel');
@@ -3376,7 +3382,7 @@ addEventListener('DOMContentLoaded', init);  // tras cargar tambien notas.js
 export {
   $, $$, aDate, AJ_GUARDA, allAudios, api, APP_NAME, ask, audio, avisoOutlookHtml, avisoResumenLocalHtml, avisosLista,
   clockNow,
-  closeModal, copy, copyRich, DIA, enc, errorInterno, esc, estDuration, flatFolders, fmtClock, fmtDur, fmtSize, fold,
+  closeModal, copy, copyRich, detalleHtml, DIA, enc, errorInterno, esc, estDuration, flatFolders, fmtClock, fmtDur, fmtSize, fold,
   folderName, folderOpts, foldMap, franja, fullTitle, go, hlTerms, href, I, isActive, isLive, jobFor, LANGS,
   langSelect, lastJobFor, lastTxJobFor, linkFolder, liveAudios, liveBanner, liveFit, liveJob, loadAudio,
   loadTranscript, longTitle, main, md, MES, nfc, nodeName, onWindowClosing, openModal, openNewFolder, openRec,
