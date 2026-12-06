@@ -357,7 +357,8 @@ class CorteServidorTests(TempTree):
         self.ctl_(modos=["fatal"])
         with mock.patch.object(recording.Cortes, "MAX_REINTENTOS", 0):
             self.start()
-            self.assertTrue(esperar(lambda: self.a.rec_status({}).get("cortada")))
+            # «cortada» sale antes con «pendiente» (aún se lee lo último que dijo la grabadora) y luego con su motivo
+            self.assertTrue(esperar(lambda: (self.a.rec_status({}).get("cortada") or {}).get("motivo")))
         st = self.a.rec_status({})
         self.assertEqual((st["recording"], st["cortada"]["motivo"], st["cortada"]["sigue"]),
                          (False, "el disco está lleno", False))

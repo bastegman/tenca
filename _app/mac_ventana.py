@@ -27,8 +27,8 @@ lanzador Tenca.app (mac/lanzador): reabrir, salir y su muerte.
   - Sin avisos del sistema por ahora (balloon() devuelve False): en macOS van por UNUserNotificationCenter, que pide
     permiso; el aviso sale por el otro camino de la app.
   - «Salir» con trabajos en marcha pregunta (pregunta(): «display dialog» de osascript, como el MessageBox Si/No de
-    Windows en apagado.ask_yes_no), con el icono de Tenca. osascript no habla con otra app: no pide el permiso de
-    Automatizacion.
+    Windows en apagado.ask_yes_no), con el icono de Tenca si esta. osascript no habla con otra app: no pide el permiso
+    de Automatizacion.
 """
 import os
 import signal
@@ -53,22 +53,22 @@ PREGUNTA_S = 120    # una pregunta sin contestar en este tiempo es un «No» (el
 _PREGUNTA = threading.Lock()  # una pregunta abierta cada vez
 ICONO = os.path.join("~", "Applications", "Tenca.app", "Contents", "Resources", "Tenca.icns")  # mac/instalar.sh
 # los textos llegan como argumentos (argv), nunca dentro del script; «No» es el boton por defecto (Intro) y el de
-# Escape (cancel button: error -128); si el icono no se puede cargar, el de precaucion
+# Escape (cancel button: error -128). Con el icono de Tenca si esta instalado (p), y si no sin icono: en la CI de
+# macos-26-intel un segundo dialogo con «caution» tras fallar el del icono se quedo colgado
 PREGUNTA_SCRIPT = """on run argv
 set {t, x, s, n, p} to items 1 thru 5 of argv
 set g to (item 6 of argv) as integer
 set b to {n, s}
 activate
 try
+if p is "" then
+set r to display dialog x with title t buttons b default button n cancel button n giving up after g
+else
 set i to (POSIX file p) as alias
 set r to display dialog x with title t buttons b default button n cancel button n with icon i giving up after g
-on error number e
-if e is -128 then return "no"
-try
-set r to display dialog x with title t buttons b default button n cancel button n with icon caution giving up after g
+end if
 on error number -128
 return "no"
-end try
 end try
 if gave up of r then return "no"
 if button returned of r is s then return "si"
@@ -88,8 +88,10 @@ def pregunta(titulo, texto, si="Sí", no="No", espera=PREGUNTA_S, run=None):
     import subprocess
     run = run or subprocess.run
     try:
+        icono = os.path.expanduser(ICONO)
         r = run(["/usr/bin/osascript", "-e", PREGUNTA_SCRIPT, str(titulo), str(texto), str(si), str(no),
-                 os.path.expanduser(ICONO), str(int(espera))], timeout=espera + 30, capture_output=True, text=True)
+                 icono if os.path.isfile(icono) else "", str(int(espera))], timeout=espera + 30, capture_output=True,
+                text=True)
     except Exception:  # noqa: BLE001 (sin osascript o colgado: como sin pregunta)
         log_exc()
         return None

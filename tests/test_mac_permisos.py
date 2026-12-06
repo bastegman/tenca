@@ -182,13 +182,17 @@ class PreguntaSalirTests(unittest.TestCase):
                                         **kw), run
 
     def test_desde_el_lanzador_pregunta_con_los_textos_como_argumentos(self):
-        r, run = self.pregunta({"TENCA_LANZADOR": "1"})
+        icns = os.path.join(support.REPO, "mac", "Tenca.icns")
+        with mock.patch.object(mac_ventana, "ICONO", icns):
+            r, run = self.pregunta({"TENCA_LANZADOR": "1"})
         self.assertIs(r, True)
         args = run.call_args[0][0]
         self.assertEqual(args[:2], ["/usr/bin/osascript", "-e"])
         self.assertEqual(args[3:7], ['Salir de Tenca"; do shell script "x', "Hay 2 trabajos en marcha", "Sí", "No"])
         self.assertNotIn("Salir de Tenca", args[2])  # el texto nunca entra en el script
-        self.assertTrue(args[7].replace("\\", "/").endswith("/Applications/Tenca.app/Contents/Resources/Tenca.icns"))
+        self.assertEqual(args[7], icns)  # el icono de Tenca, si está
+        with mock.patch.object(mac_ventana, "ICONO", os.path.join("no", "existe.icns")):
+            self.assertEqual(self.pregunta({"TENCA_LANZADOR": "1"})[1].call_args[0][0][7], "")  # si no, sin icono
         self.assertEqual(args[8], str(mac_ventana.PREGUNTA_S))
         self.assertIn("default button n cancel button n", args[2])  # «No» con Intro y con Escape
         self.assertIs(self.pregunta({"TENCA_LANZADOR": "1"}, "no")[0], False)
@@ -246,7 +250,7 @@ class PreguntaSalirTests(unittest.TestCase):
     @unittest.skipUnless(CI_MAC, "solo en la CI de macOS: ensena un dialogo de verdad 1 s")
     def test_en_la_ci_el_dialogo_de_verdad_se_rinde_y_es_no(self):
         icns = os.path.join(support.REPO, "mac", "Tenca.icns")
-        for icono in (icns, "/no/existe/Tenca.icns"):  # con el icono de Tenca y, si no carga, el de precaucion
+        for icono in (icns, "/no/existe/Tenca.icns"):  # con el icono de Tenca y, si no está, sin icono
             with self.subTest(icono=icono), mock.patch.object(mac_ventana, "ICONO", icono), \
                     mock.patch.dict(os.environ, {"TENCA_LANZADOR": "1"}):
                 os.environ.pop("TENCA_SIN_DIALOGO", None)
