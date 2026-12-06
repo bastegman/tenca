@@ -569,11 +569,18 @@ function vzErroresHtml(st) {
   return `<div class="help vz-errores" style="margin-top:6px;color:var(--err)">${es.map(e => `⚠ No se pudo guardar la huella de ${esc(e.nombre || 'una persona')}${e.reunion ? ` (de «${esc(String(e.reunion).split('/').pop().replace(/\.[^.]+$/, ''))}»)` : ''}: ${esc(e.error || 'error desconocido')}. Vuelve a pulsar «Recordar» en esa reunión.`).join('<br>')}</div>`;
 }
 /* huellas guardadas con un modelo de voz anterior (`por_rehacer`): se rehacen solas desde el audio de sus reuniones; sin
-   ninguna huella (ni por rehacer) no se reconoce sola en otras reuniones */
+   ninguna huella (ni por rehacer) no se reconoce sola en otras reuniones. En la celda, corto; debajo de la tabla, una
+   línea que lo explica (vzHuellasAyuda) */
+const vzSinHuella = (x, st) => !x.huellas && !x.por_rehacer && !(st.huellas_guardando || []).includes(x.id);
 function vzHuellasNota(x, st) {
-  if (x.por_rehacer) return ` <span class="muted vz-rehacer" title="Se guardaron con un modelo de voz anterior: ${esc(APP_NAME)} las rehace en segundo plano desde el audio de sus reuniones. Si ese audio ya no está, pulsa «Recordar» en una reunión suya.">· ${x.por_rehacer} por rehacer</span>`;
-  if (!x.huellas && !(st.huellas_guardando || []).includes(x.id)) return ' <span class="muted vz-sin-huella" title="Sin huella de voz no se reconoce sola en otras reuniones">· pulsa «Recordar» en una reunión suya</span>';
-  return '';
+  if (x.por_rehacer) return ` <span class="muted vz-rehacer">· ${x.por_rehacer} por rehacer</span>`;
+  return vzSinHuella(x, st) ? ' <span class="muted vz-sin-huella">· sin huella</span>' : '';
+}
+function vzHuellasAyuda(st) {
+  const ps = st.personas || [], txt = [];
+  if (ps.some(x => x.por_rehacer)) txt.push(`Las huellas «por rehacer» se guardaron con un modelo de voz anterior: ${esc(APP_NAME)} las rehace en segundo plano desde el audio de sus reuniones.`);
+  if (ps.some(x => x.por_rehacer || vzSinHuella(x, st))) txt.push('Una persona sin huella (o cuyas reuniones ya no tienen audio) no se reconoce sola en otras reuniones: pulsa «Recordar» en una reunión suya.');
+  return txt.length ? `<div class="help vz-huellas-ayuda" style="margin-top:6px">${txt.join(' ')}</div>` : '';
 }
 function bindVocesSettings(d) {
   let timer = null;
@@ -594,7 +601,7 @@ function bindVocesSettings(d) {
         <td>${vzProyectoHtml(x)}</td>
         <td>${x.huellas}${vzHuellasNota(x, st)}${(st.huellas_guardando || []).includes(x.id) ? ' <span class="muted vz-guardando" title="Se está calculando su huella de voz en segundo plano">· guardando…</span>' : ''}${x.mezcla ? ' <span class="vz-mix" title="Sus huellas no se parecen entre sí: puede llevar la voz de otra persona. Olvídala y vuelve a guardarla desde una reunión.">⚠</span>' : ''}</td><td>${x.ultima ? esc(x.ultima.slice(0, 10)) : '—'}</td>
         <td><button class="btn ghost sm danger" type="button" data-vzforget="${esc(x.id)}">Olvidar</button></td></tr>`).join('')}</table>
-      ${vzErroresHtml(st)}
+      ${vzHuellasAyuda(st)}${vzErroresHtml(st)}
       ${ps.some(x => x.es_usuario && x.mezcla) ? '<div class="help" style="margin-top:6px;color:var(--err)">⚠ Tu persona tiene huellas que no se parecen entre sí: puede llevar la voz de otra persona (pasaba al poner nombre a un «Tú» antes del 07/11/2026). Mientras, tu voz no se reconoce sola: se pregunta. Pulsa «Olvidar» en tu fila y, en tu próxima reunión, «Soy yo» con «Recordar».</div>' : ''}
       <div class="row" style="margin-top:8px"><button class="btn ghost sm danger" type="button" id="vzForgetAll">Olvidar todas</button></div>` : '<div>Todavía no hay personas guardadas: aparecerán cuando pongas nombre a un hablante en una reunión y pulses «Recordar».</div>'}
       <div style="margin-top:8px">Qué se guarda y dónde: por reunión, <code>&lt;grabación&gt;.hablantes.json</code> junto al audio (tramos y «Persona N», sin datos de voz); las huellas de voz (vectores de 192 números por persona, máximo 5) solo en <code>%LOCALAPPDATA%\\AudiosApp\\voces.json</code>, cifrado con la cuenta de Windows y fuera de OneDrive. Son datos biométricos: guarda huellas solo con el consentimiento de cada persona; olvidarlas las borra de verdad. Nada se envía a la nube${st.store_error ? `<br><span style="color:var(--err)">voces.json no se pudo leer y se apartó (${esc(st.store_error)})</span>` : ''}.</div>`;

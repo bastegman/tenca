@@ -352,10 +352,13 @@ class PulidoTests(unittest.TestCase):
         pg.wait_for_selector("#vzPeople .vz-table", timeout=5000)
         fila = "#vzPeople tr:has([data-vzname='{}'])"
         self.assertIn("2 por rehacer", pg.inner_text(fila.format("p1")))
-        self.assertIn("Recordar", pg.get_attribute(fila.format("p1") + " .vz-rehacer", "title"))
-        self.assertIn("pulsa «Recordar»", pg.inner_text(fila.format("p2")))
+        self.assertIn("sin huella", pg.inner_text(fila.format("p2")))
+        self.assertNotIn("sin huella", pg.inner_text(fila.format("p1")))
         self.assertNotIn("rehacer", pg.inner_text(fila.format("p3")))
-        self.assertNotIn("Recordar", pg.inner_text(fila.format("p3")))
+        self.assertNotIn("huella", pg.inner_text(fila.format("p3")))
+        ayuda = pg.inner_text("#vzPeople .vz-huellas-ayuda")
+        self.assertIn("modelo de voz anterior", ayuda)
+        self.assertIn("pulsa «Recordar» en una reunión suya", ayuda)
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     # ------------------------------------------------------------------ resumen
@@ -438,8 +441,11 @@ class PulidoTests(unittest.TestCase):
         return pg.evaluate("""() => [...document.querySelectorAll('#qhBloque .qh-principal .qh-fila')].map(f => {
             const r = f.getBoundingClientRect(), n = f.querySelector('[data-qh-nombre]').getBoundingClientRect();
             const fuera = [...f.children].filter(c => c.getBoundingClientRect().right > r.right + 0.5).length;
+            const g = f.querySelector('[data-qh-guardar]').getBoundingClientRect();
+            const rec = f.querySelector('.qh-rec').getBoundingClientRect();
             return { ancho: Math.round(r.width), nombre: Math.round(n.width), fuera,
-                     desborda: f.scrollWidth > f.clientWidth + 1 }; })""")
+                     desborda: f.scrollWidth > f.clientWidth + 1,
+                     juntos: Math.abs(g.top - n.top) < 8 && Math.abs(rec.top - n.top) < 8 }; })""")
 
     def test_bloque_a_1366_apila_por_ancho_de_columna(self):
         """A 1366 px, con el resumen al lado, el bloque va en media página: cada fila iba justa (la casilla del nombre,
@@ -458,7 +464,7 @@ class PulidoTests(unittest.TestCase):
                 pg.wait_for_selector("#qhBloque .qh-fila", timeout=5000)
                 filas = self.medir_bloque(pg)
                 for f in filas:
-                    self.assertEqual((f["fuera"], f["desborda"]), (0, False), f)
+                    self.assertEqual((f["fuera"], f["desborda"], f["juntos"]), (0, False, True), f)
                     self.assertGreaterEqual(f["nombre"], 180, f)
                 self.assertEqual(self.limpio(errores, red), ([], []))
 

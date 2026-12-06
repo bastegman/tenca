@@ -1306,7 +1306,17 @@ body.lat-sobre .sidebar { position: fixed; top: 56px; left: 0; bottom: 0; width:
 /* apilado por el ancho del bloque, no de la ventana: a 1.366 px, con el resumen al lado, el bloque va en media página
    (~470 px) y la casilla del nombre se quedaba en su mínimo */
 .qh { container-type: inline-size; }
-@container (max-width: 600px) { .qh-fila { grid-template-columns: auto 92px auto 1fr; } .qh-nombre { grid-column: 2 / -1; } .qh-yo { grid-column: 2 / -1; } }
+@container (max-width: 600px) {  /* en dos líneas: quién es y «Oír»; debajo, su nombre, «Recordar» y «Guardar» */
+  .qh-fila { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "sel quien quien oir" ". nombre rec guardar"; row-gap: 4px; padding: 4px 0; }
+  .qh-fila + .qh-fila { border-top: 1px solid var(--line); padding-top: 8px; }
+  .qh-fila > [data-qh-sel] { grid-area: sel; }
+  .qh-quien { grid-area: quien; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .qh-oir { grid-area: oir; justify-self: end; }
+  .qh-nombre { grid-area: nombre; }
+  .qh-rec { grid-area: rec; }
+  .qh-fila > [data-qh-guardar] { grid-area: guardar; }
+  .qh-yo { grid-row: 2; grid-column: 2 / -1; }
+}
 
 /* ---------------------------------------------------------------- ventanas pequeñas (04/12/2026)
    La ventana ya no abre siempre a 1500×920 sino a una parte del monitor (mínimo 900×600; un portátil al 150 % puede
