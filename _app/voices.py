@@ -274,8 +274,9 @@ def _quitar(target):
 # sus huellas se rehacen con el de ahora, Voices._migrar). Nada mas lo abre: se quitan al comprobar los de ahora
 RETIRADOS = ("nemo_en_titanet_small.onnx",)
 PART_VIEJO_S = 3600.0  # un .part sin tocar desde hace esto es de una descarga que se corto (otro proceso ya no baja)
-EN_USO = ("El modelo de voces {n} está en uso y no se puede cambiar ahora (¿«Quién habla en directo» en marcha?): se "
-          "volverá a comprobar la próxima vez.")
+# (lo ve el usuario: en Ajustes › Voces tras «No se pudieron descargar los modelos:», o en la reunion)
+EN_USO = ("El modelo de voces está en uso (¿se está grabando con «Quién habla»?): vuelve a intentarlo al terminar la "
+          "grabación.")
 
 
 def _limpiar_partes(d, base):
@@ -299,7 +300,7 @@ def _poner(src, target, m):
     except OSError:
         if _comprobar_instalado(target, m):  # otro proceso lo ha bajado a la vez y ya lo esta usando
             return
-        raise VoicesError(EN_USO.format(n=m["name"])) from None
+        raise VoicesError(EN_USO) from None
     finally:
         _quitar_part(src)
 
@@ -334,7 +335,7 @@ def ensure_models(data_dir, progress=None, cancelled=None):
             done += m["size"]
             continue
         if _directo(m) and os.path.isfile(target):  # no se pudo quitar el que no vale: abierto (Windows)
-            raise VoicesError(EN_USO.format(n=m["name"]))
+            raise VoicesError(EN_USO)
         import requests
         part = os.path.join(d, f"{base}.{propio}.part")
         progress(stage=f"Descargando modelo de voces ({m['name']})…", frac=done / total)
