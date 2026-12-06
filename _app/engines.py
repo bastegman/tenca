@@ -194,6 +194,16 @@ def lang_pair(language):
     return PAIRS.get(language or "")
 
 
+def idioma_mayor(partes):
+    """El idioma detectado de una transcripción por partes, de [(parte, idioma, segundos)]: el que cubre más audio y,
+    a igualdad, el de la parte más temprana. Antes era el de la parte que terminaba primero (el orden de llegada)."""
+    tot, primera = {}, {}
+    for i, lang, secs in partes:
+        tot[lang] = tot.get(lang, 0.0) + secs
+        primera[lang] = min(primera.get(lang, i), i)
+    return max(tot, key=lambda x: (tot[x], -primera[x])) if tot else None
+
+
 def mix_code(langs):
     """El codigo de la mezcla admitida con exactamente esos idiomas ({"pt", "es"} -> "es-pt"), o None."""
     want = set(langs or ())
@@ -1986,7 +1996,7 @@ class CloudEngine:
                         i, segs, lang = f.result()
                         results[i] = segs
                         if lang:
-                            langs.append(lang)
+                            langs.append((i, lang, parts[i][1] - parts[i][0]))
                         hechas[0] += 1
                         # en pausa, la etapa sigue diciendo «En pausa…» (revision 2, P3-1); bajo el lock, como la
                         # de _ceder: si no, una parte que entra en pausa justo entonces quedaba pisada (revision 3)
@@ -2001,7 +2011,7 @@ class CloudEngine:
                     raise
             segs = [(a + start, b + start, t) for i in range(n) for a, b, t in results[i]]
             return (clean_segments(segs, self.prompt_for(language, prompt, about=about)[1]),
-                    (langs[0] if langs else None), duration)
+                    idioma_mayor(langs), duration)
         finally:
             shutil.rmtree(work, ignore_errors=True)
 

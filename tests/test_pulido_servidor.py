@@ -4,11 +4,15 @@ móvil rechazada, grabadora y emparejado de listas. Cada clase, un punto."""
 import os
 import shutil
 import tempfile
+import threading
+import time
 import types
 import unittest
 from unittest import mock
 
-from support import engines, server  # noqa: F401  (support prepara sys.path)
+import numpy as np
+
+from support import TempTree, engines, server  # noqa: F401  (support prepara sys.path)
 
 
 class MascarasRepetidasTests(unittest.TestCase):
@@ -110,6 +114,37 @@ class EmparejadoDeListasTests(unittest.TestCase):
                    {"id": "Gamma/Vocabulario/Network.txt", "project": "Gamma", "name": "Network", "terms": []}]
         self.assertEqual(calendario.suggest({"subject": "Network review"}, nombres)["vocab"],
                          "Gamma/Vocabulario/Network.txt")
+
+
+class IdiomaDetectadoTests(TempTree):
+    """El idioma detectado de una transcripción en la nube por partes era el de la parte que terminaba antes (dependía
+    del orden de llegada). Ahora es el que cubre más audio; a igualdad, el de la parte más temprana."""
+
+    def test_el_de_mas_audio_no_el_primero_en_llegar(self):
+        cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
+        n, lock = [0], threading.Lock()
+
+        def post(cfg, chunk, lang, prompt, report, stop, about=None):
+            with lock:
+                n[0] += 1
+                primera = n[0] == 1
+            if not primera:
+                time.sleep(0.3)  # las otras dos partes llegan después
+            return {"text": "hola", "language": "english" if primera else "spanish",
+                    "segments": [{"start": 0.0, "end": 1.0, "text": "hola"}]}
+        y = np.zeros(16000 * 1800, np.int16)
+        with mock.patch.object(cloud, "_post", post), mock.patch.object(cloud, "endpoint", lambda *a, **k: None), \
+                mock.patch.object(engines, "decode_16k", lambda *a, **k: y.copy()), \
+                mock.patch.object(engines, "write_flac", lambda path, data, sr=16000: open(path, "wb").close()):
+            _, idioma, _ = cloud.transcribe("x.wav", 1800.0, {"chunk_minutes": 10, "parallel": 3}, None, "", "j1",
+                                            lambda **k: None, lambda: False)
+        self.assertEqual(n[0], 3)
+        self.assertEqual(idioma, "spanish")
+
+    def test_a_igual_audio_el_de_la_parte_mas_temprana(self):
+        self.assertEqual(engines.idioma_mayor([(1, "english", 600.0), (0, "spanish", 600.0)]), "spanish")
+        self.assertEqual(engines.idioma_mayor([(0, "english", 100.0), (1, "spanish", 600.0)]), "spanish")
+        self.assertIsNone(engines.idioma_mayor([]))
 
 
 if __name__ == "__main__":
