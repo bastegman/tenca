@@ -540,6 +540,9 @@ class RegistroWindowsTests(unittest.TestCase):
                                "$LegacyUninstallKeys = @(" + q("HKCU:\\" + base + "\\Uninstall\\Chuleta") + "); "
                                "$Publisher = 'Bernardo Stegmaier'; $RepoUrl = 'https://github.com/bastegman/tenca'; "
                                "function Say($t, $c) { Write-Host ('SAY ' + $t) }; "
+                               # Register-App mide _app con Invoke-Fondo (un runspace con la ventana): aqui, en linea
+                               "function Invoke-Fondo($codigo, $vars) { foreach ($k in $vars.Keys) { "
+                               "Set-Variable -Name $k -Value $vars[$k] }; & ([scriptblock]::Create($codigo)) }; "
                                "Write-Output ('R=' + (Register-App " + q(app) + " " + q(root) +
                                " '2026-10-31 abc1234'))")
         self.assertIn("R=True", out, out)
