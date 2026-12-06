@@ -624,6 +624,9 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertIn("12 reuniones anteriores", dialogo)
         self.assertIn("3,2 GB", dialogo)
         self.assertIn("borra para siempre lo más antiguo", dialogo)
+        # las que se marcaron «Guardar» antes de que quedara apuntado van dentro: se dice y cómo dejarlas fuera
+        self.assertIn("marcaste «Guardar» en una versión anterior", dialogo)
+        self.assertIn("ponle «No borrar» en su página", dialogo)
         self.captura(pg, "13_confirmar_anteriores")
         pg.click("text=Sí, a las 12")
         self.toast_con(pg, "Ha cambiado el número")

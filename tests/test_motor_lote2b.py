@@ -898,6 +898,23 @@ class AjusteDeAudioTests(Base):
         self.assertEqual(self.a.audio_aplicar({"pol": "guardar", "n": 1})["n"], 0)
         self.assertNotIn("audio:", server.read_text(os.path.splitext(p)[0] + ".md"))
 
+    def test_una_guardar_de_antes_se_deja_fuera_con_no_borrar_en_su_pagina(self):
+        # «Guardar» elegido en una versión anterior quitaba la clave: esa reunión cuenta como «de antes» (no se
+        # distingue; la confirmación lo dice). Lo que la confirmación propone, «No borrar» en su página, la saca: queda
+        # escrito, ya no cuenta y «Aplicarles también» no la toca
+        rel, p = self.reunion("Alfa/a.wav", hace_dias=40)  # el .md que dejaba el «Guardar» de entonces: sin «audio:»
+        rel2, p2 = self.reunion("Alfa/b.wav", hace_dias=40)
+        self.assertEqual(self.a.audio_anteriores({"pol": "3-dias"})["n"], 2)
+        self.a.notes_save({"path": rel, "props": {"audio": "No borrar"}})
+        self.assertIn("audio: guardar", server.read_text(os.path.splitext(p)[0] + ".md"))
+        self.a.library.at = 0
+        ant = self.a.audio_anteriores({"pol": "3-dias"})
+        self.assertEqual(ant["n"], 1)
+        self.assertEqual(self.a.audio_aplicar({"pol": "3-dias", "n": 1, "corte": ant["corte"]})["n"], 1)
+        self.assertEqual(self.a.audio_repaso(), 1)
+        self.assertTrue(os.path.isfile(p))  # la que se dejó fuera conserva su audio
+        self.assertFalse(os.path.exists(p2))
+
     def test_ajustes_y_config(self):
         # save_settings devuelve /api/config: con la App a medias de estos tests, lo que falte se pone de mentira
         self.a.hotkey, self.a.meeting = mock.Mock(ok=True, error=None), None

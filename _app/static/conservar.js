@@ -171,7 +171,10 @@ function bindConservarAjustes(d) {
     const lleno = r.papelera_bytes != null && (r.ya_bytes || 0) > r.papelera_bytes
       ? `<div class="notice warn">En la papelera de Windows de ese disco caben ${fmtSize(r.papelera_bytes)}: al llenarse, Windows borra para siempre lo más antiguo que haya en ella.</div>` : '';
     const ok = await ask(`¿Aplicar «${t}» a ${n === 1 ? 'la reunión anterior' : `las ${n} reuniones anteriores`}?`,
-      `<p>Sus audios ocupan ${fmtSize(r.bytes || 0)}. ${esc(cuando)} ${AUDIO_QUEDAN} Lo que va a la papelera se puede recuperar desde ella.</p>${lleno}`,
+      `<p>Sus audios ocupan ${fmtSize(r.bytes || 0)}. ${esc(cuando)} ${AUDIO_QUEDAN} Lo que va a la papelera se puede recuperar desde ella.</p>${lleno}`
+      // las que se marcaron «Guardar» en una versión anterior no se distinguen (entonces no quedaba apuntado): se dice,
+      // y cómo dejarlas fuera («No borrar» en su página sí queda apuntado y ya no cuentan como anteriores)
+      + '<p>Incluye las que marcaste «Guardar» en una versión anterior: entonces no quedaba apuntado. Si alguna debe quedarse, ponle «No borrar» en su página antes de confirmar.</p>',
       `Sí, a ${n === 1 ? 'esa reunión' : `las ${n}`}`);
     if (!ok) return;
     try {
