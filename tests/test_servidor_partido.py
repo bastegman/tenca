@@ -22,6 +22,44 @@ import engines  # noqa: E402
 import rutas  # noqa: E402
 
 
+def asignaciones_que_no_ve(arbol, compartidas):
+    """[(línea, qué)] de lo que cambia una de COMPARTIDAS en el módulo sin ser una asignación que siga
+    test_cada_asignacion_global_se_comparte: globals()/vars().update, `for`, `with … as`, `except … as` e `import … as`
+    con ese nombre en una función que lo declara `global`, y setattr sobre el módulo o con ese nombre."""
+    malos = []
+    for n in ast.walk(arbol):
+        if isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Attribute) and f.attr == "update" and isinstance(f.value, ast.Call) \
+                    and getattr(f.value.func, "id", "") in ("globals", "vars"):
+                malos.append((n.lineno, f"{f.value.func.id}().update"))
+            elif getattr(f, "id", "") == "setattr" and n.args:
+                nombre = n.args[1].value if len(n.args) > 1 and isinstance(n.args[1], ast.Constant) else None
+                if nombre in compartidas:
+                    malos.append((n.lineno, f"setattr(…, '{nombre}')"))
+                elif "sys.modules" in ast.unparse(n.args[0]):
+                    malos.append((n.lineno, "setattr(sys.modules[…])"))
+    for fn in [n for n in ast.walk(arbol) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+        globales = {x for n in ast.walk(fn) if isinstance(n, ast.Global) for x in n.names} & compartidas
+        for n in ast.walk(fn):
+            if isinstance(n, (ast.For, ast.AsyncFor)):
+                dianas, que = [n.target], "for {}"
+            elif isinstance(n, (ast.With, ast.AsyncWith)):
+                dianas, que = [i.optional_vars for i in n.items if i.optional_vars is not None], "with … as {}"
+            elif isinstance(n, ast.ExceptHandler) and n.name:
+                malos += [(n.lineno, f"except … as {n.name}")] if n.name in globales else []
+                continue
+            elif isinstance(n, (ast.Import, ast.ImportFrom)):
+                malos += [(n.lineno, f"import … as {a.asname or a.name}") for a in n.names
+                          if (a.asname or a.name) in globales]
+                continue
+            else:
+                continue
+            for x in {x.id for d in dianas for x in ast.walk(d) if isinstance(x, ast.Name)} & globales:
+                malos.append((n.lineno, que.format(x)))
+    return malos
+
+
 class CompartidasTests(unittest.TestCase):
     def test_asignar_en_server_llega_a_los_modulos(self):
         """`server.PORT = …` (los tests, mock.patch.object) llega a api.Handler, y al restaurar vuelve tambien."""
@@ -146,6 +184,29 @@ class CompartidasTests(unittest.TestCase):
         # main(): PORT, URL, DATA_DIR, SERVER y las tres de WINDOW; App.__init__: COMPLETE
         self.assertGreaterEqual(len([v for v in vistas if v[0] == "main"]), 7)
         self.assertIn("__init__", [v[0] for v in vistas])
+        self.assertEqual(asignaciones_que_no_ve(arbol, compartidas), [])
+
+    def test_lo_que_la_guarda_de_asignaciones_no_veia(self):
+        """Formas de cambiar una de COMPARTIDAS que no son una asignación (y la guarda de arriba no seguía): ninguna
+        existe hoy en server.py, y si aparece, falla."""
+        compartidas = set(server.COMPARTIDAS)
+        casos = {
+            "globals().update(SERVER=1)": "globals().update",
+            "vars().update({'PORT': 1})": "vars().update",
+            "def f():\n    global SERVER\n    for SERVER in (1, 2):\n        pass": "for SERVER",
+            "def f():\n    global WINDOW\n    with abrir() as WINDOW:\n        pass": "with … as WINDOW",
+            "def f():\n    global PORT\n    try:\n        pass\n    except OSError as PORT:\n        pass":
+                "except … as PORT",
+            "def f():\n    global URL\n    import os as URL": "import … as URL",
+            "setattr(sys.modules[__name__], 'PORT', 1)": "setattr(…, 'PORT')",
+            "setattr(sys.modules[__name__], nombre, 1)": "setattr(sys.modules[…])",
+        }
+        for src, que in casos.items():
+            with self.subTest(que):
+                self.assertEqual([q for _, q in asignaciones_que_no_ve(ast.parse(src), compartidas)], [que])
+        # lo que no es de COMPARTIDAS (o sin `global`) no cuenta
+        self.assertEqual(asignaciones_que_no_ve(ast.parse("def f():\n    for x in (1,):\n        pass\n"
+                                                          "setattr(obj, 'x', 1)\n"), compartidas), [])
 
 
 class ArranqueComoLaAppTests(unittest.TestCase):
