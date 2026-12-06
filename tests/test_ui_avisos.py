@@ -10,9 +10,10 @@ import json
 import os
 import time
 import unittest
+from datetime import datetime, timedelta
 
 from support import wav_bytes
-from test_ui_hoy import Base
+from test_ui_hoy import Base, reunion
 
 AVISOS = "avisosLista().map(a => [a.html, a.n || 1])"
 TECNICO = "'NoneType' object has no attribute 'get'"
@@ -124,6 +125,93 @@ class AvisosTests(Base):
         self.detalle(pg.locator(".dialog.mvd #sbError:not(.hidden)"))
         self.sin_errores(permitidas=("/api/hoy", "/api/grabar/plan", "/api/rec/devices", "/api/subir",
                                      "/api/movil/abrir"))
+
+
+class InterfazTests(Base):
+    @classmethod
+    def preparar(cls, root):
+        now = datetime.now().replace(microsecond=0)
+        cls.rel = os.path.relpath(reunion(root, "Proyecto", now - timedelta(days=1), "Comité", 1) + ".wav",
+                                  root).replace(os.sep, "/")
+        reunion(root, os.path.join("Orden", "Alfa"), now - timedelta(days=2), "Dentro", 1)
+        os.makedirs(os.path.join(root, "Orden", "Beta"))
+        with open(os.path.join(root, "Apuntes sueltos.txt"), "w", encoding="utf-8") as f:
+            f.write("Notas.\n")
+
+    def test_espacio_en_un_boton_lo_pulsa(self):
+        pg = self.pagina()
+        pg.evaluate("p => { location.hash = '#/a/' + encodeURIComponent(p); }", self.rel)
+        pg.wait_for_selector("#aHead [data-act='mas']", timeout=15000)
+        pg.focus("#btnJobs")
+        pg.keyboard.press(" ")
+        pg.wait_for_selector("#jobsPanel:not(.hidden)", timeout=3000)  # el botón se pulsa
+        self.assertFalse(pg.evaluate("!!S.playing"))  # y la reunión no suena
+        # sin el foco en un botón, Espacio sigue poniéndola a sonar
+        pg.keyboard.press("Escape")
+        pg.evaluate("document.activeElement.blur()")
+        pg.keyboard.press(" ")
+        pg.wait_for_function("!!S.playing", timeout=5000)
+
+    def test_sin_portapapeles_se_copia_a_mano(self):
+        pg = self.pagina()
+        ruta = '"C:\\Reuniones\\Comité de prueba.txt"'
+        pg.evaluate("""() => { navigator.clipboard.writeText = () => Promise.reject(new Error('sin permiso'));
+            document.execCommand = () => false; }""")
+        pg.evaluate("t => copy(t, 'Ruta copiada')", ruta)
+        pre = pg.locator("#modalSobre:not(.hidden) .copiar-a-mano")
+        pre.wait_for(timeout=3000)
+        self.assertEqual(pre.inner_text(), ruta)
+        self.assertEqual(pg.evaluate("getSelection().toString()"), ruta)  # ya seleccionado: Ctrl+C y listo
+        self.assertEqual(pg.evaluate("getComputedStyle(document.querySelector('.copiar-a-mano')).userSelect"), "all")
+        self.assertEqual(pg.locator("#toasts .toast", has_text="No se pudo copiar").count(), 0)
+        pg.evaluate("document.querySelector('.copiar-a-mano').dispatchEvent(new Event('copy', { bubbles: true }))")
+        pg.wait_for_selector("#modalSobre.hidden", state="attached", timeout=3000)
+        pg.locator("#toasts .toast", has_text="Ruta copiada").wait_for(timeout=3000)
+        # «Cerrar» también la cierra; y con el portapapeles de antes del navegador, sin diálogo
+        pg.evaluate("t => copy(t, 'Ruta copiada')", ruta)
+        pg.click("#modalSobre [data-m='ok']")
+        pg.wait_for_selector("#modalSobre.hidden", state="attached", timeout=3000)
+        pg.evaluate("() => { document.execCommand = () => true; }")
+        pg.evaluate("t => copy(t, 'Otra copiada')", ruta)
+        pg.locator("#toasts .toast", has_text="Otra copiada").wait_for(timeout=3000)
+        self.assertTrue(pg.evaluate("document.querySelector('#modalSobre').classList.contains('hidden')"))
+        self.sin_errores()
+
+    def test_buscando_documentos_con_la_cabecera_de_carpetas(self):
+        pg = self.pagina()
+        pg.evaluate("S.arbolDocs = false; renderTree()")
+        self.assertEqual(pg.locator("#tree [data-doc]").count(), 0)
+        pg.fill("#filter", "Apuntes")
+        pg.wait_for_selector("#tree [data-doc]", timeout=3000)
+        self.assertEqual(pg.locator("#tree .tsec-carp").count(), 1)
+        pg.fill("#filter", "")
+        self.sin_errores()
+
+    def test_soltar_detras_de_una_hermana_desplegada(self):
+        pg = self.pagina()
+        pg.evaluate("S.exp.add('Orden'); S.exp.add('Orden/Alfa'); renderTree()")
+        pg.wait_for_selector("#tree .tkids.open [data-audio]", timeout=5000)
+        encima = """abierta => {
+            if (!abierta) { S.exp.delete('Orden/Alfa'); renderTree(); }
+            const dt = new DataTransfer(), q = p => document.querySelector(`#tree [data-folder='${p}']`);
+            q('Orden/Beta').dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+            const a = q('Orden/Alfa'), r = a.getBoundingClientRect();
+            a.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt,
+                clientX: r.left + 20, clientY: r.bottom - 2 }));
+            const kids = a.nextElementSibling;
+            const out = [a.classList.contains('ins-despues'), kids.classList.contains('ins-despues'),
+                Math.round(kids.getBoundingClientRect().bottom)];
+            document.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+            return out;
+        }"""
+        despues_fila, despues_bloque, fondo = pg.evaluate(encima, True)
+        # desplegada: la línea al final de su bloque (donde cae), no bajo su fila
+        self.assertEqual((despues_fila, despues_bloque), (False, True))
+        self.assertGreater(fondo, pg.evaluate("document.querySelector(\"#tree [data-folder='Orden/Alfa']\")"
+                                              ".getBoundingClientRect().bottom") + 10)
+        # plegada: bajo su fila, como siempre
+        self.assertEqual(pg.evaluate(encima, False)[:2], [True, False])
+        self.sin_errores()
 
 
 if __name__ == "__main__":

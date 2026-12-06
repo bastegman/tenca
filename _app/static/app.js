@@ -744,7 +744,8 @@ function renderTree() {
   const cab = `<div class="tsec tsec-carp">Carpetas${q ? '' : `<button type="button" class="tsec-btn${ed ? ' on' : ''}" data-carp-editar aria-pressed="${!!ed}" aria-label="Ordenar y ocultar carpetas" title="Arrastra para ordenarlas y oculta las que no usas">${ed ? 'Listo' : 'Ordenar y ocultar'}</button>`}<span class="sr-only" id="carpVivo" aria-live="polite"></span></div>`
     + (ed ? `<div class="carp-ayuda">Arrastra una carpeta (o usa ↑ ↓) para cambiar su sitio. El ojo la oculta del panel: no se mueve ni se borra.
       <label class="chk"><input type="checkbox" data-carp-docs${S.arbolDocs ? ' checked' : ''}> Ver también los documentos (.txt, .md…)</label></div>` : '');
-  if (folders || ocultas || (S.arbolDocs && root.docs.some(d => !d.de))) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
+  // la cabecera también con solo documentos debajo: los sueltos con «Ver también los documentos» y, buscando, los que casan
+  if (folders || ocultas || (S.arbolDocs && root.docs.some(d => !d.de)) || (q && root.docs.some(d => matchD(d, q)))) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
   // los documentos de una reunión (`de`, del servidor: punto 7) van en su página, no como otra línea; buscando, sí
   if (S.arbolDocs || q) root.docs.filter(d => (q || !d.de) && matchD(d, q)).forEach(d => html.push(docRow(d, 0)));
   if (!html.length) html.push('<div class="empty">Sin resultados</div>');
@@ -896,7 +897,10 @@ $('#tree').addEventListener('dragover', e => {
   if (!d) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = 'move';
-  d.row.classList.add(d.despues ? 'ins-despues' : 'ins-antes');
+  // detrás de una hermana desplegada cae tras todo su contenido: la línea va al final de ese bloque, no bajo su fila
+  const kids = d.row.nextElementSibling;
+  const bloque = d.despues && kids && kids.classList.contains('tkids') && kids.classList.contains('open') && kids.childElementCount;
+  (bloque ? kids : d.row).classList.add(d.despues ? 'ins-despues' : 'ins-antes');
 });
 $('#tree').addEventListener('drop', e => {
   if (!carpArrastrada) return;
@@ -2128,11 +2132,34 @@ async function copyRich(html, text, msg) {
       'text/plain': new Blob([text], { type: 'text/plain' }) })]);
     toast(msg);
   } catch {
-    try { await navigator.clipboard.writeText(text); toast(msg + ' (sin formato)'); } catch { toast('No se pudo copiar', 'err'); }
+    try { await navigator.clipboard.writeText(text); toast(msg + ' (sin formato)'); } catch { copiarAMano(text, msg); }
   }
 }
 async function copy(text, msg) {
-  try { await navigator.clipboard.writeText(text); toast(msg); } catch { toast('No se pudo copiar', 'err'); }
+  try { await navigator.clipboard.writeText(text); toast(msg); } catch { copiarAMano(text, msg); }
+}
+/* El portapapeles no ha dejado (la ventana sin foco, un permiso de WebView2…): primero la forma de siempre del
+   navegador y, si tampoco, el texto en un diálogo encima, ya seleccionado, para copiarlo con Ctrl+C. Al copiarlo, se
+   cierra y lo dice */
+function copiarAMano(text, msg) {
+  const ta = Object.assign(document.createElement('textarea'), { value: text });
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0';
+  const antes = document.activeElement;
+  document.body.append(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* no lo admite */ }
+  ta.remove();
+  if (antes && document.body.contains(antes)) antes.focus();
+  if (ok) return toast(msg);
+  abrirSobre(`<h3>Copia este texto</h3><div class="help" style="margin-top:0">No se ha podido copiar solo: ya está seleccionado, pulsa <b>Ctrl+C</b>.</div>
+    <pre class="copiar-a-mano" tabindex="0">${esc(text)}</pre><div class="btns"><button class="btn primary" type="button" data-m="ok">Cerrar</button></div>`, d => {
+    d.addEventListener('click', e => { if (e.target.closest('[data-m]')) cerrarSobre(false); });
+    d.addEventListener('copy', () => setTimeout(() => { if (cerrarSobre(true)) toast(msg); }, 0));
+  });
+  const pre = $('#modalSobre .copiar-a-mano');
+  if (pre) { pre.focus(); getSelection().selectAllChildren(pre); }
 }
 /* «Copiar ruta» y «Copiar ruta del resumen» del menú «⋯» (punto 15 de la ronda del 29-nov): la ruta completa en este PC,
    entre comillas como el «Copiar como ruta» del Explorador, para que una carpeta con espacios llegue entera.
@@ -2174,9 +2201,10 @@ document.addEventListener('keydown', e => {
     if (typing) el.blur();
     return;
   }
-  if (typing || e.ctrlKey || e.metaKey || e.altKey || !$('#modal').classList.contains('hidden')) return;
-  // Espacio en el título de «Detalles» lo pliega o despliega, no pone a sonar la reunión (revisión 3, N9)
-  if (e.key === ' ' && el && el.tagName === 'SUMMARY') return;
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || !$('#modal').classList.contains('hidden') || $('#modalSobre:not(.hidden)')) return;
+  // Espacio en el título de «Detalles» lo pliega o despliega, no pone a sonar la reunión (revisión 3, N9); en un botón
+  // o un enlace, lo pulsa (antes sonaba la reunión y el botón no se pulsaba)
+  if (e.key === ' ' && el && el.closest && el.closest('summary, button, a[href], [role="button"]')) return;
   if (e.key === ' ') { e.preventDefault(); togglePlay(); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); seekBy(e.shiftKey ? -15 : -5); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); seekBy(e.shiftKey ? 15 : 5); }
