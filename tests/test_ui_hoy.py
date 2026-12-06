@@ -641,6 +641,27 @@ class RevisarSeVaciaTests(Base):
                        {"proyecto": "Alfa", "workstream": "General", "titulo": "Entrevista fallida"})
         cls.fallida = os.path.relpath(base + ".wav", root).replace(os.sep, "/")
 
+    def test_fallo_de_programa_con_frase_propia(self):
+        """Un error que explicar.py no reconoce («KeyError»): en la fila, una frase nuestra con «Copiar diagnóstico»;
+        el texto técnico, solo en el título."""
+        import explicar
+        aviso = explicar.explicar("KeyError")
+        self.assertNotEqual(aviso["frase"], "KeyError")
+        job = {"id": "t2", "path": self.fallida, "name": "a.wav", "preset": "rapido", "engine": "local",
+               "status": "error", "progress": 0, "stage": "Error", "error": "KeyError", "kind": "transcribe",
+               "created": 1, "elapsed": 3, "aviso": aviso}
+        pg = self.pagina()
+        cuerpo = json.dumps({"jobs": [job], "movimientos": []})
+        pg.route("**/api/jobs", lambda route: route.fulfill(status=200, content_type="application/json", body=cuerpo))
+        self.addCleanup(pg.unroute_all, behavior="ignoreErrors")
+        pg.reload(wait_until="networkidle")
+        fallida = pg.locator(".hoy-revisar .hr-fila", has_text="Entrevista fallida")
+        fallida.wait_for(timeout=15000)
+        self.assertEqual(fallida.locator(".hr-motivo").inner_text(), aviso["frase"])
+        self.assertIn("Algo ha fallado dentro de", fallida.inner_text())
+        self.assertEqual(fallida.locator(".hr-motivo").get_attribute("title"), "KeyError")
+        self.assertEqual(fallida.locator("[data-cfg-accion='diagnostico']").count(), 1)
+
     def test_fallo_con_su_motivo_y_sin_proyecto_que_quita_la_fila(self):
         aviso = {"frase": "Claude Code no tiene la sesión iniciada: entra con tu cuenta y vuelve a probar.",
                  "accion": {"tipo": "procesado", "etiqueta": "Revisar en Ajustes"}, "tecnico": "Please run /login"}

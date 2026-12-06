@@ -65,5 +65,33 @@ class MascarasRepetidasTests(unittest.TestCase):
         self.assertEqual(self.guardadas(), [self.K1, self.K1])
 
 
+class ExplicarPorDefectoTests(unittest.TestCase):
+    """Un error que explicar.py no reconoce salía tal cual («KeyError», una traza de Python…). Si tiene pinta de error
+    de programa, la frase es una de las nuestras y el texto técnico se queda en «tecnico»; una frase que ya viene
+    hecha (en castellano, de engines o de la app) no se toca."""
+
+    def test_errores_de_programa(self):
+        import explicar
+        casos = (KeyError("x"), AttributeError("'NoneType' object has no attribute 'get'"), IndexError(),
+                 "ConnectionError", "ValueError: invalid literal for int() with base 10: 'a'",
+                 "Traceback (most recent call last):\n  File \"x.py\", line 1",
+                 "[WinError 32] The process cannot access the file because it is being used by another process",
+                 "[Errno 28] No space left on device", "list index out of range")
+        for err in casos:
+            r = explicar.explicar(err)
+            self.assertIn("Algo ha fallado dentro de", r["frase"], err)
+            self.assertIn("Ajustes → Ayuda", r["frase"])
+            self.assertEqual((r["accion"] or {}).get("tipo"), "diagnostico", err)
+            self.assertTrue(r["tecnico"], err)  # el original, para el diagnóstico
+
+    def test_las_frases_hechas_no_se_tocan(self):
+        import explicar
+        for frase in ("algo raro", "No se ha podido leer el audio: el fichero está vacío.",
+                      "La transcripción en la nube está desactivada.", "Prueba cancelada."):
+            r = explicar.explicar(frase)
+            self.assertEqual(r["frase"], frase)
+            self.assertIsNone(r["accion"])
+
+
 if __name__ == "__main__":
     unittest.main()
