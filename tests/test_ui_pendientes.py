@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""«Mis pendientes» (review del 14/11/2026, punto 28) en un navegador real (Playwright + Chromium), con la app de
+"""«Mis pendientes» en un navegador real (Playwright + Chromium), con la app de
 verdad.
 
 - Hoy: la tarjeta «Mis pendientes» con «Tuyas» por defecto y «Todas», el minuto que abre la reunión en ese punto, y la

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Pulido del servidor (backlog P2/P3): claves con la misma máscara, ajustes previstos, explicar errores, subida del
+"""Pulido del servidor: claves con la misma máscara, ajustes previstos, explicar errores, subida del
 móvil rechazada, grabadora y emparejado de listas. Cada clase, un punto."""
 import os
 import shutil

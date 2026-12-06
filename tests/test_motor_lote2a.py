@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Lote 2a del motor (review del 14/11/2026): ajustes a prueba de valores raros (5), el PC despierto mientras graba o
+"""Lote 2a del motor: ajustes a prueba de valores raros (5), el PC despierto mientras graba o
 transcribe (30), el informe técnico por reunión (32), los errores de los hilos en el log (33) y «Buscar versión nueva»
 a mano (60).
 """
@@ -34,14 +34,14 @@ WINDOWS = sys.platform == "win32"
 # ----------------------------------------------------------------------------- 5 · ajustes a prueba de valores raros
 
 MALOS = [None, "x", 7, -1, [], {}, True, 1e308, ["x"], {"x": 1}]
-# lo que lee la interfaz al abrir y lo que pide al momento (las lecturas del fuzz del review)
+# lo que lee la interfaz al abrir y lo que pide al momento (las lecturas del fuzz)
 LECTURAS = ("config", "tree", "rec_status", "jobs_list", "hoy", "voices_state", "modelos_state", "calendario_estado",
             "perfil_get", "diagnostico", "aprender_get", "tags", "vocab", "plan_grabar")
 
 
 def casos_de_tipo():
-    """Por cada clave de DEFAULT_SETTINGS (y un nivel por debajo), cada valor de MALOS que no es de su tipo (los 583
-    casos del review del 14/11/2026)."""
+    """Por cada clave de DEFAULT_SETTINGS (y un nivel por debajo), cada valor de MALOS que no es de su tipo (583
+    casos)."""
     for k, v in server.DEFAULT_SETTINGS.items():
         for m in MALOS:
             if not (type(m) is type(v) and not isinstance(v, (dict, list))):
@@ -103,7 +103,7 @@ class AjustesRarosTests(unittest.TestCase):
         return fallos, a.settings.get()
 
     def test_ningun_valor_de_otro_tipo_impide_arrancar_ni_rompe_la_interfaz(self):
-        """El fuzz del review (583 casos): antes, 21 sin arrancar y 58 con alguna lectura rota."""
+        """El fuzz (583 casos): antes, 21 sin arrancar y 58 con alguna lectura rota."""
         casos = list(casos_de_tipo())
         # si cambia DEFAULT_SETTINGS, el fuzz crece con él (+9 de parar_al_colgar, +9 de audio_defecto, +18 de
         # outlook_de_serie y aviso_outlook, +9 de tema y +20 de carpetas_orden y carpetas_ocultas, 29/11/2026)
@@ -484,7 +484,7 @@ class FallosTests(unittest.TestCase):
             fallos._ESTADO["fichero"].close()
 
     def test_un_volcado_viejo_no_se_dice_como_de_la_sesion_anterior(self):
-        """Revisión 1 (P2): tras arranques limpios, el .anterior de hace semanas no sale en el diagnóstico; y el de
+        """Tras arranques limpios, el .anterior de hace semanas no sale en el diagnóstico; y el de
         una sesión que terminó bien se dice como lo que es (un error recuperado), no como una caída."""
         tmp = tempfile.mkdtemp(prefix="fallos-viejo-")
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -516,7 +516,7 @@ class FallosTests(unittest.TestCase):
         self.assertFalse(any(l.startswith("Sesión anterior") for l in fallos.diagnostico(tmp)))
 
     def test_si_no_se_puede_apartar_no_se_vacia(self):
-        """Revisión 1 (P3): sin poder apartar el volcado (bloqueado), se sigue escribiendo detrás, sin vaciarlo."""
+        """Sin poder apartar el volcado (bloqueado), se sigue escribiendo detrás, sin vaciarlo."""
         tmp = tempfile.mkdtemp(prefix="fallos-bloqueado-")
         self.addCleanup(shutil.rmtree, tmp, True)
         self.restaurar_faulthandler()  # despues: se cierra el fichero antes de borrar la carpeta (Windows)
@@ -527,7 +527,7 @@ class FallosTests(unittest.TestCase):
             self.assertTrue(fallos.instalar(tmp))
         with open(os.path.join(tmp, fallos.FALLOS_GRAVES), encoding="utf-8") as f:
             self.assertIn("Fatal Python error: Aborted", f.read())
-        # revisión 2 (P3): el diagnóstico no lo da por un error de esta sesión
+        # el diagnóstico no lo da por un error de esta sesión
         self.assertIn("Volcado de faulthandler (esta sesión; con el de la sesión anterior, que no se pudo apartar):",
                       fallos.diagnostico(tmp))
 
@@ -728,7 +728,7 @@ class InformeTests(support.TempTree):
         self.assertIn('"app":"<texto>"', texto)
 
     def test_un_informe_que_no_se_deja_leer_no_se_pisa(self):
-        """Revisión 1 (P2): OneDrive o el antivirus con el .informe.json abierto: se reintenta y, si sigue sin poder,
+        """OneDrive o el antivirus con el .informe.json abierto: se reintenta y, si sigue sin poder,
         no se anota esa sección (antes se escribía un informe nuevo encima y se perdían las demás)."""
         informe.grabacion(self.audio, {"t": 1}, 1)
         with open(informe.ruta_de(self.audio), encoding="utf-8") as f:

@@ -358,7 +358,7 @@ class DobleAperturaTests(unittest.TestCase):
             dict(nombre="la primera aún no sirve (importa pywebview)", retraso=1.0,
                  tiempos={"importar": 6, "crear": 1, "mostrar": 1}, extra={"chuleta_falso_port_wait": 3}),
             dict(nombre="ya abierta", retraso=0.0, tiempos={"crear": 0.5, "mostrar": 0.5}, segunda_vez=True),
-            # revisión independiente (P1-1): abierta, oculta con la X y su primer ping tarda más que el sondeo (1,5 s)
+            # abierta, oculta con la X y su primer ping tarda más que el sondeo (1,5 s)
             dict(nombre="ya abierta, oculta y ocupada", retraso=0.0, tiempos={"crear": 0.5, "mostrar": 0.5},
                  segunda_vez=True, ocultar=True, extra1={"chuleta_falso_ping_lento": 2.5}),
         ])
@@ -566,7 +566,7 @@ class EdgeUnaVezTests(unittest.TestCase):
         self.assertEqual(self.abiertos(), 1)
 
     def test_despues_del_arranque_cada_peticion_abre_el_suyo(self):
-        """Revisión independiente (P2-2): Edge cerrado al rato y el acceso directo otra vez: tiene que abrirse."""
+        """Edge cerrado al rato y el acceso directo otra vez: tiene que abrirse."""
         self.abrir()
         self.assertTrue(server.open_ui(inicio=True))
         server._UI_OPENED["inicio"] -= server.UI_REOPEN_GAP + 1
@@ -801,7 +801,7 @@ class SegundaCopiaTests(unittest.TestCase):
         r["alert"].assert_not_called()
 
     def test_actualizacion_con_doble_clic_la_retira_la_hermana(self):
-        """Revisión independiente (P2-3): la versión vieja no tiene la marca; la tiene la otra copia nueva, que la
+        """La versión vieja no tiene la marca; la tiene la otra copia nueva, que la
         está retirando. Esta no la retira otra vez: espera a que conteste y le pide la ventana."""
         with mock.patch.object(server, "_holder_is_port_owner", return_value=False):
             r = self.run_main([False], ["otra_version", "otra_version", "app"], mostrar={"ok": True, "pending": True})

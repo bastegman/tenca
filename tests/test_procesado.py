@@ -517,7 +517,7 @@ class ApiProcesadoTests(TempTree):
 
 class InterfazProcesadoTests(unittest.TestCase):
     def test_las_tres_opciones_viven_en_el_asistente(self):
-        """Punto 37 del review (14/11/2026): las tres opciones, con sus avisos, solo en el asistente («Cambiar…»).
+        """Las tres opciones, con sus avisos, solo en el asistente («Cambiar…»).
         Ajustes › Procesado es la tarjeta de estado y lo que se ajusta de la opción que tienes."""
         app, wz = static("app.js"), static("configurar.js")
         for v in ("local", "agente", "api"):

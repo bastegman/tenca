@@ -332,7 +332,7 @@ class FinTests(unittest.TestCase):
         self.assertIn("propone", acciones)
 
     def test_llamada_que_empieza_tarde_en_una_presencial_no(self):
-        # revisión del 10/11: reunión presencial grabada; a los 5 min, una llamada de Teams de 10 min (cubre el 67 %
+        # reunión presencial grabada; a los 5 min, una llamada de Teams de 10 min (cubre el 67 %
         # hasta que termina): no es la de esta grabación
         for _ in range(int(300 / 8)):
             self.tic("libre")
@@ -537,7 +537,7 @@ class FinDeLlamadaAppsTests(unittest.TestCase):
 
 
 class OtraAppConElMicroTests(unittest.TestCase):
-    """Revisión de la integración del 29/11/2026: una pestaña de Chrome con el micro concedido (o Discord en un canal de
+    """Una pestaña de Chrome con el micro concedido (o Discord en un canal de
     voz) abierta a la vez que la reunión de Teams no impide que se pare al colgar Teams: manda la llamada (Teams), no
     cualquier app con el micro. Con el registro de verdad (llamada_mic) y la cuenta del fin (FinDeLlamada)."""
     now0 = 1_800_000_000.0
@@ -614,7 +614,7 @@ class OtraAppConElMicroTests(unittest.TestCase):
         return acciones
 
     def test_un_toque_de_teams_en_medio_de_un_meet_no_para(self):
-        """Reverificación de la integración (P1): reunión en Chrome (Meet); a los 10 min Teams coge el micro 20 s (una
+        """Reunión en Chrome (Meet); a los 10 min Teams coge el micro 20 s (una
         llamada que suena, la vista previa de una reunión) y lo suelta. Antes se proponía parar a los +6 s y paraba a
         los +36 s. Una app solo es «la llamada» que desplaza a otra si ha tenido el micro 2 min (CUBRE_MIN_S)."""
         C, T, D = self.CHROME, self.TEAMS, self.DISCORD
@@ -981,7 +981,7 @@ class LivePropuestaTests(unittest.TestCase):
         self.assertTrue(any("idioma pt desde ya; se rehacen en él los últimos" in x for x in r.logs), r.logs)
 
     def test_en_la_nube_con_una_mezcla_el_idioma_es_el_detectado(self):
-        # revisión del 10/11: con «es-pt» fijado, lang tiene que seguir siendo el detectado (es), no «es-pt», o el
+        # con «es-pt» fijado, lang tiene que seguir siendo el detectado (es), no «es-pt», o el
         # filtro de ecos de clean_segments deja pasar las alucinaciones en otro alfabeto
         r = self.session(LARGO[:20], 85.0, preset="nube", language="es-pt", cloud_oye="spanish")
         self.assertEqual(r.lang, "es")

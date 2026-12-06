@@ -242,7 +242,7 @@ def run_ps_functions(ps1, names, body):
 
 @unittest.skipUnless(powershell(), "sin PowerShell (CHULETA_PWSH, powershell.exe o pwsh)")
 class DiagnosticoPipTests(unittest.TestCase):
-    """Describe-PipFailure (P2-36): nombra el paquete y la causa; nunca culpa a Python si no es la version, nunca
+    """Describe-PipFailure: nombra el paquete y la causa; nunca culpa a Python si no es la version, nunca
     ensena credenciales de la URL del repositorio."""
 
     def describe(self, log, py_ver="3.13", cfg=""):
@@ -354,7 +354,7 @@ class CarpetaNuevaTests(unittest.TestCase):
         self.assertEqual(self.nueva(prep), "Tenca")
 
     def test_la_que_tiene_reuniones_antes_que_un_zip_descomprimido(self):
-        """P2 del renombrado: el zip de Tenca descomprimido en %USERPROFILE%\\Tenca (con su _app, sin reuniones) no
+        """Tras el renombrado, el zip de Tenca descomprimido en %USERPROFILE%\\Tenca (con su _app, sin reuniones) no
         deja fuera las reuniones de una Chuleta desinstalada en %USERPROFILE%\\Chuleta."""
         def prep(h):
             self.write(os.path.join(h, "Chuleta", "LEEME.txt"), "\ufeffCHULETA · grabar, transcribir y resumir")
@@ -472,7 +472,8 @@ class DesinstaladorTextoTests(unittest.TestCase):
         self.assertIn("if (-not $gui) {", self.ps1)
 
     def test_api_con_token_y_plan_b(self):
-        """Contrato P1-02: si existe AudiosApp\\sesion.token, cada llamada lleva X-Chuleta-Token; un 401/403 es
+        """Contrato del token de sesión: si existe AudiosApp\\sesion.token, cada llamada lleva X-Chuleta-Token;
+        un 401/403 es
         «la API no la ha apagado» (plan B: cerrar su proceso), nunca un exito, y el plan B nunca con una grabadora
         viva."""
         for text in (self.ps1, ps_text(INSTALAR)):

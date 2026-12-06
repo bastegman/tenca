@@ -489,7 +489,7 @@ class CargarYamlTests(unittest.TestCase):
 
 
 class WorkflowsWindowsTests(unittest.TestCase):
-    """P2-38: lo que solo se puede probar en Windows corre también al llegar a main, no solo en ramas ya fusionadas."""
+    """Lo que solo se puede probar en Windows corre también al llegar a main, no solo en ramas ya fusionadas."""
 
     def test_voces_memoria_en_cualquier_rama_con_sus_cambios(self):
         """La memoria de «Quién habla» en Windows se mide en cualquier rama que toque el motor de voces (antes, solo en
@@ -562,7 +562,7 @@ class WorkflowsDependenciasTests(unittest.TestCase):
     def test_quien_ejecuta_la_suite_instala_numpy_y_requests(self):
         """La suite necesita numpy y requests, que es lo que instala tests.yml. Un workflow que la ejecuta sin
         requests da un error en test_directo_auditoria (resumen con Azure) y un fallo en el diagnóstico (las
-        excepciones de requests). Pasó con reunion-windows, que desde P2-38 corre también con los push a main."""
+        excepciones de requests). Pasó con reunion-windows, que desde entonces corre también con los push a main."""
         vistos = []
         for nombre in sorted(n for n in os.listdir(WORKFLOWS) if n.endswith((".yml", ".yaml"))):
             for jname, job in workflow(nombre)["jobs"].items():
@@ -625,7 +625,7 @@ class UiConNavegadorCITests(unittest.TestCase):
 
 
 class NotasInternasCITests(unittest.TestCase):
-    """Punto 50 del review: el job `agnosticismo` de tests.yml tiene su propio paso para NotasInternasTests, sin secreto
+    """El job `agnosticismo` de tests.yml tiene su propio paso para NotasInternasTests, sin secreto
     y sin nada que lo deje en verde con un fallo; así sale en rojo con su nombre aunque falte la lista privada."""
 
     def test_paso_sin_notas_internas(self):
@@ -644,7 +644,7 @@ class NotasInternasCITests(unittest.TestCase):
 
 
 class AgnosticismoCITests(unittest.TestCase):
-    """P2-39: el test de agnosticismo corre en la CI con la lista privada (el secreto NOTAS_PALABRAS_VETADAS) y falla si
+    """El test de agnosticismo corre en la CI con la lista privada (el secreto NOTAS_PALABRAS_VETADAS) y falla si
     encuentra algo. Sin el secreto no se ejecuta, y el propio test lo avisa en el resumen del run (::warning, con
     NOTAS_AVISAR_SIN_VETADAS) sin poner ningún job en rojo, ni en las ramas ni en main. Si un día se exige el secreto
     (NOTAS_EXIGIR_VETADAS), hay que cambiar estos tests."""

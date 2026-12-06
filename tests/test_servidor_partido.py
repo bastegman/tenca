@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""server.py partido en modulos (15/11/2026, punto 23 del review): server.py queda como fachada. Lo que main() fija al
+"""server.py partido en modulos: server.py queda como fachada. Lo que main() fija al
 arrancar (PORT, URL, DATA_DIR, SERVER, WINDOW) lo leen tambien los modulos que salieron de el, cada uno con su copia:
 tienen que valer siempre lo mismo."""
 import ast
@@ -151,7 +151,7 @@ class CompartidasTests(unittest.TestCase):
     def test_cada_asignacion_global_se_comparte(self):
         """En server.py, cada asignacion a una de COMPARTIDAS dentro de una funcion (main(), App.__init__), tambien en
         tupla o con +=, va seguida en su bloque de un _compartir con ese nombre, y entre las dos solo puede haber otras
-        asignaciones de COMPARTIDAS (revision 1: mientras dure lo de en medio, las partes verian el valor viejo)."""
+        asignaciones de COMPARTIDAS (mientras dure lo de en medio, las partes verian el valor viejo)."""
         with open(os.path.join(APP, "server.py"), encoding="utf-8") as f:
             arbol = ast.parse(f.read())
         compartidas = set(server.COMPARTIDAS)
@@ -235,7 +235,7 @@ class CompartidasTests(unittest.TestCase):
 class ArranqueComoLaAppTests(unittest.TestCase):
     """python server.py (__name__ == "__main__", sin la fachada): main() pasa --port a api.Handler con _compartir.
     Por una ruta con un enlace (en macOS, los temporales de /var son /private/var): el __file__ de server.py no lleva
-    el enlace resuelto y el de los modulos importados si (el fallo de la revision del 15/11/2026: Host rechazado)."""
+    el enlace resuelto y el de los modulos importados si (antes fallaba: Host rechazado)."""
 
     def test_lo_de_la_linea_de_ordenes_llega_a_las_partes(self):
         tmp = tempfile.mkdtemp(prefix="tenca-partido-")
@@ -284,7 +284,7 @@ class ArranqueComoLaAppTests(unittest.TestCase):
         self.assertNotIn(403, vistos, "el Handler no tiene el puerto de --port (api.PORT sin _compartir)")
         # DATA_DIR llega a apagado: Apagar borra el sesion.token de --data (remove_token(DATA_DIR, …)) y el proceso
         # termina con 0. SERVER no se ve desde fuera (shutdown sale con os._exit(0) igual): lo guarda el test estatico
-        # de las asignaciones (revision 3)
+        # de las asignaciones
         self.assertTrue(os.path.isfile(os.path.join(datos, "sesion.token")))
         req = urllib.request.Request(f"http://127.0.0.1:{port}/api/apagar", data=b"{}", method="POST",
                                      headers={"X-Chuleta-Token": token, "X-Audios": "1",
@@ -295,13 +295,13 @@ class ArranqueComoLaAppTests(unittest.TestCase):
 
 
 class NadaNuevoEnServerTests(unittest.TestCase):
-    """Regla desde que se partio (15/11/2026, punto 23 del review): nada nuevo en server.py; cada cosa en su modulo
+    """Regla desde que se partio: nada nuevo en server.py; cada cosa en su modulo
     (y el modulo, en server.PARTES). server.py solo lleva la fachada, main() y la cabeza de App (__init__ y lo que usa
     App._movil_*); lo que sale de aqui se quita tambien de estas listas, que solo pueden encoger."""
 
     NIVEL_SUPERIOR = {"SERVER", "WINDOW", "PARTES", "COMPARTIDAS", "_partes", "_compartir", "_Fachada", "App", "arg",
                       "main"}
-    # lo que server.py importaba antes de partirse y ya no usa: sigue siendo server.X (revision 1, H4)
+    # lo que server.py importaba antes de partirse y ya no usa: sigue siendo server.X
     IMPORTADOS_ANTES = ("contextlib copy hashlib hmac itertools json queue re secrets struct unicodedata urllib uuid "
                         "Counter datetime timedelta BaseHTTPRequestHandler ThreadingHTTPServer parse_qs urlparse "
                         "aprender explicar grabar_plan probar salidas window_mod Bandeja local_opener read_token "
@@ -366,7 +366,7 @@ class NadaNuevoEnServerTests(unittest.TestCase):
 
     def test_las_partes_importan_de_donde_server(self):
         """Un nombre que server.py importa de fuera de PARTES (common, recording…) las partes lo importan del mismo
-        sitio (revision 1, H1: WINDOWS de aviso en vez de common; el mismo bool, pero cargaba aviso.py)."""
+        sitio (WINDOWS de aviso en vez de common; el mismo bool, pero cargaba aviso.py)."""
         def origenes(nombre):
             with open(os.path.join(APP, nombre + ".py"), encoding="utf-8") as f:
                 arbol = ast.parse(f.read())

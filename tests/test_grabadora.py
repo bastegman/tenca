@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Que una grabación no se pierda ni se corte sin decirlo (review del 14/11/2026, punto 1), y el nivelador del micro
-que subía el eco de los altavoces (punto 6).
+"""Que una grabación no se pierda ni se corte sin decirlo, y el nivelador del micro
+que subía el eco de los altavoces.
 
 1. La grabadora de verdad (recorder.py con tests/fake_soundcard y fallos de disco de mentira,
    fake_soundcard/grabadora_falla.py): un fallo pasajero al escribir no pierde audio; un disco lleno que no se libera
@@ -11,7 +11,7 @@ que subía el eco de los altavoces (punto 6).
    los ~2 s, como mucho 3 veces. Parar a mano no es un corte; la que no llega a arrancar, tampoco. El disco al empezar.
 3. Al arrancar: las grabaciones propias que quedaron abiertas y ya no crecen se cierran y se dice; las de otro
    programa, o las que siguen creciendo, no se tocan.
-4. MicLeveler: el eco ya no sube hasta la voz directa y su voz no baja (los casos de la revisión del 07/11/2026)."""
+4. MicLeveler: el eco ya no sube hasta la voz directa y su voz no baja."""
 import json
 import math
 import os
@@ -72,9 +72,9 @@ class GrabadoraFallosTests(unittest.TestCase):
         "pasajero": dict(env={"FAKE_ESCRITURA": "1-3"}, stop_s="recuperada"),
         "lleno": dict(env={"FAKE_ESCRITURA": "1.5-", "FAKE_RETRY_S": "1.5"}, stop_s=None),
         "poco": dict(env={"FAKE_DISCO_MB": "100"}, stop_s="disco"),
-        # parar mientras falla la escritura: no se tira lo que espera en memoria (revision 1, P2-1)
+        # parar mientras falla la escritura: no se tira lo que espera en memoria
         "parar": dict(env={"FAKE_ESCRITURA": "0.5-4"}, stop_s="pendiente"),
-        # y si no se arregla en los 8 s de gracia: se dice (revision 2, P2-B)
+        # y si no se arregla en los 8 s de gracia: se dice
         "parar_lleno": dict(env={"FAKE_ESCRITURA": "0.5-"}, stop_s="pendiente"),
     }
 
@@ -528,7 +528,7 @@ class CorteServidorTests(TempTree):
         log_exc.assert_not_called()
 
     def test_parar_justo_al_morir_no_sigue(self):
-        # revision 2, P3: «Parar» cuando el proceso ya no esta pero el corte aun no se ha apuntado
+        # «Parar» cuando el proceso ya no esta pero el corte aun no se ha apuntado
         self.ctl_(modos=["muere", "vive"])
         motivo = recording.RecorderProcess.motivo
 
@@ -554,7 +554,7 @@ class CorteServidorTests(TempTree):
         self.assertEqual(self.a.cortes.estado(), [])  # no es un corte: se paró a mano
 
     def test_la_continuacion_que_no_arranca_sigue_siendo_cortada(self):
-        # revision 3, P2-A: la continuacion muere al arrancar; rec_status no puede quedarse sin «cortada» (la interfaz
+        # la continuacion muere al arrancar; rec_status no puede quedarse sin «cortada» (la interfaz
         # diria «Grabación guardada»)
         self.ctl_(modos=["muere", "nace"])
         r = self.start()
@@ -808,7 +808,7 @@ class MicLevelerTests(unittest.TestCase):
         self.assertAlmostEqual(20 * math.log10(lev.gain), recorder.MIC_PRUDENTE_DB, places=3)
 
     def test_el_eco_ya_no_llega_a_la_voz_directa(self):
-        # el caso del review: los demas por el altavoz a -20, el eco en el micro a -40, el usuario a -30
+        # el caso medido: los demas por el altavoz a -20, el eco en el micro a -40, el usuario a -30
         r = _caso(60, _turnos, lambda t: (((t > 20) & (t < 26)) | ((t > 45) & (t < 50))).astype(float), -40.0, -30.0)
         self.assertGreater(r["viejo"]["eco"], -2.0)  # antes: casi igual de fuerte (las «voces dobles»)
         self.assertLess(r["nuevo"]["eco"], -8.0)
@@ -833,7 +833,7 @@ class MicLevelerTests(unittest.TestCase):
                 self.assertGreater(r["nuevo"]["voz"], min(r["viejo"]["voz"], recorder.TARGET_DB) - 2.0, r)
 
     def test_la_reunion_que_sube_de_golpe_no_se_toma_por_su_voz(self):
-        # revision 1, P1-1: el usuario callado, un remoto flojo 20 s y luego otro 12 dB mas fuerte (o un aviso)
+        # el usuario callado, un remoto flojo 20 s y luego otro 12 dB mas fuerte (o un aviso)
         T = 40
         n = T * SR
         t = np.arange(n) / SR
@@ -846,12 +846,12 @@ class MicLevelerTests(unittest.TestCase):
         self.assertAlmostEqual(20 * math.log10(gm[-1]), recorder.MIC_PRUDENTE_DB, places=3)  # antes: +18 dB
 
     def test_la_reunion_que_no_calla_y_el_habla_casi_siempre(self):
-        # revision 1, P1-2: musica continua (o el ruido de fondo de alguien) y el habla el 85 % desde el principio
+        # musica continua (o el ruido de fondo de alguien) y el habla el 85 % desde el principio
         r = _caso(40, lambda t: np.ones_like(t), lambda t: ((t % 4) < 3.4).astype(float), -50.0, -42.0, musica=True)
         self.assertGreater(r["nuevo"]["voz"], min(r["viejo"]["voz"], recorder.TARGET_DB) - 2.0, r)
 
     def test_un_ponente_sin_pausas_con_el_callado(self):
-        # revision 2, P1-A: un ponente que habla seguido (sin silencios) y el usuario callado: el eco no sube
+        # un ponente que habla seguido (sin silencios) y el usuario callado: el eco no sube
         T = 40
         t = np.arange(T * SR) / SR
         otros = _norm(voz(T, 120, 1, on=lambda t: np.ones_like(t)), -20.0)
@@ -862,7 +862,7 @@ class MicLevelerTests(unittest.TestCase):
         self.assertAlmostEqual(20 * math.log10(gm[-1]), recorder.MIC_PRUDENTE_DB, places=3)
 
     def test_su_voz_que_vuelve_por_la_salida(self):
-        # revision 2, P1-B: con cascos, su voz vuelve por la salida (otro participante con altavoz, o «Escuchar este
+        # con cascos, su voz vuelve por la salida (otro participante con altavoz, o «Escuchar este
         # dispositivo»): la salida suena justo cuando el habla; su voz no puede quedarse en la ganancia prudente
         T = 40
         n = T * SR
@@ -880,7 +880,7 @@ class MicLevelerTests(unittest.TestCase):
         self.assertGreater(res["nuevo"], min(res["viejo"], recorder.TARGET_DB) - 2.0, res)
 
     def test_tras_hablar_un_ponente_largo_no_sube_el_eco(self):
-        # revision 2, P2-A: habla 10 s y luego escucha a un ponente sin pausas: la ganancia no vuelve a +18 dB
+        # habla 10 s y luego escucha a un ponente sin pausas: la ganancia no vuelve a +18 dB
         T = 70
         n = T * SR
         t = np.arange(n) / SR
@@ -893,7 +893,7 @@ class MicLevelerTests(unittest.TestCase):
         self.assertLess(20 * math.log10(gm[-1]), 10.0)  # antes: +18 a los 30 s
 
     def test_un_nan_no_rompe_la_mezcla(self):
-        # revision 1, P2-3: con una muestra NaN del micro, la ganancia quedaba en NaN y la mezcla entera tambien
+        # con una muestra NaN del micro, la ganancia quedaba en NaN y la mezcla entera tambien
         lev = recorder.MicLeveler(*recorder.GAIN_RANGE["mic"])
         x = np.repeat(_norm(voz(6, 180, 2), -30.0)[:, None], 2, 1)
         x[5 * SR, 0] = np.nan

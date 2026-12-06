@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Arreglos de la auditoría final del 31/10/2026, grupo «perfil»: perfil de reunión, temas de vocabulario y destinos
-de salida. Cada clase dice qué hallazgo cubre (P1-10, P1-11/P2-01, P2-02…). Con dobles y carpetas temporales: sin red
+de salida. Cada clase dice qué caso cubre. Con dobles y carpetas temporales: sin red
 y sin Windows. Los de la interfaz se ejecutan con node si está instalado."""
 import json
 import os
@@ -54,10 +54,10 @@ def meeting(t, rel, notes="notas"):
     t.write(base + ".md", f"---\ntitulo: Semanal\n---\n\n{notes}\n")
 
 
-# ----------------------------------------------------------------------------- P1-10
+# -----------------------------------------------------------------------------
 
 class IdiomaDelPerfilTests(TempTree):
-    """P1-10: transcribir una reunión con otro idioma no cambia el idioma por defecto del perfil."""
+    """Transcribir una reunión con otro idioma no cambia el idioma por defecto del perfil."""
 
     def test_transcribir_no_cambia_el_idioma_del_perfil(self):
         a = server.App.__new__(server.App)
@@ -74,10 +74,10 @@ class IdiomaDelPerfilTests(TempTree):
         self.assertEqual(a.settings.get()["language"], "es")
 
 
-# ----------------------------------------------------------------------------- P1-11 / P2-01
+# -----------------------------------------------------------------------------
 
 class DestinosEnLaAppTests(TempTree):
-    """P1-11 (y P2-01): un destino no puede ser una carpeta de la app ni tener grabaciones, y nunca se escribe encima
+    """Un destino no puede ser una carpeta de la app ni tener grabaciones, y nunca se escribe encima
     del sidecar de una grabación aunque la validación falle."""
 
     def setUp(self):
@@ -160,10 +160,10 @@ class DestinosEnLaAppTests(TempTree):
         self.assertIn("api('/api/perfil', { comprobar: true, outputs: [{ path, format: 'md' }] })", js)
 
 
-# ----------------------------------------------------------------------------- P2-02
+# -----------------------------------------------------------------------------
 
 class SinRegistroTests(TempTree):
-    """P2-02: sin entrada en salidas.json (otro PC, reinstalación, JSON perdido), un documento con la marca es
+    """Sin entrada en salidas.json (otro PC, reinstalación, JSON perdido), un documento con la marca es
     «cambiado» salvo que diga lo mismo que lo que se va a escribir."""
 
     def setUp(self):
@@ -200,10 +200,10 @@ class SinRegistroTests(TempTree):
                              "escrito", fmt)
 
 
-# ----------------------------------------------------------------------------- P2-03
+# -----------------------------------------------------------------------------
 
 class NombresUnicosTests(TempTree):
-    """P2-03: dos reuniones con el mismo nombre de fichero no se pisan el documento en el destino."""
+    """Dos reuniones con el mismo nombre de fichero no se pisan el documento en el destino."""
 
     def setUp(self):
         super().setUp()
@@ -385,7 +385,7 @@ class NombresUnicosTests(TempTree):
         self.assertEqual(self.reg.rel_of(pb), "Gamma/Kickoff.m4a")
 
 
-# ----------------------------------------------------------------------------- P2-04 / P2-05
+# -----------------------------------------------------------------------------
 
 class EscrituraSeguraTests(TempTree):
     def setUp(self):
@@ -396,7 +396,7 @@ class EscrituraSeguraTests(TempTree):
         self.dest = [{"path": self.d, "format": "docx"}]
 
     def test_si_no_se_puede_sustituir_no_queda_el_tmp(self):
-        """P2-04: con el documento abierto en Word, os.replace falla: se reintenta y el .tmp no se queda."""
+        """Con el documento abierto en Word, os.replace falla: se reintenta y el .tmp no se queda."""
         real = os.replace
         with mock.patch.object(salidas.os, "replace", side_effect=PermissionError("en uso")), \
                 mock.patch.object(salidas.time, "sleep"):
@@ -415,7 +415,7 @@ class EscrituraSeguraTests(TempTree):
         self.assertEqual(os.listdir(self.d), [STEM + ".docx"])
 
     def test_dos_escrituras_a_la_vez(self):
-        """P2-05: el temporizador de las notas y el trabajo que acaba de resumir escriben la misma reunión a la vez: el
+        """El temporizador de las notas y el trabajo que acaba de resumir escriben la misma reunión a la vez: el
         documento sale entero, ninguna falla y el registro casa con lo que hay en disco."""
         real = os.replace
         barrera = threading.Barrier(2, timeout=1.0)
@@ -445,10 +445,10 @@ class EscrituraSeguraTests(TempTree):
         self.assertEqual(salidas.write_all(doc(notes="v3"), self.dest, self.reg)[0][1], "escrito")  # no «cambiado»
 
 
-# ----------------------------------------------------------------------------- P2-06
+# -----------------------------------------------------------------------------
 
 class DestinoNoDisponibleTests(TempTree):
-    """P2-06: un destino guardado que ahora no está (sin VPN, disco desconectado) no impide guardar los ajustes."""
+    """Un destino guardado que ahora no está (sin VPN, disco desconectado) no impide guardar los ajustes."""
 
     def test_guardar_ajustes_con_un_destino_desconectado(self):
         d = os.path.join(self.tmp, "SharePoint")
@@ -467,10 +467,10 @@ class DestinoNoDisponibleTests(TempTree):
         self.assertEqual(a.settings.get()["perfil"]["outputs"][0]["format"], "md")
 
 
-# ----------------------------------------------------------------------------- P2-07
+# -----------------------------------------------------------------------------
 
 class ApagarTests(TempTree):
-    """P2-07: al apagar, las reescrituras que esperaban su temporizador se hacen antes de terminar el proceso."""
+    """Al apagar, las reescrituras que esperaban su temporizador se hacen antes de terminar el proceso."""
 
     def test_flush_outputs_escribe_lo_pendiente(self):
         rel = "Alfa/" + STEM + ".wav"
@@ -495,10 +495,10 @@ class ApagarTests(TempTree):
         self.assertEqual(calls, ["flush", "stop"])
 
 
-# ----------------------------------------------------------------------------- P2-08
+# -----------------------------------------------------------------------------
 
 class ReescrituraTests(TempTree):
-    """P2-08: «Restaurar original», «Quién habla» y los cambios de hablantes reescriben el documento."""
+    """«Restaurar original», «Quién habla» y los cambios de hablantes reescriben el documento."""
 
     def app(self):
         a = server.App.__new__(server.App)
@@ -562,10 +562,10 @@ def read_server():
     return codigo_del_servidor()
 
 
-# ----------------------------------------------------------------------------- P2-10
+# -----------------------------------------------------------------------------
 
 class BorrarTests(TempTree):
-    """P2-10: al borrar una reunión, sus documentos de los destinos que nadie ha cambiado van a la papelera."""
+    """Al borrar una reunión, sus documentos de los destinos que nadie ha cambiado van a la papelera."""
 
     def test_borrar_lleva_las_copias_intactas(self):
         rel = "Alfa/" + STEM + ".wav"
@@ -597,11 +597,11 @@ class BorrarTests(TempTree):
         js = read("notas.js")
         dlg = js[js.index("async function deleteItem"):js.index("const dropFolder")]
         self.assertIn("S.config.perfil?.outputs", dlg)
-        self.assertIn("copias en otras carpetas que nadie haya cambiado", dlg)  # el nombre de Ajustes (B2)
+        self.assertIn("copias en otras carpetas que nadie haya cambiado", dlg)  # el nombre de Ajustes
         self.assertIn("r.copias", dlg)
 
 
-# ----------------------------------------------------------------------------- P2-26
+# -----------------------------------------------------------------------------
 
 # parse_notes de las versiones publicadas, copiado de `git show 5c55e54:_app/server.py`: el de la del 30-oct (012bb24)
 # es el mismo y solo cambia NOTE_KEYS (sin idioma ni contexto). Solo aceptan una cabecera con claves que conocen; si no,
@@ -635,7 +635,7 @@ def parse_publicado(rev):
 
 
 class TemaPorIdTests(TempTree):
-    """P2-26: el tema de cada reunión se resuelve por id (y por la ruta de la reunión), no solo por nombre."""
+    """El tema de cada reunión se resuelve por id (y por la ruta de la reunión), no solo por nombre."""
 
     def test_reuniones_grabadas_con_el_nombre_anterior_de_la_app(self):
         self.write("Vocabulario/General.txt", "raíz, uno\n")
@@ -737,7 +737,7 @@ class TemaPorIdTests(TempTree):
         aid, bid = (f":{server.link_id(p)}/Vocabulario/General.txt" for p in (a_dir, b_dir))
         vocab = [{"id": i, "project": "Proyecto", "name": "General"} for i in (aid, bid)]
         js = js_defs(read("app.js"), ["nfc", "foldMap", "fold"]) + "\n" + js_function(read("notas.js"), "vocabOf")
-        js += "\n" + js_function(read("notas.js"), "deProyecto")  # vocabOf la usa (revisión de b7b9bea)
+        js += "\n" + js_function(read("notas.js"), "deProyecto")  # vocabOf la usa
         js += js_defs(read("notas.js"), ["wsPatch"]) + f"\nconst S = {{vocab: {json.dumps(vocab)}}};\n"
 
         def node(code):
@@ -895,11 +895,11 @@ class TemaPorIdTests(TempTree):
             self.assertEqual(ns["NOTE_KEYS"], keys, rev)
 
     def test_lo_que_escribe_esta_version_lo_leen_las_publicadas(self):
-        """Regresión de P2-26: con la clave `vocabulario` en la cabecera, la versión publicada (5c55e54) tomaba la
+        """Regresión: con la clave `vocabulario` en la cabecera, la versión publicada (5c55e54) tomaba la
         cabecera entera por notas, y la reescribía dentro de ellas al guardar. El id va ahora a temas() y la cabecera
         solo lleva claves que esa versión conoce: al grabar con tema, idioma, contexto y participantes, al elegir el
         tema en la página, al cambiar estado, etiquetas o título y en el autoguardado de las notas. La del 30-oct
-        (012bb24) no conoce idioma ni contexto, que son de 5c55e54 (P2-29); sin ellos también lee bien esta."""
+        (012bb24) no conoce idioma ni contexto, que son de 5c55e54; sin ellos también lee bien esta."""
         _, b_dir = self.links()
         bid = f":{server.link_id(b_dir)}/Vocabulario/General.txt"
         app = self.app()
@@ -949,10 +949,10 @@ class TemaPorIdTests(TempTree):
         self.assertIsNone(server.temas().get("Dest/nuevo.wav"))
 
 
-# ----------------------------------------------------------------------------- P2-27
+# -----------------------------------------------------------------------------
 
 class PerfilSigueAlRenombrarTests(TempTree):
-    """P2-27: renombrar o borrar el tema o la carpeta fijos del perfil no deja a Ctrl+Alt+R sin vocabulario ni
+    """Renombrar o borrar el tema o la carpeta fijos del perfil no deja a Ctrl+Alt+R sin vocabulario ni
     grabando en la raíz."""
 
     def app(self, **st):
@@ -968,7 +968,7 @@ class PerfilSigueAlRenombrarTests(TempTree):
         return server.parse_notes(server.read_text(os.path.join(self.root, rel)))[0]
 
     def test_renombrar_la_carpeta_de_un_proyecto_lleva_sus_reuniones(self):
-        """Regresión de P2-26: con el proyecto renombrado, sus reuniones (también las grabadas fuera de su carpeta) se
+        """Regresión: con el proyecto renombrado, sus reuniones (también las grabadas fuera de su carpeta) se
         quedaban con el vocabulario general, porque ya no se toma la lista de otro proyecto. Ahora su cabecera lo sigue,
         sin añadir claves (una versión anterior la sigue leyendo), y el id de su lista, en temas(), también."""
         self.write("Beta/Vocabulario/Kick.txt", "beta, uno\n")
@@ -1130,7 +1130,7 @@ class PerfilSigueAlRenombrarTests(TempTree):
         self.assertEqual(a.settings.get()["project_folders"], {"Cliente": ":" + lid})
 
 
-# ----------------------------------------------------------------------------- P2-28
+# -----------------------------------------------------------------------------
 
 class FakeLocal:
     def __init__(self):
@@ -1142,7 +1142,7 @@ class FakeLocal:
 
 
 class IdiomaDeCadaReunionTests(TempTree):
-    """P2-28: «Transcribir todos los pendientes» usa por defecto el idioma de cada reunión."""
+    """«Transcribir todos los pendientes» usa por defecto el idioma de cada reunión."""
 
     def run_job(self, rel, language):
         jobs = bare_jobs([])
@@ -1177,10 +1177,10 @@ class IdiomaDeCadaReunionTests(TempTree):
         self.assertNotIn("S.selLang = sel ? sel.value : '';", app)  # lo elegido en una caja no vale para las demás
 
 
-# ----------------------------------------------------------------------------- P2-29
+# -----------------------------------------------------------------------------
 
 class CabeceraTolerante(unittest.TestCase):
-    """P2-29: una clave que no conocemos (de una versión más nueva) no entierra la cabecera en las notas."""
+    """Una clave que no conocemos (de una versión más nueva) no entierra la cabecera en las notas."""
 
     def test_claves_desconocidas_se_conservan(self):
         text = "---\ntitulo: Kick-off\nclave_nueva: algo: con dos puntos\nidioma: pt\n---\n\nnotas\n"
@@ -1195,10 +1195,10 @@ class CabeceraTolerante(unittest.TestCase):
             self.assertEqual(server.parse_notes(sep), ({}, sep), sep)
 
 
-# ----------------------------------------------------------------------------- P2-31
+# -----------------------------------------------------------------------------
 
 class RenombrarCarpetaTests(TempTree):
-    """P2-31: renombrar una carpeta no deja huérfanas las copias del original ni pierde «completa», las huellas en
+    """Renombrar una carpeta no deja huérfanas las copias del original ni pierde «completa», las huellas en
     memoria ni los documentos de los destinos."""
 
     def test_todo_sigue_a_la_carpeta(self):
@@ -1225,18 +1225,18 @@ class RenombrarCarpetaTests(TempTree):
         self.assertEqual(a.jobs.registro.rel_of(x), "Gamma/Sub/r.wav")
 
 
-# ----------------------------------------------------------------------------- P2-33 / P2-34
+# -----------------------------------------------------------------------------
 
 class TextosTests(unittest.TestCase):
     def test_el_atajo_usa_el_perfil(self):
-        """P2-33: el diálogo Grabar no dice que Ctrl+Alt+R use «esta misma configuración». Desde el 07/11/2026 usa el
+        """El diálogo Grabar no dice que Ctrl+Alt+R use «esta misma configuración». Desde el 07/11/2026 usa el
         mismo plan que la tarjeta, sin lo que se cambie solo para esa reunión, y la tarjeta lo dice así."""
         self.assertNotIn("con esta misma configuración", read("app.js") + read("grabar.js"))
         self.assertIn("Ctrl+Alt+R y el aviso de Teams graban con este mismo plan, sin los cambios que hagas solo para "
                       "esta reunión.", read("grabar.js"))
 
     def test_la_carpeta_de_la_app_no_se_llama_audios(self):
-        """P2-34: la interfaz nombra la carpeta de la app con APP_NAME, no «Audios»."""
+        """La interfaz nombra la carpeta de la app con APP_NAME, no «Audios»."""
         app = read("app.js")
         for s in ("Otra carpeta (fuera de Audios)", "Carpetas fuera de Audios", "dentro de la carpeta Audios"):
             self.assertNotIn(s, app)
@@ -1261,7 +1261,7 @@ class InterfazNodeTests(unittest.TestCase):
         return r.stdout.strip().splitlines()
 
     def test_idioma_de_la_caja_sin_lo_ultimo_elegido(self):
-        """P1-10: la caja «Transcribir» de una reunión sin idioma propio ofrece el del perfil, no el último elegido."""
+        """La caja «Transcribir» de una reunión sin idioma propio ofrece el del perfil, no el último elegido."""
         defs = js_function(read("perfil.js"), "perfilLangOf")
         out = self.node(defs + "\nconst S = {selLang: 'pt', config: {language: 'es'}};\n"
                         "console.log(perfilLangOf({props: {}}), perfilLangOf({props: {idioma: 'en'}}),"
@@ -1269,7 +1269,7 @@ class InterfazNodeTests(unittest.TestCase):
         self.assertEqual(out, ['es en ""'])
 
     def test_avisos_de_los_destinos(self):
-        """P1-11: Ajustes enseña lo que no se ha escrito y qué hacer."""
+        """Ajustes enseña lo que no se ha escrito y qué hacer."""
         js = read("perfil.js")
         defs = js_defs(read("app.js"), ["esc"]) + "\nconst APP_NAME = 'Chuleta';\n"
         defs += js_function(js, "perfilAvisoText") + js_function(js, "perfilAvisosHtml")
@@ -1281,7 +1281,7 @@ console.log((h.match(/<li>/g) || []).length, h.includes('a&lt;b&gt;.md'), h.incl
   h.includes('de Chuleta o de una carpeta vinculada'), h.includes('abierto en Word'));""")
         self.assertEqual(out, ['""', "3 true true true true"])
 
-    # P2-30 (la sugerencia de Teams/Outlook no pisa lo que eliges mientras llega) lo prueba ahora el navegador:
+    # La sugerencia de Teams/Outlook no pisa lo que eliges mientras llega lo prueba ahora el navegador:
     # test_ui_smoke.test_tarjeta_de_grabar (la tarjeta de grabar.js sustituye a reunionPrefill)
 
 

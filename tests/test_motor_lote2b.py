@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Rama motor-lote2b del review del 14/11/2026.
-
-Punto 17 · qué pasa con el audio de cada reunión (conservar.py, app_conservar.py): «Guardar» (por defecto), «Guardar 15
+"""Qué pasa con el audio de cada reunión (conservar.py, app_conservar.py): «Guardar» (por defecto), «Guardar 15
 días» o «Borrar al terminar», por reunión. Borrar quita solo el audio, a la papelera y nunca en firme, y solo cuando la
 reunión está transcrita entera y resumida y nada de la app la usa; nunca mientras se graba. Los textos se quedan y la
 reunión sigue en la biblioteca con su ruta (la marca <nombre>.audio.json). Con dobles: sin Windows (la papelera es
@@ -98,7 +96,7 @@ class PoliticaTests(unittest.TestCase):
         for v, esperado in (("borrar", "borrar"), ("Borrar al terminar", "borrar"), ("15-dias", "15-dias"),
                             ("15 días", "15-dias"), ("Guardar 15 días", "15-dias"), ("guardar", "guardar"),
                             ("", "guardar"), (None, "guardar"), ("basura", "guardar"), ("30 días", "guardar"),
-                            # revisión 1, P3: lo dudoso se guarda
+                            # lo dudoso se guarda
                             ("borrar nunca", "guardar"), ("150 días", "guardar"), ("15 días no", "guardar"),
                             ("15-11-2026 reunion.wav", "guardar"), ("BORRAR", "borrar"), ("15dias", "15-dias")):
             self.assertEqual(conservar.politica(v), esperado, v)
@@ -122,7 +120,7 @@ class PoliticaTests(unittest.TestCase):
         self.assertEqual(f(dict(base, mtime=time.time() - 14 * 86400), "15-dias"), (False, "plazo"))
         # sin resumen no se borra aunque haya pasado el plazo
         self.assertEqual(f(dict(viejo, has_summary=False), "15-dias"), (False, "sin_resumen"))
-        # revisión 1, P1: el texto tiene que llegar de verdad al final. Sin saberse completa, a menos de 60 s (la
+        # el texto tiene que llegar de verdad al final. Sin saberse completa, a menos de 60 s (la
         # etiqueta «a medias» tolera un 5 %: 6 min en 2 h); con huecos de un directo, nunca
         larga = dict(base, duration=7200.0, tx_end=6850.0)
         self.assertEqual(f(larga, "borrar"), (False, "a_medias"))
@@ -130,7 +128,7 @@ class PoliticaTests(unittest.TestCase):
         self.assertEqual(f(dict(base, _completa=True, _huecos=True), "borrar"), (False, "huecos"))
         self.assertEqual(f(dict(base, srt=False), "borrar"), (False, "a_medias"))  # solo .txt: sin saber hasta dónde
         self.assertEqual(f(dict(base, srt=False, _completa=True), "borrar"), (True, None))
-        # revisión 1, P2: «Quién habla» a medias (lo de mientras se grababa) espera a que se identifique entero
+        # «Quién habla» a medias (lo de mientras se grababa) espera a que se identifique entero
         self.assertEqual(f(dict(base, speakers={"n": 2, "parcial": True}), "borrar"), (False, "voces"))
         self.assertEqual(f(dict(base, speakers={"n": 2, "parcial": False}), "borrar"), (True, None))
 
@@ -143,8 +141,8 @@ class PoliticaTests(unittest.TestCase):
     def test_el_plan_y_conservar_dicen_lo_mismo(self):
         """plan.CONSERVAR (copiado, plan no importa conservar) tiene las mismas políticas."""
         self.assertEqual(tuple(grabar_plan.CONSERVAR), conservar.POLITICAS)
-        # «No borrar» se llama igual en la línea del plan de la tarjeta que en sus opciones (revisión de la
-        # integración del 29/11/2026: antes, «No se borra» en una y «No borrar» en la otra)
+        # «No borrar» se llama igual en la línea del plan de la tarjeta que en sus opciones (antes,
+        # «No se borra» en una y «No borrar» en la otra)
         self.assertEqual(grabar_plan.CONSERVAR["guardar"], conservar.TEXTOS["guardar"])
 
     def test_safe_reunion(self):
@@ -301,8 +299,8 @@ class SinAudioTests(Base):
         self.assertEqual(visto, [[]])
 
     def test_scan_no_se_cae_con_una_marca_rota_ni_ajena(self):
-        """Una marca rota, o un «.audio.json» de otro programa, no hace una reunión: sus textos salen como documentos
-        (revisión 1, P3)."""
+        """Una marca rota, o un «.audio.json» de otro programa, no hace una reunión: sus textos salen como
+        documentos."""
         rel, p = self.reunion()
         os.remove(p)
         for contenido in ("{esto no es json", json.dumps({"formato": "de otro programa"})):
@@ -387,8 +385,8 @@ class VigiaTests(Base):
 
     def test_no_mientras_quien_habla_espera_a_reintentarse(self):
         """«Borrar al terminar» con «Quién habla» fallado por falta de memoria: el audio no se borra mientras espera el
-        reintento (sin él ya no se podría); reintentado (un trabajo en marcha), tampoco; si ya no se reintenta, sí
-        (revisión de la integración del 29/11/2026)."""
+        reintento (sin él ya no se podría); reintentado (un trabajo en marcha), tampoco; si ya no se reintenta,
+        sí."""
         rel, p = self.reunion(pol="borrar")
         sm = self.a.jobs._sin_memoria()
         sm["pend"].add(rel)
@@ -417,7 +415,7 @@ class VigiaTests(Base):
         self.assertTrue(os.path.isfile(p))
         self.assertFalse(os.path.exists(conservar.marca_de(p)))
         self.assertEqual(self.entrada(rel)["audio_no"], "grande")
-        self.assertEqual(self.a.audio_repaso(), 0)  # no se repite en cada repaso (revisión 2)…
+        self.assertEqual(self.a.audio_repaso(), 0)  # no se repite en cada repaso…
         self.a.notes_save({"path": rel, "props": {"audio": "borrar"}})  # …hasta que se vuelve a elegir (o se reabre)
         self.assertEqual(self.a.audio_repaso(), 1)  # ya cabe
         self.assertNotIn(rel, self.a.library.audio_no)
@@ -453,7 +451,7 @@ class VigiaTests(Base):
         self.assertTrue(self.a._audio_evento().is_set())
         self.assertIn("audio: borrar", server.read_text(os.path.splitext(p)[0] + ".md"))
         self.a.notes_save({"path": rel, "props": {"audio": "guardar"}})
-        # desde el 29/11/2026 «No borrar» se escribe (sin la clave, la reunión es de las de antes: punto 13)
+        # desde el 29/11/2026 «No borrar» se escribe (sin la clave, la reunión es de las de antes)
         self.assertIn("audio: guardar", server.read_text(os.path.splitext(p)[0] + ".md"))
 
     def test_quedar_libre_despierta_al_vigilante(self):
@@ -470,10 +468,10 @@ class VigiaTests(Base):
 
 
 class Revision1ConservarTests(Base):
-    """Revisión 1 de motor-lote2b, punto 17."""
+    """Casos límite del audio de cada reunión (primera tanda)."""
 
     def test_un_directo_con_huecos_no_se_borra_hasta_transcribirse_entero(self):
-        """P1: el directo en la nube se saltó trozos y el repaso final falló: la reunión se da por completa, pero su
+        """El directo en la nube se saltó trozos y el repaso final falló: la reunión se da por completa, pero su
         audio no va a la papelera hasta que una transcripción entera termine bien."""
         rel, p = self.reunion(pol="borrar")
         server.COMPLETE.set(rel)
@@ -511,14 +509,14 @@ class Revision1ConservarTests(Base):
         self.assertNotIn(r["path"], conservar.huecos())
 
     def test_el_repaso_final_que_falla_encadena_las_voces(self):
-        """P2: si el repaso final falla, el texto del directo sigue con todo lo que encadena, también las voces (antes
-        se resumía sin ellas y lo parcial del punto 56 se quedaba a medias)."""
+        """Si el repaso final falla, el texto del directo sigue con todo lo que encadena, también las voces (antes
+        se resumía sin ellas y lo parcial de las voces se quedaba a medias)."""
         src = open(os.path.join(os.path.dirname(server.__file__), "trabajos.py"), encoding="utf-8").read()
         i = src.index("if job.final_pass:  # se queda el texto del directo y, con el, lo que encadena")
         self.assertIn("self._final_pass_over(job.path, keep_live_text=True)", src[i:i + 500])
 
     def test_todos_sus_audios_a_la_vez(self):
-        """P2: dos audios con el mismo nombre (OBS: .mkv y .mp4) comparten textos y marca: van los dos a la papelera
+        """Dos audios con el mismo nombre (OBS: .mkv y .mp4) comparten textos y marca: van los dos a la papelera
         (antes, uno; y el otro se tomaba por «vuelto de la papelera» y pasaba a «Guardar»)."""
         rel, p = self.reunion(pol="borrar")
         otro = os.path.splitext(p)[0] + ".m4a"
@@ -535,7 +533,7 @@ class Revision1ConservarTests(Base):
         self.assertIn("audio: borrar", server.read_text(os.path.splitext(p)[0] + ".md"))
 
     def test_devuelto_de_la_papelera_con_el_md_bloqueado(self):
-        """P2: si no se puede apuntar «Guardar», la marca se queda y el audio no vuelve a la papelera."""
+        """Si no se puede apuntar «Guardar», la marca se queda y el audio no vuelve a la papelera."""
         rel, p = self.reunion(pol="borrar")
         with open(p, "rb") as f:
             audio = f.read()
@@ -550,10 +548,10 @@ class Revision1ConservarTests(Base):
         self.assertEqual(self.a.audio_repaso(), 0)  # ahora sí se apunta y se quita la marca
         self.assertFalse(os.path.exists(conservar.marca_de(p)))
         self.assertTrue(os.path.isfile(p))
-        self.assertIn("audio: guardar", server.read_text(os.path.splitext(p)[0] + ".md"))  # escrito (punto 13)
+        self.assertIn("audio: guardar", server.read_text(os.path.splitext(p)[0] + ".md"))  # escrito
 
     def test_lo_que_decide_se_relee_del_disco(self):
-        """P3: el .md editado a mano a «guardar» justo antes (la carpeta no cambia de fecha) manda."""
+        """El .md editado a mano a «guardar» justo antes (la carpeta no cambia de fecha) manda."""
         rel, p = self.reunion(pol="borrar")
         self.a.library.refresh()
         md = os.path.splitext(p)[0] + ".md"
@@ -576,7 +574,7 @@ class Revision1ConservarTests(Base):
         self.assertNotIn(rel, self.a.library.audio_no)
 
     def test_cambiar_de_carpeta_una_sin_audio(self):
-        """P3: «Cambiar» la carpeta (POST /api/reunion/destino) también en una sin audio."""
+        """«Cambiar» la carpeta (POST /api/reunion/destino) también en una sin audio."""
         rel, p = self.reunion()
         conservar.borrar_audio(p, self.entrada(rel), "borrar", server.to_recycle_bin)
         os.makedirs(os.path.join(self.root, "Beta"))
@@ -586,7 +584,7 @@ class Revision1ConservarTests(Base):
 
 
 class Revision2ConservarTests(Base):
-    """Revisión 2 de motor-lote2b, punto 17."""
+    """Casos límite del audio de cada reunión (segunda tanda)."""
 
     def _directo(self, rel, p, run, final_pass=False):
         jobs = server.Jobs.__new__(server.Jobs)
@@ -603,7 +601,7 @@ class Revision2ConservarTests(Base):
         return job
 
     def test_un_directo_cortado_o_que_falla_tambien_apunta_los_huecos(self):
-        """P1: los huecos se apuntan acabe como acabe el directo (parado, con error) y un directo reanudado sin
+        """Los huecos se apuntan acabe como acabe el directo (parado, con error) y un directo reanudado sin
         errores no los quita."""
         rel, p = self.reunion(pol="borrar")
 
@@ -628,14 +626,14 @@ class Revision2ConservarTests(Base):
         self.assertIn(rel, conservar.huecos())
 
     def test_continuar_no_quita_los_huecos(self):
-        """P1: «Continuar» (transcribir desde donde se cortó) no recupera los trozos saltados: solo una transcripción
+        """«Continuar» (transcribir desde donde se cortó) no recupera los trozos saltados: solo una transcripción
         desde el principio los quita."""
         src = open(os.path.join(os.path.dirname(server.__file__), "trabajos.py"), encoding="utf-8").read()
         i = src.index("conservar.huecos().set(job.path, False)")
         self.assertIn("if not start:", src[i - 200:i])
 
     def test_un_audio_json_ajeno_no_se_borra(self):
-        """P2: un «<nombre>.audio.json» de otro programa junto a un audio no es nuestra marca: no se toca (se borraba
+        """Un «<nombre>.audio.json» de otro programa junto a un audio no es nuestra marca: no se toca (se borraba
         en firme) y ese audio no se manda a la papelera mientras esté."""
         rel, p = self.reunion(pol="borrar")
         ajena = conservar.marca_de(p)
@@ -646,7 +644,7 @@ class Revision2ConservarTests(Base):
         self.assertTrue(os.path.isfile(p))
 
     def test_un_audio_json_ajeno_se_dice_en_su_pagina(self):
-        """P3: ese audio se quedaba sin borrar para siempre sin decir por qué: ahora su página lo dice (audio_no
+        """Ese audio se quedaba sin borrar para siempre sin decir por qué: ahora su página lo dice (audio_no
         «marca_ajena»), y al quitar el fichero ajeno se borra como cualquier otro. Con «No borrar» no se dice nada."""
         rel, p = self.reunion("Alfa/a.wav", pol="borrar")
         rel2, p2 = self.reunion("Alfa/b.wav", pol="guardar")
@@ -672,7 +670,7 @@ class Revision2ConservarTests(Base):
         self.assertFalse(conservar.marca_ajena(p))
 
     def test_un_no_de_windows_no_se_vuelve_a_preguntar(self):
-        """P3: sin papelera (o Windows preguntó por borrar en firme y se le dijo que no): no se repite en cada repaso;
+        """Sin papelera (o Windows preguntó por borrar en firme y se le dijo que no): no se repite en cada repaso;
         cambiar la política lo vuelve a mirar."""
         rel, p = self.reunion(pol="borrar")
         llamadas = []
@@ -688,7 +686,7 @@ class Revision2ConservarTests(Base):
         self.assertEqual(self.a.audio_repaso(), 1)
 
     def test_una_marca_que_no_se_puede_leer_sigue_siendo_la_reunion(self):
-        """P3: una marca que no se puede leer ahora (OneDrive sin conexión) no hace desaparecer la reunión."""
+        """Una marca que no se puede leer ahora (OneDrive sin conexión) no hace desaparecer la reunión."""
         rel, p = self.reunion()
         conservar.borrar_audio(p, self.entrada(rel), "borrar", server.to_recycle_bin)
         real = conservar.read_text
@@ -704,12 +702,12 @@ class Revision2ConservarTests(Base):
 
 
 class Revision3ConservarTests(Base):
-    """Revisión 3 de motor-lote2b, punto 17 (R1)."""
+    """Casos límite del audio de cada reunión (tercera tanda)."""
 
     _directo = Revision2ConservarTests._directo
 
     def test_el_hueco_se_apunta_al_saltarse_el_trozo(self):
-        """R1: el trozo saltado se apunta en ese momento (live.run llama a opts["hueco"]), no al salir del directo."""
+        """El trozo saltado se apunta en ese momento (live.run llama a opts["hueco"]), no al salir del directo."""
         import test_directo_auditoria as da
         visto = []
         r = da.run_session([(0.0, 3.4), (4.0, 7.6), (8.2, 13.0)], 13.0, fail_on=(1,),
@@ -720,7 +718,7 @@ class Revision3ConservarTests(Base):
         self.assertEqual(visto, [True])  # sin trozos saltados, nada
 
     def test_si_la_app_muere_a_mitad_del_directo_el_hueco_ya_esta_apuntado(self):
-        """R1: la app se cierra o se cae con el directo en marcha (no pasa por sus except): el hueco ya está en
+        """La app se cierra o se cae con el directo en marcha (no pasa por sus except): el hueco ya está en
         texto_con_huecos.json y el audio no va a la papelera."""
         rel, p = self.reunion(pol="borrar")
 
@@ -867,7 +865,7 @@ class GrabarTests(Base):
         return r, mds
 
     def test_sin_tarjeta_se_sella_con_el_de_ajustes(self):
-        # Ctrl+Alt+R o el aviso flotante (sin «conservar»): el de Ajustes en su cabecera (punto 13)
+        # Ctrl+Alt+R o el aviso flotante (sin «conservar»): el de Ajustes en su cabecera
         body = {"mic": "default", "sys": "all", "folder": "Alfa", "live": False, "preset": "medium", "name": "Comité",
                 "vocab": ""}
         r, mds = self._rec_start(body)
@@ -875,7 +873,7 @@ class GrabarTests(Base):
         self.assertIn("audio: 3-dias", server.read_text(mds[0]))
 
     def test_no_borrar_tambien_se_sella_y_no_cuenta_como_de_antes(self):
-        # revisión de contexto fresco del 29/11 (P1): una nueva con «No borrar» sin clave contaba como «de antes» y
+        # antes, una nueva con «No borrar» sin clave contaba como «de antes» y
         # «Aplicar a las anteriores» le habría puesto el borrado
         self.a.settings.update(lambda d: d.update(audio_defecto="guardar"))
         body = {"mic": "default", "sys": "all", "folder": "Alfa", "live": False, "preset": "medium", "name": "Comité",
@@ -986,7 +984,7 @@ class AjusteDeAudioTests(Base):
         self.assertEqual(self.a.audio_anteriores({"pol": "3-dias"})["n"], 0)
 
     def test_aplicar_solo_toca_las_de_antes_de_confirmar(self):
-        # revisión de contexto fresco del 29/11 (P1): ni una nueva con «No borrar» (escrito) ni una que llega después
+        # ni una nueva con «No borrar» (escrito) ni una que llega después
         # de la confirmación (sin clave: copiada a mano)
         rel, p = self.reunion("Alfa/a.wav", hace_dias=40)
         rel2, p2 = self.reunion("Alfa/b.wav", pol="guardar", hace_dias=40)  # «No borrar» elegido: escrito
@@ -1083,7 +1081,7 @@ class PapeleraWindowsTests(unittest.TestCase):
         self.assertEqual(conservar.papelera_motivo(p, 10 ** 15), "grande")
 
 
-# ----------------------------------------------------------------------------- punto 56: quién habla mientras se graba
+# ----------------------------------------------------------------------------- quién habla mientras se graba
 
 import numpy as np  # noqa: E402
 
@@ -1154,7 +1152,7 @@ class DiarizeBloquesTests(TempTree):
             np.testing.assert_allclose(final["huellas"][h], entera["huellas"][h], atol=1e-5)
 
     def test_una_cola_corta_va_con_el_bloque_anterior(self):
-        """Revisión 1, P2: una grabación que acaba poco después de un bloque no deja un bloque de pocos segundos (su
+        """Una grabación que acaba poco después de un bloque no deja un bloque de pocos segundos (su
         huella no se parecía a nadie y salía una persona de más): va con el anterior."""
         sr = voices.SR
         with mock.patch.object(voices, "COLA_MIN_S", 6.0):
@@ -1277,7 +1275,7 @@ class VocesDirectoTests(Base):
         self.assertEqual(d["parcial"], {"hasta": voices.BLOQUE_S})
         self.assertEqual(d["rejilla"], voices.BLOQUE_S)
         self.assertEqual(d["micro"], {"paso": 0.25, "activo": "0101"})
-        # las huellas del parcial no quedan en memoria: con el bloque siguiente «h1» puede ser otra voz (revisión 1)
+        # las huellas del parcial no quedan en memoria: con el bloque siguiente «h1» puede ser otra voz
         self.assertNotIn(self.rel, self.a.jobs.voice_vectors)
         self.assertIn(voces_directo.cache_dir(os.path.join(self.root, self.rel)), c["args"])
         # lo que pide la interfaz
@@ -1369,7 +1367,7 @@ class VocesDirectoTests(Base):
         self.assertIn(self.rel, self.vd.finales)
         d = voices.read_sidecar(side)
         self.assertNotIn("parcial", d)
-        self.assertNotIn("rejilla", d)  # volver a identificar, como siempre (revisión 1: sin la cola de la rejilla)
+        self.assertNotIn("rejilla", d)  # volver a identificar, como siempre (sin la cola de la rejilla)
         self.assertFalse(os.path.exists(cache))  # sus bloques (con huellas de voz) fuera al terminar bien
         self.write(os.path.relpath(os.path.splitext(abs_path)[0] + ".md", self.root),
                    server.dump_notes({"participantes": "Ana, Luis, Marta"}, ""))
@@ -1392,13 +1390,13 @@ class VocesDirectoTests(Base):
 
 
 class Revision1VocesTests(VocesDirectoTests):
-    """Revisión 1 de motor-lote2b, punto 56."""
+    """Casos límite de las voces de lo grabado en directo (primera tanda)."""
 
     def _sidecar(self, hablantes, tramos, **extra):
         return dict({"version": 1, "creado": "x", "hablantes": hablantes, "tramos": tramos}, **extra)
 
     def test_los_nombres_de_mientras_se_graba_se_quedan(self):
-        """P1: quien siguió hablando después del bloque no pierde el nombre que le pusiste (carry_manual mide la mitad
+        """Quien siguió hablando después del bloque no pierde el nombre que le pusiste (carry_manual mide la mitad
         solo hasta donde llegaba lo parcial)."""
         old = self._sidecar({"h1": {"persona": "p-ana", "origen": "manual", "segundos": 600},
                              "h2": {"persona": "p-luis", "origen": "manual", "segundos": 1200}},
@@ -1417,7 +1415,7 @@ class Revision1VocesTests(VocesDirectoTests):
                          ("p-luis", "p-ana"))
 
     def test_una_correccion_y_el_parcial_no_se_pisan(self):
-        """P2: corregir un hablante coge el candado del sidecar; el parcial espera a que se escriba la corrección."""
+        """Corregir un hablante coge el candado del sidecar; el parcial espera a que se escriba la corrección."""
         orden = []
         with self.a._voices_lock():
             t = threading.Thread(target=lambda: (voices.SIDECAR_LOCK.acquire(), orden.append("parcial"),
@@ -1429,7 +1427,7 @@ class Revision1VocesTests(VocesDirectoTests):
         self.assertEqual(orden, ["correccion", "parcial"])
 
     def test_recordar_espera_al_final(self):
-        """P2: con lo parcial, «Recordar» no calcula la huella (h2 puede ser otra voz con el bloque siguiente)."""
+        """Con lo parcial, «Recordar» no calcula la huella (h2 puede ser otra voz con el bloque siguiente)."""
         abs_path = os.path.join(self.root, self.rel)
         voices.write_sidecar(voices.sidecar_path(abs_path), self._sidecar(
             {"h1": {"segundos": 30}}, [{"inicio": 0, "fin": 30, "h": "h1"}], parcial={"hasta": 1800}))
@@ -1440,7 +1438,7 @@ class Revision1VocesTests(VocesDirectoTests):
         self.assertIn("solo en parte", cm.exception.msg)
 
     def test_la_cache_de_bloques_se_purga(self):
-        """P2: la carpeta de bloques (con huellas de voz) de una reunión se borra al terminar (otro test), al arrancar
+        """La carpeta de bloques (con huellas de voz) de una reunión se borra al terminar (otro test), al arrancar
         si es vieja y al apagar «Voces»."""
         vieja = voces_directo.cache_dir(os.path.join(self.root, "a.wav"))
         nueva = voces_directo.cache_dir(os.path.join(self.root, "b.wav"))
@@ -1463,10 +1461,10 @@ class Revision1VocesTests(VocesDirectoTests):
 
 
 class Revision2VocesTests(VocesDirectoTests):
-    """Revisión 2 de motor-lote2b, punto 56."""
+    """Casos límite de las voces de lo grabado en directo (segunda tanda)."""
 
     def test_unos_segundos_antes_del_corte_no_dan_un_nombre(self):
-        """P2: con lo parcial, heredar un nombre pide al menos 30 s de voz antes del corte, y nunca encima de una huella
+        """Con lo parcial, heredar un nombre pide al menos 30 s de voz antes del corte, y nunca encima de una huella
         que reconoce a otra persona."""
         old = {"hablantes": {"h1": {"persona": "p-ana", "origen": "manual"}},
                "tramos": [{"inicio": 0, "fin": 1800, "h": "h1"}], "parcial": {"hasta": 1800}}
@@ -1482,7 +1480,7 @@ class Revision2VocesTests(VocesDirectoTests):
         self.assertEqual(otro["hablantes"]["h1"]["persona"], "p-marta")
 
     def test_recordar_con_lo_parcial_no_pone_el_nombre(self):
-        """P3: el 409 de «Recordar» con lo parcial llega antes de cambiar nada."""
+        """El 409 de «Recordar» con lo parcial llega antes de cambiar nada."""
         abs_path = os.path.join(self.root, self.rel)
         side = voices.sidecar_path(abs_path)
         voices.write_sidecar(side, {"version": 1, "creado": "x", "parcial": {"hasta": 1800},
@@ -1496,17 +1494,17 @@ class Revision2VocesTests(VocesDirectoTests):
         self.assertIsNone(voices.read_sidecar(side)["hablantes"]["h1"].get("persona"))
 
     def test_un_audio_vacio_no_rompe_la_rejilla(self):
-        """P3: 0 muestras con rejilla daba «range() arg 3 must not be zero»."""
+        """0 muestras con rejilla daba «range() arg 3 must not be zero»."""
         with mock.patch.object(voices, "_sherpa"), mock.patch.object(voices, "models_ready", return_value=True):
             r = voices.diarize(np.zeros(0, np.int16), self.data_dir, consolidar=False, rejilla=True)
         self.assertEqual(r["tramos"], [])
 
 
 class Revision3VocesTests(VocesDirectoTests):
-    """Revisión 3 de motor-lote2b, punto 56 (R2)."""
+    """Casos límite de las voces de lo grabado en directo (tercera tanda)."""
 
     def test_quien_hablo_poco_antes_del_corte_conserva_su_nombre(self):
-        """R2: alguien que llegó al final de la primera media hora (20 s de voz) y al que le pusiste nombre lo
+        """Alguien que llegó al final de la primera media hora (20 s de voz) y al que le pusiste nombre lo
         conserva aunque luego hable diez minutos; los 4 s de otro sobre los 30 min de Ana siguen sin dar nombre."""
         old = {"hablantes": {"h1": {"persona": "p-ana", "origen": "manual"},
                              "h2": {"persona": "p-pepe", "origen": "manual"}},

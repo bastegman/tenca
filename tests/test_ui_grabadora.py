@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """La grabación cortada y «Tenca no responde» en un navegador real (Playwright + Chromium), con la app de verdad y una
 grabadora de mentira (tests/fake_recorder/recorder.py copiada encima de _app/recorder.py) que se muere a los 1,5 s y
-vuelve a grabar en la continuación (review del 14/11/2026, punto 1; se vio matando el servidor con la app abierta):
+vuelve a grabar en la continuación (se vio matando el servidor con la app abierta):
 
 - la grabadora se muere: franja roja «Grabación interrumpida a las hh:mm» con el motivo, un aviso que no se va solo
   (sigue a los 10 s; los de error se iban a los 9 s) y nunca «■ Grabación guardada»; sigue grabando en la
@@ -120,7 +120,7 @@ class GrabacionCortadaUI(unittest.TestCase):
         self.assertEqual(self.errores, [])
 
     def test_1b_la_continuacion_que_no_arranca(self):
-        # revision 3: el aviso fijo decía «Sigo grabando…» para siempre aunque la continuación no arrancase, y la
+        # el aviso fijo decía «Sigo grabando…» para siempre aunque la continuación no arrancase, y la
         # página acababa en «■ Grabación guardada»
         self.poner(["muere", "nace"])
         pg = self.pagina()

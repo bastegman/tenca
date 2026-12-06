@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Arreglos de la auditoría final (31/10/2026), grupo Windows: P1-01 (aviso de Windows sin código del usuario), P1-07
-(formato regional del filtro de Outlook), P1-08 (selector de carpetas con tildes desde pythonw), P1-09 (la ventana
-propia deja apagar Windows), P1-12 (las correcciones de la transcripción no se pierden al cambiar de reunión), P2-32
-(«Avisarme si estoy en una llamada» apaga todos los avisos) y P2-35 (sin WebView2, Edge en vez de MSHTML).
+"""Arreglos de la auditoría final (31/10/2026), grupo Windows: el aviso de Windows sin código del usuario, el formato
+regional del filtro de Outlook, el selector de carpetas con tildes desde pythonw, la ventana propia que deja apagar
+Windows, las correcciones de la transcripción que no se pierden al cambiar de reunión, «Avisarme si estoy en una
+llamada» que apaga todos los avisos y, sin WebView2, Edge en vez de MSHTML.
 
 Cada test fallaba antes de su arreglo. Los de Windows de verdad (PowerShell 5.1, kernel32, la ventana con pywebview y
 WebView2) solo corren allí: los del aviso y del formato regional en cualquier job de Windows (tests.yml); los de la
@@ -41,7 +41,7 @@ def ps_encoded(script):
     return base64.b64encode(script.encode("utf-16-le")).decode()
 
 
-# ----------------------------------------------------------------------------- P1-01 · aviso de Windows (toast)
+# ----------------------------------------------------------------------------- aviso de Windows (toast)
 
 class AvisoSinCodigoDelUsuarioTests(unittest.TestCase):
     """El script de PowerShell del aviso no depende del título ni del texto: van por variables de entorno."""
@@ -147,7 +147,7 @@ class AvisoPowerShellRealTests(unittest.TestCase):
                       ensure_ascii=False)
 
 
-# ----------------------------------------------------------------------------- P1-07 · fecha del filtro de Outlook
+# ----------------------------------------------------------------------------- fecha del filtro de Outlook
 
 class FechaJetTests(unittest.TestCase):
     def test_systemtime_propia_de_8_word(self):
@@ -212,7 +212,7 @@ class FechaJetWindowsRealTests(unittest.TestCase):
             json.dump({"locale": buf.value, "fecha_jet": s}, f, ensure_ascii=False)
 
 
-# ----------------------------------------------------------------------------- P1-08 · selector de carpetas
+# ----------------------------------------------------------------------------- selector de carpetas
 
 RUTAS = ("C:\\Users\\José\\OneDrive - Compañía\\Año 2026", "D:\\Proyectos\\Łódź · Ærø")
 
@@ -254,7 +254,7 @@ class SelectorCarpetasUtf8Tests(unittest.TestCase):
         self.assertEqual(self.pick(""), "")
 
 
-# ----------------------------------------------------------------------------- P1-09 y P2-35 · ventana propia
+# ----------------------------------------------------------------------------- ventana propia
 
 class FakeNetEvent:
     """Un evento .NET de mentira (FormClosing/FormClosed) que admite += como los de pythonnet."""
@@ -433,7 +433,7 @@ class VentanaFinDeSesionTests(unittest.TestCase):
 
 
 class VentanaMotorTests(unittest.TestCase):
-    """P2-35: si pywebview fuera a usar MSHTML (sin el runtime de WebView2), no se abre: server.py abre Edge."""
+    """Si pywebview fuera a usar MSHTML (sin el runtime de WebView2), no se abre: server.py abre Edge."""
 
     def make(self, motor):
         wv = FakeWebview(motor)
@@ -975,7 +975,7 @@ class AbrirTencaBatTests(unittest.TestCase):
             k.CloseHandle(h)
 
 
-# ----------------------------------------------------------------------------- P1-12 · correcciones de la transcripción
+# ----------------------------------------------------------------------------- correcciones de la transcripción
 
 def edit_block():
     """Las funciones de edición y guardado de la transcripción de app.js (de syncEdits a startEdit, finishEdit y
@@ -1218,7 +1218,7 @@ class GuardadosALaVezTests(TempTree):
             self.assertIn("Texto corregido", f.read())
 
 
-# ------------------------------------------------------------------------ P2-32 · «Avisarme si estoy en una llamada»
+# ------------------------------------------------------------------------ «Avisarme si estoy en una llamada»
 
 class FakeProc:
     spawned = []

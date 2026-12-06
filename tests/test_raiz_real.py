@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""P2 del renombrado (09/11/2026): Tenca instalada encima de Chuleta conserva la carpeta «Chuleta» (decisión 1 del
-renombrado). La app enseña las rutas con ese nombre, el de verdad, el que se ve en el Explorador: en la tarjeta de
+"""Tras el renombrado, Tenca instalada encima de Chuleta conserva la carpeta «Chuleta». La app enseña las
+rutas con ese nombre, el de verdad, el que se ve en el Explorador: en la tarjeta de
 grabar, en el aviso de Ctrl+Alt+R, en el directo, en Ajustes › Proyectos y en los avisos de mover. Y el proyecto de las
 listas de la raíz se llama como su carpeta, igual que cualquier otro proyecto: sus documentos «por proyecto» siguen en
 la subcarpeta «Chuleta» de siempre, y los ajustes que 4553b9c pasó a «Tenca» vuelven a «Chuleta»."""

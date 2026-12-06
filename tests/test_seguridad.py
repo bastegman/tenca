@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Seguridad de la API local (auditoría final del 31/10/2026): peticiones escondidas en el cuerpo de otra y POST de
-otras webs (P0-1), el icono de una reunión pintado sin escapar y la CSP (P0-2), el token de sesión (P1-02), el proxy
-del sistema en las llamadas a 127.0.0.1 y la segunda copia que creaba App() antes de abrir el puerto (P1-13), y la
-caché del audio (P2-13). Con el servidor HTTP de verdad en un puerto libre y dobles: sin red y sin Windows (salvo el
+otras webs, el icono de una reunión pintado sin escapar y la CSP, el token de sesión, el proxy
+del sistema en las llamadas a 127.0.0.1 y la segunda copia que creaba App() antes de abrir el puerto, y la
+caché del audio. Con el servidor HTTP de verdad en un puerto libre y dobles: sin red y sin Windows (salvo el
 parseo de los .ps1, que solo corre allí)."""
 import contextlib
 import ctypes
@@ -135,7 +135,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-# ----------------------------------------------------------------------------- P0-1
+# -----------------------------------------------------------------------------
 
 class PeticionesEscondidasTests(ServidorBase):
     def smuggle(self, outer_method, outer_path, outer_headers):
@@ -225,7 +225,7 @@ class PeticionesEscondidasTests(ServidorBase):
 class ConexionesOciosasTests(ServidorBase):
     """Cada conexión es un hilo de ThreadingHTTPServer, y sin plazo una keep-alive ociosa (un cliente que deja
     conexiones abiertas) lo retenía para siempre: los hilos se acumulaban. Se cierra sola a los Handler.timeout s,
-    también tras descartar el cuerpo de un POST rechazado (P0-1, que dejaba el socket sin plazo). El plazo es por
+    también tras descartar el cuerpo de un POST rechazado (que dejaba el socket sin plazo). El plazo es por
     operación del socket: lo que tarda la app en contestar (el selector de carpetas espera al usuario) no cuenta."""
 
     CORTO = 0.4  # s, en vez de los de verdad, para no esperar en los tests
@@ -263,7 +263,7 @@ class ConexionesOciosasTests(ServidorBase):
         self.assertIn(b'{"ok": true}', raw)
 
 
-# ----------------------------------------------------------------------------- P1-02
+# -----------------------------------------------------------------------------
 
 class TokenDeSesionTests(ServidorBase):
     def test_api_y_media_exigen_el_token(self):
@@ -375,7 +375,7 @@ class FicheroDelTokenTests(unittest.TestCase):
         self.assertNotIn("Window(URL,", main)
 
 
-# ----------------------------------------------------------------------------- P0-2
+# -----------------------------------------------------------------------------
 
 class IconoTests(TempTree):
     MALOS = ('<img src=x onerror=alert(1)>', '"><script>x()</script>', "a'b", "R&D", "<b>", "x" * 9,
@@ -505,7 +505,7 @@ class VentanaConCspTests(unittest.TestCase):
         w.w.hide.assert_called_once()  # sin respuesta de la pagina: se oculta como siempre
 
 
-# ----------------------------------------------------------------------------- P2-13
+# -----------------------------------------------------------------------------
 
 class MediaSinCacheTests(ServidorBase):
     def test_media_no_store(self):
@@ -523,7 +523,7 @@ class MediaSinCacheTests(ServidorBase):
         self.assertEqual(headers["Cache-Control"], "no-store")
 
 
-# ----------------------------------------------------------------------------- P1-13 y P1-02 (segunda copia)
+# ----------------------------------------------------------------------------- segunda copia
 
 def dead_port():
     s = socket.socket()
@@ -588,7 +588,7 @@ class SegundaCopiaTests(ServidorBase):
         return App, fatal, open_ui, exited
 
     def test_acceso_directo_con_proxy_no_arranca_otra_copia(self):
-        """P1-13: con un proxy fijo, el acceso directo no veía la app abierta, creaba App() (atajo, vigilante...) y
+        """Con un proxy fijo, el acceso directo no veía la app abierta, creaba App() (atajo, vigilante...) y
         acababa en «lo tiene otro programa». Ahora le pide su ventana."""
         with proxy_env():
             App, fatal, open_ui, exited = self.run_main(self.port, self.data)
@@ -598,7 +598,7 @@ class SegundaCopiaTests(ServidorBase):
         self.app.mostrar.assert_called_once()
 
     def test_puerto_ocupado_sin_contestar_no_crea_app(self):
-        """P1-13: el puerto se reserva antes de App(); si lo tiene alguien que no contesta, el aviso de siempre."""
+        """El puerto se reserva antes de App(); si lo tiene alguien que no contesta, el aviso de siempre."""
         busy = socket.socket()
         busy.bind(("127.0.0.1", 0))
         busy.listen(8)
@@ -612,7 +612,7 @@ class SegundaCopiaTests(ServidorBase):
         self.assertIn("No se puede usar el puerto", fatal.call_args[0][0])
 
     def test_app_de_otro_usuario_no_se_toma_por_la_nuestra(self):
-        """P1-02: en un Windows multisesión la copia de otro usuario contesta 403 a nuestro token: no se le pide la
+        """En un Windows multisesión la copia de otro usuario contesta 403 a nuestro token: no se le pide la
         ventana (se la enseñaría en su sesión) y no se espera a que conteste."""
         write_token_file(self.data, "el-de-otro-usuario")
         t = time.time()

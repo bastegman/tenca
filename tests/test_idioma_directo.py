@@ -304,7 +304,7 @@ class LiveSwitchTests(unittest.TestCase):
 
     def test_al_idioma_que_ya_se_detectaba_no_se_corta_nada(self):
         # con «Detectar», Whisper dice «es»; fijar «es» con una ventana local en vuelo no la mata (repetir hasta 5 min
-        # de audio para nada, revisión P2-4) ni rehace lo escrito
+        # de audio para nada) ni rehace lo escrito
         spans = SPANS + [(32.0, 35.0), (36.0, 39.0), (40.0, 43.0), (44.0, 47.0), (48.0, 51.0)]
         r = self.session(spans, 56.0, preset="medium", worker_kw={"on_call": {2: (1.0, "es")}, "infer_s": 4.0})
         self.assertEqual(r.worker.cancelled_at, [])
@@ -314,7 +314,7 @@ class LiveSwitchTests(unittest.TestCase):
 
     def test_lo_retomado_tras_reiniciar_no_se_rehace(self):
         # la app se reinició a mitad de reunión: lo de antes vuelve del .srt con las correcciones ya dentro, sin
-        # constar como tales (revisión P2-1); al cambiar el idioma solo se rehace lo de esta sesión
+        # constar como tales; al cambiar el idioma solo se rehace lo de esta sesión
         tmp = tempfile.mkdtemp(prefix="notas-idioma-")
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         path = os.path.join(tmp, "reunion.wav")
@@ -402,7 +402,7 @@ def huecos_y_repetidos(out, spans=SPANS, total=None):
 
 
 class EdicionEnDirectoTests(TempTree):
-    """Revisión de idioma-directo (P1): corrigiendo en «Editar» y cambiando el idioma, lo rehecho no le llegaba al
+    """Corrigiendo en «Editar» y cambiando el idioma, lo rehecho no le llegaba al
     editor y, al guardar, se daba por borrado (y la corrección se perdía). Ahora el escritor del directo sube
     text_gen al rehacer, /api/transcript la da con el texto y lo que se guarda sobre una generación anterior no toca lo
     rehecho (rehecho_desde)."""
@@ -503,7 +503,7 @@ class EdicionEnDirectoTests(TempTree):
         return job, cloud, logs
 
     def test_corregida_mientras_se_rehace_sin_huecos_ni_repetidos(self):
-        # revisión 2 (P1): al mandar la corrección, quedarse con parte del trozo que rehacía dejaba un hueco (la frase
+        # al mandar la corrección, quedarse con parte del trozo que rehacía dejaba un hueco (la frase
         # nueva que cruzaba donde acababa lo de antes) o, si ese trozo acababa antes, frases repetidas
         hecho = []
 
@@ -521,7 +521,7 @@ class EdicionEnDirectoTests(TempTree):
         self.assertEqual([a for a, _, _ in out], sorted(a for a, _, _ in out))
 
     def test_si_el_trozo_que_rehace_falla_sin_huecos(self):
-        # revisión 2 (P2-3): vuelve lo de antes que acaba antes del corte y lo de detrás se relee desde ahí
+        # vuelve lo de antes que acaba antes del corte y lo de detrás se relee desde ahí
         job, cloud, logs = self.sesion_voz(fail_on=(8,))
         self.assertEqual([c["language"] for c in cloud.calls][6:8], [None, "pt"])
         out = server.apply_edits(job.raw, job.edits)
@@ -535,7 +535,7 @@ class EdicionEnDirectoTests(TempTree):
         self.assertTrue(all(t.startswith("[pt]") for _, _, t in out), out)
 
     def test_la_generacion_de_otro_directo_no_tira_correcciones(self):
-        # revisión 2 (P2-1): «Pausar transcripción» y otra vez «Transcribir en directo» sin salir de «Editar»: el
+        # «Pausar transcripción» y otra vez «Transcribir en directo» sin salir de «Editar»: el
         # editor manda la generación del directo anterior; el nuevo empezó con el texto del archivo
         job1, _, _ = self.sesion_voz()
         self.assertEqual(len(job1.rewrites), 1)
@@ -776,7 +776,7 @@ class ServidorIdiomaTests(TempTree):
         self.assertEqual(server.idioma_repaso(["es-en", "en"]), "es-en")
         self.assertEqual(server.idioma_repaso(["en", "de"]), "")  # sin mezcla para ese par: detectar
         self.assertEqual(server.idioma_repaso([None, "pt"]), "")  # se detectaba: detectar
-        self.assertEqual(server.idioma_repaso(["es-en", "pt"]), "es-en-pt")  # los tres: su mezcla (punto 54)
+        self.assertEqual(server.idioma_repaso(["es-en", "pt"]), "es-en-pt")  # los tres: su mezcla
         self.assertEqual(server.idioma_repaso(["fr", "es-en"]), "")  # tres sin mezcla: detectar
         jobs = bare_jobs([])
         jobs.settings = types.SimpleNamespace(get=lambda: {"live_final_pass": True})

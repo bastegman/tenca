@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""E2E de los avisos de la franja del directo (B6, puntos 1-3) con la app de verdad: el servidor como lo
+"""E2E de los avisos de la franja del directo con la app de verdad: el servidor como lo
 arranca el acceso directo, la grabadora real con la tarjeta de sonido falsa de tests/fake_soundcard (el micro calla a
 los 6 s: FAKESC_MIC_MUDO), el directo en una API falsa en 127.0.0.1 y la interfaz en Chromium (Playwright):
 

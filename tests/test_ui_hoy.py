@@ -300,7 +300,7 @@ class HoyLlenoTests(Base):
         pg.keyboard.press("Escape")
         pg.click(".hoy-revisar [data-k='voces']")
         pg.wait_for_function("location.hash.startsWith('#/a/') && location.hash.includes('Revisi')", timeout=5000)
-        # por debajo de 1.000 px el lateral va plegado (B5): a Hoy, por el logo
+        # por debajo de 1.000 px el lateral va plegado: a Hoy, por el logo
         self.assertFalse(pg.is_visible("[data-nav='home']"))
         pg.click(".brand")
         pg.wait_for_selector("#hoyAhora .ha-titulo:has-text('Comité de seguimiento')", timeout=10000)
@@ -365,9 +365,9 @@ class HoyLlenoTests(Base):
 
 
 class HoyCambiosTests(Base):
-    """Lo que cambia mientras Hoy está abierta (revisión 1 de la rama, 09/11/2026): la reunión de ahora cambia con el
-    foco en un chip (antes la tarjeta enseñaba la anterior y «Grabar» grababa la nueva: P0), y «Actualizar» de la agenda
-    (antes no repintaba con el foco en el botón: P1)."""
+    """Lo que cambia mientras Hoy está abierta: la reunión de ahora cambia con el
+    foco en un chip (antes la tarjeta enseñaba la anterior y «Grabar» grababa la nueva), y «Actualizar» de la agenda
+    (antes no repintaba con el foco en el botón)."""
     AJUSTES = {"outlook_on": True}
 
     @classmethod
@@ -427,7 +427,7 @@ class HoyCambiosTests(Base):
         self.sin_errores(permitidas=("/api/rec/start",))
 
     def test_un_plan_que_llega_tarde_no_vuelve_a_la_reunion_anterior(self):
-        """Revisión 2 (P1): cambias un chip en A, el sondeo trae B y después llega la respuesta del plan de A: no puede
+        """Cambias un chip en A, el sondeo trae B y después llega la respuesta del plan de A: no puede
         volver a pintar A (ni «Grabar» grabarla) con el servidor ya en B."""
         self.escribir([{"asunto": "Reunión A", "en": -20, "duracion": 60}])
         self.releer("Reunión A")
@@ -463,7 +463,7 @@ class HoyCambiosTests(Base):
         self.assertEqual((enviado[0]["name"], enviado[0]["language"]), ("Reunión B", ""))
         self.sin_errores(permitidas=("/api/rec/start",))
 
-    # revisión 3: dos carreras más de la tarjeta (sondas del revisor, con aserciones)
+    # dos carreras más de la tarjeta (con aserciones)
     def _abrir_a(self):
         self.escribir([{"asunto": "Reunión A", "en": -20, "duracion": 60}])
         self.releer("Reunión A")
@@ -483,7 +483,7 @@ class HoyCambiosTests(Base):
 
     def test_el_servidor_ya_en_otra_antes_del_sondeo_se_graba_lo_que_se_ve(self):
         """El servidor ya está en B y cambias el idioma antes de que el sondeo de 30 s lo traiga: el plan que llega es
-        de B. No se pinta sobre la tarjeta de A ni se queda el chip en «pt» sin aplicarse (revisiones 3 y 4): se avisa,
+        de B. No se pinta sobre la tarjeta de A ni se queda el chip en «pt» sin aplicarse: se avisa,
         se trae B y se repinta, y «Grabar» manda lo que se ve."""
         pg, _ = self._abrir_a()
         self.escribir([{"asunto": "Reunión B", "en": -1, "duracion": 60}])
@@ -503,7 +503,7 @@ class HoyCambiosTests(Base):
         self.assertEqual((enviado[0]["name"], enviado[0]["language"]), ("Reunión B", ""))
 
     def test_acaba_la_reunion_antes_del_sondeo_y_cambias_un_chip(self):
-        """Revisión 4 (P0): la reunión deja de ser «ahora» y cambias un chip antes del sondeo: el plan llega sin nombre.
+        """La reunión deja de ser «ahora» y cambias un chip antes del sondeo: el plan llega sin nombre.
         Antes se pintaba sobre «Reunión A» y «Grabar» grababa sin nombre; ahora la tarjeta pasa a «No estás en ninguna
         reunión»."""
         pg, _ = self._abrir_a()
@@ -567,7 +567,7 @@ class HoyCambiosTests(Base):
 
 
 class SiguienteReunionTests(Base):
-    """«Ya ha empezado «X» · Grabar · Ahora no» al parar una grabación (B7), en el navegador: encima de la tarjeta
+    """«Ya ha empezado «X» · Grabar · Ahora no» al parar una grabación, en el navegador: encima de la tarjeta
     en Hoy y, en las demás páginas, junto a los avisos. La propuesta la decide el servidor (test_hoy.Siguiente*); aquí
     se inyecta en /api/rec/status como si se acabara de parar, y «Grabar» y «Ahora no» van a /api/rec/siguiente."""
 
@@ -622,7 +622,7 @@ class SiguienteReunionTests(Base):
 
 
 class RevisarSeVaciaTests(Base):
-    """«Para revisar» que se puede vaciar (punto 38 del review del 14/11/2026): «No es de ningún proyecto» es una
+    """«Para revisar» que se puede vaciar: «No es de ningún proyecto» es una
     respuesta que quita la fila; «No se pudo transcribir» dice por qué, con su botón; y «Actualizar» en una llamada dice
     que la agenda se leerá al colgar (el servidor no relee Outlook mientras: _agenda_paso). Su propio servidor: aquí se
     responde por reuniones que otras clases esperan ver pendientes."""

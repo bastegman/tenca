@@ -153,7 +153,7 @@ class FormatosTests(unittest.TestCase):
 
     def test_amr_que_empieza_en_silencio_se_acepta(self):
         """Un AMR con DTX empieza con segundos de tramas SID y NO_DATA que FFmpeg no decodifica: se acepta al subirlo,
-        porque la cola lo transcribe (revisión de f40e6b7: se rechazaba al contar 50 paquetes malos)."""
+        porque la cola lo transcribe (antes se rechazaba al contar 50 paquetes malos)."""
         import random
         rnd = random.Random(7)
         voz = lambda: bytes([0x3C]) + bytes(rnd.randrange(256) for _ in range(31))  # noqa: E731
@@ -197,7 +197,7 @@ class FormatosTests(unittest.TestCase):
         self.assertAlmostEqual(len(engines.decode_16k(amr)) / 16000, 2.1, delta=0.05)
 
     def test_amr_con_un_minuto_de_tramas_no_data_sigue_en_su_sitio(self):
-        """fix-subir-memoria, revisión 2 (P1): con el relleno acotado por la duración de la cabecera, un .amr crudo
+        """Con el relleno acotado por la duración de la cabecera, un .amr crudo
         perdía su línea de tiempo, porque FFmpeg la estima por el bitrate y con DTX se queda muy corta. Aquí: 2,1 s de
         voz, 3.000 tramas NO_DATA (1 byte, 20 ms, que FFmpeg no decodifica) y la voz otra vez = 64,2 s; FFmpeg estima
         6,5 s y así salían 18,6 s. Las tramas de un códec se rellenan siempre: el texto y las voces casan con el
@@ -385,7 +385,7 @@ class PlanSubirTests(unittest.TestCase):
         p = self.plan({"subir": True, "nombre": "Nota de voz 12", "archivo": "Nota de voz 12"})
         claves = [x["clave"] for x in p["lineas"]]
         self.assertNotIn("audio", claves)
-        # (y qué pasa con el audio al terminar, punto 17: también para un audio subido)
+        # (y qué pasa con el audio al terminar: también para un audio subido)
         self.assertEqual(claves, ["carpeta", "idioma", "vocab", "contexto", "transcribe", "resume", "conservar"])
         t = next(x for x in p["lineas"] if x["clave"] == "transcribe")
         self.assertEqual((t["preset"], t["live"]), ("turbo", False))  # el de la cola (Ajustes › Procesado)
@@ -671,7 +671,7 @@ class SinCarpetaPorReunionTests(unittest.TestCase):
         r1 = s.subir(datos, folder="", name="Comité", fecha=fecha, archivo="a.mp3")[1]
         r2 = s.subir(leer("whatsapp.opus"), folder="", name="Comité", fecha=fecha,
                      archivo="b.opus")[1]
-        self.assertEqual(r1["path"], "2026-11-08 10-15 - Comité.mp3")  # sin segundos (punto 7, 29/11/2026)
+        self.assertEqual(r1["path"], "2026-11-08 10-15 - Comité.mp3")  # sin segundos
         self.assertEqual(r2["path"], "2026-11-08 10-15 - Comité (2).opus")  # no comparte el .txt del otro
 
 
@@ -807,7 +807,7 @@ class SubirEnLaInterfazTests(unittest.TestCase):
         self.assertTrue(pg.locator("#modal").is_hidden())
         pg.wait_for_function("location.hash.startsWith('#/a/')", timeout=5000)
         ruta = urllib.parse.unquote(pg.evaluate("location.hash.slice(4)"))
-        self.assertTrue(ruta.endswith("2026-11-07 18-30 - Llamada con Ana.ogg"), ruta)  # sin segundos (punto 7)
+        self.assertTrue(ruta.endswith("2026-11-07 18-30 - Llamada con Ana.ogg"), ruta)  # sin segundos
         self.assertTrue(os.path.isfile(os.path.join(self.s.root, *ruta.split("/"))))
         self.assertTrue(any(j["path"] == ruta for j in self.s.get("/api/jobs")["jobs"]))
         self.captura(pg, "despues")
@@ -914,7 +914,7 @@ class SubirEnLaInterfazTests(unittest.TestCase):
         grande = os.path.join(self.s.tmp, "Entrevista larga.wav")
         wav24(grande, segundos=40)  # ~1,9 MB
         self.elegir(pg, "#btnSubir", grande)
-        # un panel abierto con un cambio: mientras sube, su «Quitar el cambio» no hace nada (revisión 3)
+        # un panel abierto con un cambio: mientras sube, su «Quitar el cambio» no hace nada
         pg.click(".dialog.sb [data-gr-cambiar='idioma']")
         pg.select_option("#grSelIdioma", "en")
         pg.wait_for_function("G && G.pedido.cambios.idioma === 'en'", timeout=5000)
@@ -926,7 +926,7 @@ class SubirEnLaInterfazTests(unittest.TestCase):
         pg.wait_for_function("/Subiendo… [1-9]/.test(document.querySelector('#rGo').innerText)", timeout=15000)
         pg.click(".dialog.sb [data-gr-quitar='idioma']")
         self.assertEqual(pg.evaluate("G.pedido.cambios.idioma"), "en")
-        # mientras sube, la tarjeta no se toca: ni otro archivo, ni otro proyecto, ni soltar más (revisión 2)
+        # mientras sube, la tarjeta no se toca: ni otro archivo, ni otro proyecto, ni soltar más
         for sel in ("[data-sb-otro]", "#grProy", "#grNombre", "#sbFecha", "[data-gr-cambiar='carpeta']"):
             self.assertTrue(pg.locator(f".dialog.sb {sel}").is_disabled(), sel)
         self.assertFalse(pg.locator(".dialog.sb [data-m='no']").is_disabled())

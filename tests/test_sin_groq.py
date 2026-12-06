@@ -181,7 +181,7 @@ class InstalacionNuevaTests(unittest.TestCase):
         self.assertIn("OpenAI", pg.locator(".wz-body h2").text_content())
         pg.click(".wz-foot [data-wz='atras']")
         pg.click(".wz-foot [data-wz='cerrar']")
-        # Ajustes › Procesado (punto 37 del review): la tarjeta y, con «API externa» pedida desde el asistente y sin
+        # Ajustes › Procesado: la tarjeta y, con «API externa» pedida desde el asistente y sin
         # aplicar, sus ajustes sin nombres de proveedor; el proveedor y la clave solo se eligen en el asistente
         pg.evaluate("() => openSettings({sec: 'procesado'})")
         pg.wait_for_selector("#modal .cfg-estado", timeout=10000)
@@ -299,7 +299,7 @@ class ActualizarConGroqTests(unittest.TestCase):
         pg.wait_for_selector("#modal .cfg-estado", timeout=10000)
         self.assertIn("Groq", pg.locator("#modal .cfg-estado").text_content())
         antes = os.path.getmtime(os.path.join(self.s.datos, "settings.json"))
-        # (punto 12 del review) cada cambio se guarda al momento: uno que no tiene nada que ver con la nube
+        # cada cambio se guarda al momento: uno que no tiene nada que ver con la nube
         pg.click(".aj-nav [data-sec='resumen']")
         pg.select_option("#sSumLang", "same" if pg.input_value("#sSumLang") != "same" else "es")
         pg.wait_for_function("document.querySelector('#sSumLang')._ajMarca?.textContent.includes('Guardado')",

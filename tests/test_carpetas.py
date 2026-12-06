@@ -184,7 +184,7 @@ class CarpetaPrincipalTests(TempTree):
 
 
 class ProyectoDeUnaCarpetaConectadaTests(TempTree):
-    """Carpeta por reunion x vocabulario desde una carpeta conectada (revision de la integracion del 08/11/2026): un
+    """Carpeta por reunion x vocabulario desde una carpeta conectada: un
     proyecto cuyas listas vienen de una carpeta conectada no tiene carpeta en el arbol (project_home None). Su carpeta
     principal es la que se eligio a mano para el; si no, Ctrl+Alt+R y el aviso de Teams grababan en la ultima usada, que
     puede ser la de otro proyecto."""
@@ -283,7 +283,7 @@ class ProyectoDeUnaCarpetaConectadaTests(TempTree):
 
     def test_quitar_la_carpeta_de_listas_quita_la_carpeta_de_sus_workstreams(self):
         ws = {self.b["id"]: "Cliente B", self.alfa["id"]: "Alfa"}
-        langs = {self.b["id"]: "en", self.alfa["id"]: "es-pt"}  # y su idioma (revisión de la fusión de ux-grabar)
+        langs = {self.b["id"]: "en", self.alfa["id"]: "es-pt"}  # y su idioma
         self.a.settings.update(lambda d: d.update(workstream_folders=ws, workstream_langs=langs))
         with mock.patch.object(server, "log"), mock.patch.object(self.a, "_save_vocab_links"):
             self.a.vocab_link_remove({"rel": self.b["conectada"]})
@@ -302,8 +302,8 @@ class ProyectoDeUnaCarpetaConectadaTests(TempTree):
         return next(x for x in p["lineas"] if x["clave"] == clave)
 
     def test_desde_la_tarjeta(self):
-        """La tarjeta de grabar (ux-grabar) nunca manda una carpeta elegida a mano sin «Usarlo en» (revisión de la
-        fusión): con «Solo esta reunión» va en el pedido con recordar_carpeta: false y no cambia la del proyecto; con
+        """La tarjeta de grabar (ux-grabar) nunca manda una carpeta elegida a mano sin «Usarlo en»: con
+        «Solo esta reunión» va en el pedido con recordar_carpeta: false y no cambia la del proyecto; con
         «Todas las de Cliente B», /api/grabar/recordar la guarda como suya. Mientras no tiene, la línea de la carpeta
         lo avisa y dice cómo."""
         a = self.plan_app()
@@ -330,7 +330,7 @@ class ProyectoDeUnaCarpetaConectadaTests(TempTree):
     def test_ajustes_lee_las_listas_una_vez(self):
         """Ajustes › Proyectos y el plan calculan la carpeta de cada lista con las listas ya leídas: una lista de una
         carpeta conectada las volvía a leer todas (project_home) y, al abrir Ajustes, crecía con el cuadrado del número
-        de listas (revisión de la fusión de ux-grabar: 114 lecturas y 0,6 s con 40 listas)."""
+        de listas (antes, 114 lecturas y 0,6 s con 40 listas)."""
         ext = os.path.dirname(os.path.dirname(os.path.dirname(self.b["_abs"])))
         for i in range(6):
             with open(os.path.join(ext, "Cliente B", "Vocabulario", f"Tema {i}.txt"), "w", encoding="utf-8") as f:
@@ -347,8 +347,8 @@ class ProyectoDeUnaCarpetaConectadaTests(TempTree):
 
 class CarpetaDeListasNuncaEsDestinoTests(TempTree):
     """Una carpeta de listas conectada no es destino de grabacion (VLINK), tampoco si queda dentro de una vinculada; y
-    una lista conectada de un proyecto que tambien esta en el arbol graba en la carpeta de ese proyecto (revision de la
-    integracion del 08/11/2026: project_home tomaba la carpeta de listas por la del proyecto y las reuniones caian
+    una lista conectada de un proyecto que tambien esta en el arbol graba en la carpeta de ese proyecto (antes,
+    project_home tomaba la carpeta de listas por la del proyecto y las reuniones caian
     dentro, donde luego no se puede volver a conectar)."""
 
     def setUp(self):
@@ -440,8 +440,8 @@ class NombreDeLaCarpetaTests(unittest.TestCase):
 
 class GrabadoraLentaTests(TempTree):
     """La grabadora tarda en crear el WAV (PC cargado): rec_start la espera hasta REC_ARRANQUE_S y la reunion lleva su
-    cabecera. Con 3 s fijos, el E2E de carpetas fallo asi con la maquina cargada (revision de la integracion del
-    08/11/2026)."""
+    cabecera. Con 3 s fijos, el E2E de carpetas fallo asi con la maquina
+    cargada."""
 
     def setUp(self):
         super().setUp()
@@ -603,7 +603,7 @@ class ReconocerSuCarpetaTests(TempTree):
         self.assertIsNone(server.own_meeting_dir(q))  # ni la raiz de una vinculada
 
     def test_una_carpeta_tuya_de_antes_que_se_llama_como_la_reunion(self):
-        """La de quien ya se hacia una carpeta por reunion a mano (P0-2 de la revisión): mover o renombrar la reunion
+        """La de quien ya se hacia una carpeta por reunion a mano: mover o renombrar la reunion
         mueve sus archivos, como antes; la carpeta, su presentacion y sus subcarpetas se quedan."""
         d = "Clientes/2026-10-01 Comité de seguimiento"
         stem = "2026-10-01 10-00-00 - Comité de seguimiento semanal"
@@ -693,7 +693,7 @@ class MigracionTests(TempTree):
 
 class SettingsRotoTests(unittest.TestCase):
     """De un settings.json roto se rescatan tambien las carpetas principales asignadas, la carpeta por reunion apagada
-    y la marca de su migracion: no hay donde volver a ponerlas (revision de la integracion del 08/11/2026)."""
+    y la marca de su migracion: no hay donde volver a ponerlas."""
 
     def store(self, text):
         tmp = tempfile.mkdtemp(prefix="notas-carpetas-roto-")
@@ -783,7 +783,7 @@ class MoverConSuCarpetaTests(TempTree):
         self.assertEqual(new, f"Beta/2026-11-07 Comité (2)/{self.STEM}.wav")
 
     def test_renombrar_nunca_pisa_un_documento_suyo(self):
-        # P0-1 de la revisión: un documento de la carpeta que se llama como acabaria uno de la reunion renombrada
+        # un documento de la carpeta que se llama como acabaria uno de la reunion renombrada
         acta = os.path.join(self.root, self.DIR, "2026-11-07 10-05-09 - Acta.md")
         with open(acta, "w", encoding="utf-8") as f:
             f.write("mi acta")
@@ -805,7 +805,7 @@ class MoverConSuCarpetaTests(TempTree):
         self.assertNotIn(self.DIR, server.carpetas_reunion())
 
     def test_una_subcarpeta_con_algo_abierto_no_se_copia_a_medias(self):
-        # P1-5: en Windows, renombrar una carpeta con un archivo abierto dentro falla; shutil.move la copiaba entera y
+        # en Windows, renombrar una carpeta con un archivo abierto dentro falla; shutil.move la copiaba entera y
         # la borraba a medias. Ahora os.rename: falla sin tocar nada, se reintenta y se deshace lo movido
         self.write(f"{self.DIR}/Anexos/plan.xlsx", "x")
         real = os.rename
@@ -948,7 +948,7 @@ console.log(JSON.stringify([subFolders(f).map(x => x.name), ownAudios(f).map(a =
 
     def test_la_tabla_agrupa_por_la_carpeta_del_proyecto(self):
         """Reuniones › Tabla, «Agrupar por carpeta» y la columna Carpeta: la carpeta que contiene la de la reunión
-        (revisión de la integración del 08/11/2026: cada reunión salía como su propio grupo)."""
+        (cada reunión salía como su propio grupo)."""
         import subprocess
         from test_frontend import js_defs, read
         code = js_defs(read("notas.js"), ["homeFolder", "groupKey"]) + """

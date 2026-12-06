@@ -793,7 +793,7 @@ class ArranqueOcultoE2ETests(unittest.TestCase):
         self.assertIsNone(p1.poll())
 
     def test_a_mano_mientras_la_oculta_aun_no_contesta(self):
-        """Revisor (P1): al entrar en Windows la copia oculta tarda más de lo que espera el acceso directo (8 s) en
+        """Al entrar en Windows la copia oculta tarda más de lo que espera el acceso directo (8 s) en
         contestar; el clic a mano no se pierde: la ventana sale al crearse."""
         a = self.arranques()
         p1 = a.lanzar(chuleta_falso_args="--oculta", chuleta_falso_importar=14)  # importar pywebview, lento

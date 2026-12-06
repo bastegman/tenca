@@ -49,7 +49,7 @@ def app_modules():
 def patched_paths(**values):
     """Sustituye ROOT, APP_DIR… (y vacía LINKS, VOCAB_LINKS y ALIASES) en todos los módulos de _app mientras dura el
     bloque. ALIASES (las rutas nuevas de las reuniones movidas, de carpetas) tambien: un test que mueve «r.wav» dejaba
-    su alias y el Handler llevaba el «r.wav» de otro test a esa ruta (revision de la integracion del 08/11/2026)."""
+    su alias y el Handler llevaba el «r.wav» de otro test a esa ruta."""
     saved = []
     for m in app_modules():
         for k, v in values.items():
@@ -162,7 +162,7 @@ def bare_jobs(jobs):
     return j
 
 
-# ----------------------------------------------------------------------------- la interfaz son módulos ES (punto 52)
+# ----------------------------------------------------------------------------- la interfaz son módulos ES
 STATIC = os.path.join(APP, "static")
 # los que no son de la página de escritorio: el punto de entrada (no exporta nada), la página del móvil y el
 # AudioWorklet (importarlos desde la página de escritorio los ejecutaría ahí)

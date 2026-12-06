@@ -434,7 +434,7 @@ class AvisoTests(unittest.TestCase):
         self.assertEqual(posts[0]["path"], "/api/rec/elegir")
 
     def test_sin_proyecto_dice_sin_proyecto_y_elegir(self):
-        """Revisión 2, P3-2: sin proyecto, «Sin proyecto · Elegir», entero (con «Elegir proyecto» al lado, «Pulsa Grabar
+        """Sin proyecto, «Sin proyecto · Elegir», entero (con «Elegir proyecto» al lado, «Pulsa Grabar
         para tomar notas» se recortaba)."""
         est = os.path.join(ART, "estado-sin-proyecto.json")
         if os.path.exists(est):
@@ -494,7 +494,7 @@ class AvisoTests(unittest.TestCase):
         self.assertEqual(self.srv.posts, [])
 
     def test_clic_real_en_cerrar_la_siguiente_es_ahora_no(self):
-        """La ✕ de «Ya ha empezado «X»» (punto 38 del review): «Ahora no», como en la app, y no solo cerrar."""
+        """La ✕ de «Ya ha empezado «X»»: «Ahora no», como en la app, y no solo cerrar."""
         p, est = self.abrir("siguiente-cerrar", "--siguiente", "Revisión de presupuesto")
         e = self.estado(est)
         time.sleep(0.5)
@@ -590,7 +590,7 @@ class OutlookRealTests(unittest.TestCase):
 
 @unittest.skipUnless(WIN, "solo Windows")
 class FinDeLlamadaWindowsTests(unittest.TestCase):
-    """B6, punto 2, contra el Windows de verdad: el registro de privacidad del micro (una entrada NonPackaged como la
+    """B6, contra el Windows de verdad: el registro de privacidad del micro (una entrada NonPackaged como la
     que deja el Teams clásico, escrita en HKCU) con un proceso «ms-teams.exe» de verdad (ping.exe copiado con ese
     nombre), y la ventana de la reunión (tkinter con el título de Teams). Lo que no se puede aquí: el Teams real."""
     BASE = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged"

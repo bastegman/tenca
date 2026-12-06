@@ -82,8 +82,8 @@ class TresAvisosTests(TempTree):
 
 class OcultarAlCompartirTests(TempTree):
     """«Al compartir pantalla» (ocultar_al_compartir): los tres flotantes salen con --ocultar-captura si está encendido,
-    también el de notify («● Grabando en Tenca» al pulsar Ctrl+Alt+R compartiendo pantalla), y sin ella si no
-    (revisión de contexto fresco de la integración, P1)."""
+    también el de notify («● Grabando en Tenca» al pulsar Ctrl+Alt+R compartiendo pantalla), y sin ella si
+    no."""
 
     def tearDown(self):
         recording.AVISO_OCULTAR[0] = True

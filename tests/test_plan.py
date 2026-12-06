@@ -81,7 +81,7 @@ class CapasTests(unittest.TestCase):
         st = {"live_preset": "medium", "preset": "rapido", "rec_mic": "none", "rec_sys": "all"}
         b = lineas(resolver(st, pedido={"vocab": A}))
         self.assertEqual(b["transcribe"]["valor"], "Este PC, en directo · Normal")
-        # el motor se elige en Ajustes › Procesado (revisión de B2: decía «Ajustes › Al grabar»)
+        # el motor se elige en Ajustes › Procesado (antes decía «Ajustes › Al grabar»)
         self.assertEqual((b["transcribe"]["origen"], b["transcribe"]["origen_txt"]),
                          ("procesado", "Ajustes › Procesado"))
         self.assertNotIn("aviso", b["audio"])
@@ -99,7 +99,7 @@ class CapasTests(unittest.TestCase):
         api = dict(MOTORES, procesado="api", resumen_local=False)
         b = lineas(plan.resolver({}, LISTAS, {}, [], {}, motores=api))
         self.assertEqual(b["resume"]["valor"], "Groq, cuando lo pidas")  # transcrito en el PC: sin consentimiento
-        # «Texto en directo» apagado en Al grabar: «al terminar» lo decide esa regla, no Procesado (revisión 2, P2-7)
+        # «Texto en directo» apagado en Al grabar: «al terminar» lo decide esa regla, no Procesado
         b = lineas(resolver(dict(st, rec_directo=False), pedido={"vocab": A}))
         self.assertEqual((b["transcribe"]["valor"], b["transcribe"]["origen"], b["transcribe"]["origen_txt"]),
                          ("Este PC, al terminar · Rápido", "ajustes", "Ajustes › Al grabar"))
@@ -119,8 +119,8 @@ class CapasTests(unittest.TestCase):
                 self.assertEqual(plan._unir_local(nombres), unir(nombres), nombres)
 
     def test_los_idiomas_se_llaman_igual_que_en_los_desplegables(self):
-        """«Portugués» en el plan y «Português» en el desplegable eran dos nombres del mismo idioma (revisión 2,
-        P2-5), y «Inglés» y «Solo inglés» (revisión 3): todos, iguales que en app.js (LANGS), que solo añade una
+        """«Portugués» en el plan y «Português» en el desplegable eran dos nombres del mismo idioma,
+        y «Inglés» y «Solo inglés»: todos, iguales que en app.js (LANGS), que solo añade una
         aclaración entre paréntesis («(mezcla)», «(spanglish)»)."""
         import json
         import re
@@ -278,7 +278,7 @@ class ServidorPlanTests(TempTree):
         self.assertEqual(tarjeta["rec"]["language"], "es-pt")
         self.assertEqual(tarjeta["proyecto"]["origen"], "historial")
         self.assertIn("Comité de seguimiento → Alfa › General · Español + portugués", nt.call_args[0][1])
-        # lo que avisa el plan sale también en el aviso de Windows (revisión 4 de B2): aquí, la API key que falta
+        # lo que avisa el plan sale también en el aviso de Windows: aquí, la API key que falta
         b = self.app(procesado="api", perfil={"folder": None})
         b.rec_start = lambda body: {"path": "x.wav", "workstream": None}
         with mock.patch.object(server, "cue"), mock.patch.object(server, "notify") as nt:
@@ -294,7 +294,7 @@ class ServidorPlanTests(TempTree):
 
     def test_ctrl_alt_r_dice_donde_se_guarda(self):
         """Con proyecto, el resumen dice el proyecto y no la carpeta: el aviso de Ctrl+Alt+R, que no tiene tarjeta, dice
-        también la carpeta de la reunión (lo decía en la integración; revisión de la fusión de ux-grabar)."""
+        también la carpeta de la reunión (antes lo decía en la integración)."""
         a = self.app(project_folders={"Alfa": "Alfa/Reuniones"})
         self.sug.update(vocab="Alfa/Vocabulario/General.txt")
         a.rec_start = lambda b: {"path": "Alfa/Reuniones/2026-11-09 Comité/x.wav", "workstream": None,
@@ -304,7 +304,7 @@ class ServidorPlanTests(TempTree):
         texto = nt.call_args[0][1]
         self.assertIn("Comité de seguimiento → Alfa › General", texto)
         # como en la tarjeta (ruta_txt) y al final, detrás de lo que avisa rec_start: repite el nombre de la reunión y,
-        # si el aviso de Windows corta (400 caracteres), se pierde esto y no lo de antes (revisión de 5e770fc)
+        # si el aviso de Windows corta (400 caracteres), se pierde esto y no lo de antes
         self.assertEqual(texto.count("se guarda en"), 1)
         self.assertTrue(texto.endswith(" · Ctrl+Alt+R para parar · el directo no ha arrancado · se guarda en "
                                        "Tenca\\Alfa\\Reuniones\\2026-11-09 Comité\\"), texto)
@@ -324,7 +324,7 @@ class ServidorPlanTests(TempTree):
             r = a.rec_start(dict(p["rec"], resumen=p["resumen"]))
         st = a.settings.get()
         self.assertEqual((st["rec_mic"], st["live_preset"], st["project_folders"]), ("default", "medium", {}))
-        # la carpeta era de solo esta reunión (y de un proyecto): no pasa a ser «la última usada» (revisión de B1)
+        # la carpeta era de solo esta reunión (y de un proyecto): no pasa a ser «la última usada»
         self.assertEqual((st["rec_folder"], st["rec_vocab"]), ("", "Alfa/Vocabulario/General.txt"))
         self.assertTrue(r["path"].startswith("Alfa/Reuniones/"))
         self.assertEqual(a.jobs.started[0][1], "rapido")
@@ -334,7 +334,7 @@ class ServidorPlanTests(TempTree):
         self.assertEqual((props["proyecto"], props["workstream"]), ("Alfa", "General"))
 
     def test_la_carpeta_de_una_reunion_no_se_cuela_en_las_siguientes(self):
-        """Revisión de B1: «solo esta reunión» no pasa a ser «la última usada»; la carpeta fija de Ajustes es la de
+        """«Solo esta reunión» no pasa a ser «la última usada»; la carpeta fija de Ajustes es la de
         las reuniones sin proyecto (no tapa la del proyecto); un proyecto sin carpeta asignada usa la suya del árbol,
         no la última usada de otro proyecto."""
         os.makedirs(os.path.join(self.root, "Beta", "Actas"))
@@ -416,7 +416,7 @@ class ServidorPlanTests(TempTree):
         self.assertEqual((car["rel"], car["sub"] or car["rel"]), (d["carpeta"], d["reunion"]))
 
     def test_carpetas_de_proyectos_con_el_mismo_calculo(self):
-        """Ajustes › Proyectos (B2): la carpeta de cada proyecto y workstream con su origen, del mismo cálculo que la
+        """Ajustes › Proyectos: la carpeta de cada proyecto y workstream con su origen, del mismo cálculo que la
         tarjeta; la asignada, la del árbol si no hay, y la que tendría sin asignar."""
         os.makedirs(os.path.join(self.root, "Beta", "Actas"))
         a = self.app(rec_folder="Beta/Actas")
@@ -442,7 +442,7 @@ class ServidorPlanTests(TempTree):
                          ("Alfa/Reuniones", "ajustes"))
 
     def test_sin_microfono_y_sin_audio_del_pc_no_se_guarda(self):
-        """Revisión de B2: «Sin micrófono» y «Sin el audio del PC» a la vez no graban nada (rec_start lo rechaza al
+        """«Sin micrófono» y «Sin el audio del PC» a la vez no graban nada (rec_start lo rechaza al
         empezar): no se guardan así, ni desde Ajustes ni con «Usarlo en: todas»."""
         a = self.app(rec_mic="none", rec_sys="all")
         with self.assertRaises(server.ApiError) as c:
@@ -458,7 +458,7 @@ class ServidorPlanTests(TempTree):
         self.assertEqual((a.settings.get()["rec_mic"], a.settings.get()["rec_sys"]), ("default", "none"))
 
     def test_ajustes_lo_no_guardado_de_otras_secciones_y_la_plantilla(self):
-        """Revisión de B2: «Así se graba ahora» con lo que aún no se ha guardado en otras secciones (motores, resumir
+        """«Así se graba ahora» con lo que aún no se ha guardado en otras secciones (motores, resumir
         al terminar, vocabulario general, carpeta por reunión), y sin reunión la carpeta de la reunión como patrón."""
         a = self.app(live_preset="medium", preset="rapido", summary_auto=True, procesado="agente")
         A = "Alfa/Vocabulario/General.txt"
@@ -554,7 +554,7 @@ class ServidorPlanTests(TempTree):
                 a.grabar_recordar(mal)
 
     def test_ajustes_sin_guardar_se_ven_en_el_plan(self):
-        """B2: «Así se graba ahora» enseña lo que quedará con lo escrito en Ajustes › Al grabar, sin guardarlo."""
+        """«Así se graba ahora» enseña lo que quedará con lo escrito en Ajustes › Al grabar, sin guardarlo."""
         a = self.app(language="es", rec_mic="default")
         antes = a.settings.get()
         aj = {"language": "pt", "rec_mic": "none", "rec_directo": False, "perfil": {"context": "X"}}
@@ -580,7 +580,7 @@ class ServidorPlanTests(TempTree):
         self.assertEqual(a.settings.get()["procesado"], "local")
 
     def test_carpetas_que_no_se_encuentran_o_que_faltan_se_dicen(self):
-        """Revisión 3 de B2: con la carpeta de Ajustes guardada y perdida, el plan sigue con el resto de lo escrito (el
+        """Con la carpeta de Ajustes guardada y perdida, el plan sigue con el resto de lo escrito (el
         contexto) y dice por qué graba en otra; un proyecto sin carpeta propia (listas de una carpeta conectada, sin
         asignar) dice dónde asignársela; con «API externa» y sin clave, lo dice en Transcribe y Resume."""
         a = self.app(perfil={"folder": "Fuera/Clientes"})
@@ -606,7 +606,7 @@ class ServidorPlanTests(TempTree):
         self.assertNotIn("aviso", lineas(con_clave.grabar_plan_api({"nombre": "", "vocab": ""}))["resume"])
 
     def test_perfil_guardado_que_ahora_no_se_encuentra(self):
-        """Revisión 2 de B2, P1-3: la carpeta o la lista del perfil que ahora no se encuentran (una vinculada
+        """La carpeta o la lista del perfil que ahora no se encuentran (una vinculada
         desconectada, OneDrive sin conexión) vuelven tal cual con cualquier «Guardar»: ni se pierden ni impiden guardar
         lo demás. Una nueva que no existe, sí se rechaza."""
         actual = {"folder": "Fuera/Clientes", "vocab": "Omega/Vocabulario/Gen.txt"}
@@ -640,7 +640,7 @@ class RutasPlanTests(unittest.TestCase):
         src = codigo_del_servidor()
         self.assertIn('"/api/grabar/plan": a.grabar_plan_api', src)
         self.assertIn('"/api/grabar/recordar": a.grabar_recordar', src)
-        # la tarjeta (grabar_plan_api), Ctrl+Alt+R, Hoy (B7), «Ya ha empezado «X»» (rec_siguiente) y lo que dice el
+        # la tarjeta (grabar_plan_api), Ctrl+Alt+R, Hoy, «Ya ha empezado «X»» (rec_siguiente) y lo que dice el
         # aviso flotante (tema_del_plan, 16/11/2026): el mismo cálculo
         self.assertEqual(src.count("self.plan_grabar("), 5)
 

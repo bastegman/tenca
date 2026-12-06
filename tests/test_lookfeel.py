@@ -148,7 +148,7 @@ class ServidorHttpTests(unittest.TestCase):
         cls.saved = (server.PORT, server.URL, server.Handler.app, server.WINDOW, server.Handler.token)
         server.PORT, server.URL = cls.port, f"http://127.0.0.1:{cls.port}/"
         server.Handler.app = cls.app
-        server.Handler.token = "prueba-lookfeel"  # el token de sesion que exige la API (P1-02)
+        server.Handler.token = "prueba-lookfeel"  # el token de sesion que exige la API
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 
     @classmethod

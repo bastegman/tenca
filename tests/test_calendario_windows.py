@@ -116,7 +116,7 @@ class Pywin32RealTests(unittest.TestCase):
         self.assertEqual(calendario.estado(False)["estado"], "sin_outlook")  # sin Outlook no se ofrece activarlo
 
     def test_agenda_real_sin_outlook(self):
-        """La agenda de un mes de Hoy (B7) por el camino de verdad (pywin32 y el hilo COM): sin Outlook, «sin_outlook»
+        """La agenda de un mes de Hoy por el camino de verdad (pywin32 y el hilo COM): sin Outlook, «sin_outlook»
         deprisa; y lo que el hilo de la agenda sabe sin hablar con Outlook (sin_leer) dice lo mismo."""
         t0 = time.monotonic()
         datos, fallo = calendario.agenda()

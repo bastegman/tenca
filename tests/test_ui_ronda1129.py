@@ -111,7 +111,7 @@ class Ronda1129Tests(unittest.TestCase):
     @classmethod
     def reuniones(cls):
         """Dos reuniones en una carpeta con espacios: una con transcripción y resumen, otra solo con transcripción. La
-        primera lleva «Estado» en su cabecera (lo de antes del punto 2)."""
+        primera lleva «Estado» en su cabecera (lo de antes)."""
         d = os.path.join(cls.root, "Carpeta con espacios")
         os.makedirs(d)
         for nombre, resumen in (("2026-11-27 10-00-00 Con resumen", True), ("2026-11-28 10-00-00 Sin resumen", False)):
@@ -181,7 +181,7 @@ class Ronda1129Tests(unittest.TestCase):
             f.write('---\nmodelo: m\ngenerado: 2026-11-25 10:00\nvoces: {"h1": "Persona 1", "h2": "Persona 2"}\n---\n'
                     "## Resumen\n\nPersona 1 propone el plan y Persona 2 está de acuerdo.\n")
         cls.plan, cls.plan_abs = "Voces/2026-11-25 09-00-00 Plan.wav", base
-        # una del proyecto «Alfa» (su .md), para las personas por proyecto (punto 4)
+        # una del proyecto «Alfa» (su .md), para las personas por proyecto
         base = os.path.join(d, "2026-11-24 09-00-00 Seguimiento Alfa")
         with open(base + ".wav", "wb") as f:
             f.write(wav_bytes(120.0, rate=8000, channels=1))
@@ -522,7 +522,7 @@ class Ronda1129Tests(unittest.TestCase):
     def test_una_reunion_una_linea(self):
         """La carpeta que la app crea para una reunión se ve como la reunión aunque lleve un documento al lado; el
         documento se ve en la página de la reunión. Los documentos sueltos (de ninguna reunión) se ven en el panel de
-        serie, como antes, y «Ver también los documentos» los quita (revisión de la integración, P1)."""
+        serie, como antes, y «Ver también los documentos» los quita."""
         def arbol(route):
             r = route.fetch()
             j = r.json()
@@ -774,7 +774,7 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     def test_aviso_de_outlook_de_serie_una_vez(self):
-        """Outlook de serie (punto 14): un aviso en Inicio, una vez; «Entendido» lo cierra en el servidor. Se fuerza
+        """Outlook de serie: un aviso en Inicio, una vez; «Entendido» lo cierra en el servidor. Se fuerza
         `pendiente` (el orden de los tests no importa) y lo de los convocados con «pregunta»."""
         mandado = []
 
@@ -842,7 +842,7 @@ class Ronda1129Tests(unittest.TestCase):
 
     def test_aplicar_borrar_al_terminar_a_las_de_antes_no_habla_de_plazo(self):
         """Con «Borrar al terminar» no hay plazo: la confirmación dice cuántas tienen ya transcripción y resumen (antes,
-        «cumplen ya el plazo»; revisión de la integración del 29/11/2026)."""
+        «cumplen ya el plazo»)."""
         def config(route):
             r = route.fetch()
             j = r.json()
@@ -926,7 +926,7 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     def test_huellas_en_segundo_plano_y_sus_fallos_en_ajustes(self):
-        """«Recordar» sin la huella en memoria responde `guardando` (punto 3): el aviso no dice «guardada», y si falla
+        """«Recordar» sin la huella en memoria responde `guardando`: el aviso no dice «guardada», y si falla
         en segundo plano, Ajustes › Voces lo dice. /api/voces, con una persona simulada que se está guardando y un
         fallo."""
         def voces(route):
@@ -1009,7 +1009,7 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     def test_resumen_desactualizado_y_que_espera_a_los_nombres(self):
-        """Lo que dice el motor del resumen (punto 12): `desactualizado` invita a «Regenerar»; sin resumen y con
+        """Lo que dice el motor del resumen: `desactualizado` invita a «Regenerar»; sin resumen y con
         `espera_nombres`, «Resumir ya» y hasta qué hora espera. /api/summary, simulado con los dos casos."""
         hora = datetime.now().replace(hour=23, minute=59).strftime("%Y-%m-%dT%H:%M")
 

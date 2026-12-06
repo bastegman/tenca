@@ -3,9 +3,9 @@
 rondas de revisión con su fecha ni a quién revisó qué. Esas referencias no dicen nada a quien lee el repo y envejecen
 mal; el comentario tiene que contar qué caso cubre el código o qué fallaba antes.
 
-Busca en los ficheros de texto de _app/ y tests/ (no en los binarios de prueba). En _app/, además, las etiquetas de
-una lista de revisión: «(punto 17)», «(revisión 2, P2-A)», «revision 1, P3», «review del 14/11», «revisión de la
-integración del…»."""
+Busca en los ficheros de texto de _app/ y tests/ (no en los binarios de prueba), también las etiquetas de una lista de
+revisión: «(punto 17)», «(revisión 2, P2-A)», «revision 1, P3», «review del 14/11», «revisión de la integración
+del…»."""
 
 import os
 import re
@@ -21,8 +21,8 @@ PATRONES = [
     ("referencia a una ronda con fecha", re.compile(r"ronda" + SEP + r"del" + SEP + r"\d{1,2}\s*[/.-]", re.I)),
     ("jerga de revisión", re.compile("refut" + "ador", re.I)),
 ]
-# solo en _app/ (los tests aún las llevan): etiquetas de una lista de revisión. Ninguno casa con código: «P1-3» va
-# entre separadores (no es «x.P1-3a» ni «P1-30px»), y «punto» solo cuenta junto a un paréntesis o al review
+# etiquetas de una lista de revisión, en _app/ y en tests/. Ninguno casa con código: «P1-3» va entre separadores (no
+# es «x.P1-3a» ni «P1-30px»), y «punto» solo cuenta junto a un paréntesis o al review
 PATRONES_APP = [
     ("etiqueta de revisión (P1-3, P2-A)", re.compile(r"(?<![\w.$])P[0-3]-(?:\d{1,2}[A-Z]?|[A-Z])(?![\w-])")),
     ("revisión numerada", re.compile(r"\brevisi[oó]n(?:es)?" + SEP + r"\d", re.I)),
@@ -35,6 +35,10 @@ PATRONES_APP = [
                 + r"|\bpuntos?" + SEP + r"\d+(?:(?:,|" + SEP + r"y)" + SEP + r"\d+)*" + SEP + r"del" + SEP + r"review"
                 + r"|\breview" + SEP + r"del" + SEP + r"\d", re.I)),
 ]
+
+
+# test_package.py lo cambia a la vez otra rama: las etiquetas se le quitan al fusionarla
+SIN_PATRONES_APP = {os.path.join("tests", "test_package.py")}
 
 
 def ficheros():
@@ -57,7 +61,7 @@ class SinRondasTests(unittest.TestCase):
             vistos += 1
             with open(ruta, encoding="utf-8", errors="replace") as f:
                 texto = f.read()
-            patrones = PATRONES + (PATRONES_APP if rel.startswith("_app" + os.sep) else [])
+            patrones = PATRONES + ([] if rel in SIN_PATRONES_APP else PATRONES_APP)
             for que, pat in patrones:
                 for m in pat.finditer(texto):
                     linea = texto.count("\n", 0, m.start()) + 1
