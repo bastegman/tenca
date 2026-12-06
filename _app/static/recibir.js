@@ -271,7 +271,7 @@ document.addEventListener('click', async e => {
       mvPintar(g, r);
       if ((r.recibidos || []).some(x => x.estado === 'llegando')) mvSondear(g);  // lo que llegaba termina y se ve
       $('[data-mv="otro"]', g.d)?.focus();
-    } catch (err) { toast(esc(err.message), 'err'); }
+    } catch (err) { toast(err, 'err'); }
     return;
   }
   if (q === 'otro') {

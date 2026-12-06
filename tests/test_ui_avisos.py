@@ -78,6 +78,61 @@ class AvisosTests(Base):
         self.assertLess(time.time() - t0, 9)
         self.sin_errores(permitidas=("/api/rec/status",))
 
+    def test_el_detalle_es_el_de_su_error(self):
+        """Dos 500 seguidos: el aviso del primero lleva su «Detalle», no el del último que llegó."""
+        pg = self.pagina()
+        pg.evaluate("""() => { const uno = errorInterno(500, { error: 'detalle del primero' });
+            errorInterno(500, { error: 'detalle del segundo' });
+            Promise.reject(uno); }""")  # sin catch: lo cuenta el aviso de unhandledrejection
+        f = pg.locator("#toasts .toast.err", has_text="Algo ha fallado dentro de")
+        f.wait_for(timeout=5000)
+        self.assertIn("detalle del primero", f.locator(".toast-tec").text_content())
+        # y quien pasa el error al aviso (toast(err, 'err')), igual
+        pg.evaluate("""() => { const suyo = errorInterno(500, { error: 'el suyo' });
+            errorInterno(500, { error: 'otro posterior' }); toast(suyo, 'err'); }""")
+        self.assertIn("el suyo", pg.locator("#toasts .toast.err").last.locator(".toast-tec").text_content())
+        self.errores = [e for e in self.errores if "Algo ha fallado dentro de" not in e]  # (el rechazo sin catch)
+        self.sin_errores()
+
+    def test_avisos_de_la_cola_con_el_texto_y_la_hora_de_ahora(self):
+        pg = self.pagina()
+        pg.evaluate("sessionStorage.removeItem('tenca.avisos')")
+        # un aviso que no caduca y vuelve más tarde (el disco en otra grabación): arriba, con la hora nueva, sin sumar
+        pg.evaluate("toast('Disco de prueba', 'err', null, true); toast('Otro de prueba', 'err')")
+        t1 = pg.evaluate("avisosLista().find(a => a.html === 'Disco de prueba').t")
+        pg.locator("#toasts .toast.keep", has_text="Disco de prueba").click()
+        time.sleep(1.1)
+        pg.evaluate("toast('Disco de prueba', 'err', null, true)")
+        lista = pg.evaluate("avisosLista().map(a => [a.html, a.n || 1, a.t])")
+        self.assertEqual([x[:2] for x in lista], [["Otro de prueba", 1], ["Disco de prueba", 1]])
+        self.assertGreater(lista[-1][2], t1 + 1000)
+        # al recargar se vuelve a anunciar, pero es el mismo: ni sube ni cambia de hora
+        pg.reload(wait_until="networkidle")
+        pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
+        pg.evaluate("toast('Otro más de prueba', 'err'); toast('Disco de prueba', 'err', null, true)")
+        lista2 = pg.evaluate("avisosLista().map(a => [a.html, a.t])")
+        self.assertEqual(lista2[1], [lista[-1][0], lista[-1][2]])
+        # un corte de grabación que cambia («Intentando seguir…» → lo que pasó): en «Avisos», el texto de ahora
+        corte = {"id": "c-prueba", "tipo": "cortada", "nombre": "Comité", "a_las": "10:00",
+                 "motivo": "el micrófono se ha desconectado", "sigue": True}
+
+        def status(route):
+            r = route.fetch()
+            j = r.json()
+            j["cortes"] = [corte]
+            route.fulfill(response=r, body=json.dumps(j))
+        pg.route("**/api/rec/status*", status)
+        self.addCleanup(pg.unroute_all, behavior="ignoreErrors")
+        t = pg.locator("#toasts .toast.keep", has_text="Intentando seguir")
+        t.wait_for(timeout=10000)
+        corte.update(sigue=False, error="no hay espacio")
+        pg.locator("#toasts .toast.keep", has_text="No se siguió grabando").wait_for(timeout=10000)
+        textos = [h for h, _ in pg.evaluate("avisosLista().map(a => [a.html, a.t])") if "Comité" in h]
+        self.assertEqual(len(textos), 1, textos)
+        self.assertIn("No se siguió grabando", textos[0])
+        pg.evaluate("localStorage.removeItem('tenca.cortes.vistos')")
+        self.sin_errores()
+
     def quinientos(self, pg, *patrones):
         for p in patrones:
             pg.route(p, lambda r: r.fulfill(status=500, content_type="application/json",

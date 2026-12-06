@@ -385,7 +385,7 @@ async function grListo(k) {
       const cfg = await api('/api/config');
       setConfig(cfg);
       toast(alc === 'proyecto' ? `Guardado para todas las reuniones de <b>${esc(grProyecto(g.plan))}</b>` : 'Guardado en Ajustes › Al grabar: vale para todas las reuniones');
-    } catch (err) { toast(esc(err.message), 'err'); }
+    } catch (err) { toast(err, 'err'); }
   }
   grCerrarPanel();
   await grPedir();
@@ -573,7 +573,7 @@ async function grEmpezar() {
     await refreshTree(true);
     pollRec(); pollJobs(true);
     go('a', r.path);
-  } catch (err) { S.recLocal = false; toast(esc(err.message), 'err'); b.disabled = false; }
+  } catch (err) { S.recLocal = false; toast(err, 'err'); b.disabled = false; }
 }
 
 /* ---------------------------------------------------------------- «Subir audio» (09/11/2026) */
