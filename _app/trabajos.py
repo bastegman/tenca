@@ -232,11 +232,17 @@ class PendingPasses(Complete):
             json.dump(self.data, f, ensure_ascii=False, sort_keys=True)
         os.replace(self.path + ".tmp", self.path)
 
-    def set(self, rel, done=True, local_part=True):
-        """done: apuntarla (con local_part) o, con False, quitarla."""
+    def set(self, rel, done=True, local_part=True, idioma_repaso=None, tramos_idioma=None):
+        """done: apuntarla (con local_part y, si el idioma cambió en pleno directo, idioma_repaso y tramos_idioma: el
+        retomado al arrancar repasa cada tramo con el suyo, como el de antes de apagar) o, con False, quitarla."""
         with self.lock:
             if done:
                 info = {"local_part": bool(local_part)}
+                if isinstance(idioma_repaso, str):
+                    info["idioma_repaso"] = idioma_repaso
+                tramos = [[float(t), lang or None] for t, lang in (tramos_idioma or ())]
+                if tramos:
+                    info["tramos_idioma"] = tramos
                 if self.data.get(rel) == info:
                     return
                 self.data[rel] = info
@@ -249,6 +255,20 @@ class PendingPasses(Complete):
     def local_part(self, rel):
         """Si el directo de esa reunion tuvo algun trozo en local (sin el dato, si)."""
         return (self.data.get(rel) or {}).get("local_part") is not False
+
+    def idiomas(self, rel):
+        """(idioma_repaso, tramos_idioma) apuntados con el repaso: (None, None) sin ellos (el formato anterior, o el
+        directo no cambió de idioma) o si el fichero se editó con otra cosa."""
+        info = self.data.get(rel) or {}
+        ir = info.get("idioma_repaso")
+        tramos = []
+        for x in info.get("tramos_idioma") or ():
+            if not (isinstance(x, (list, tuple)) and len(x) == 2 and isinstance(x[0], (int, float))
+                    and not isinstance(x[0], bool) and (x[1] is None or isinstance(x[1], str))):
+                tramos = []
+                break
+            tramos.append((float(x[0]), x[1]))
+        return (ir if isinstance(ir, str) else None), (tramos or None)
 
 
 # un repaso retomado al arrancar se aparta ante un directo en la nube como mucho este tiempo en total
@@ -516,10 +536,10 @@ class Jobs:
         j.fondo = cola is not None
         j.final_pass, j.stage, j.local_part = True, "En cola: repaso final en la nube", local_part is not False
         # el idioma cambió en pleno directo (idioma_repaso, y en qué segundo: tramos_idioma): antes de entrar en la
-        # cola, que el hilo lo vea. No se apunta en repasos_pendientes.json: uno retomado tras reiniciar usa el de la
-        # reunión al terminar
+        # cola, que el hilo lo vea. Se apunta también en repasos_pendientes.json: uno retomado tras reiniciar repasa
+        # cada tramo con su idioma, no con el de la reunión al terminar
         j.idioma_repaso, j.idiomas_tramos = idioma_repaso, list(tramos_idioma or ()) or None
-        self._pending().set(rel, local_part=j.local_part)
+        self._pending().set(rel, local_part=j.local_part, idioma_repaso=idioma_repaso, tramos_idioma=j.idiomas_tramos)
         with self.lock:
             self.list.append(j)
         (cola or self.queues[j.engine]).put(j)
@@ -607,8 +627,10 @@ class Jobs:
                         ok = False
                 if ok:
                     log(f"   {os.path.basename(abs_path)}: el repaso final se quedó pendiente al apagar; se retoma")
+                    ir, tramos = self._pending().idiomas(rel)
                     self._queue_final_pass(rel, os.path.basename(abs_path), None,
-                                           local_part=self._pending().local_part(rel), fondo=True)
+                                           local_part=self._pending().local_part(rel), idioma_repaso=ir,
+                                           tramos_idioma=tramos, fondo=True)
                 else:
                     log(f"   {os.path.basename(abs_path)}: el repaso final pendiente ya no se puede hacer")
                     self._final_pass_over(rel, keep_live_text=True)
