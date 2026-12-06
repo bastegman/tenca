@@ -738,6 +738,66 @@ class Revision3ConservarTests(Base):
         self.assertTrue(os.path.isfile(p))
 
 
+class RehacerDesdeElPrincipioTests(Base):
+    """«Rehacer desde el principio» en pleno directo transcribe la grabación otra vez desde el segundo 0: los trozos
+    saltados antes ya no cuentan (live_error) y, si llega al final sin saltarse ninguno, la reunión no tiene huecos
+    (antes se quedaban: su audio no iba a la papelera hasta «Volver a transcribir», que tira las correcciones)."""
+
+    _directo = Revision2ConservarTests._directo
+
+    def test_en_live_run_el_reinicio_olvida_los_trozos_saltados(self):
+        import test_directo_auditoria as da
+        creados, visto = [], []
+
+        class Job(da.DirectoJob):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                creados.append(self)
+
+        def hueco():  # el primer trozo saltado: el usuario pulsa «Rehacer desde el principio»
+            if not visto:
+                creados[0].restart = True
+            visto.append(1)
+        with mock.patch.object(da, "DirectoJob", Job):
+            r = da.run_session([(0.0, 3.4), (4.0, 7.6), (8.2, 13.0)], 13.0, fail_on=(1,), opts_extra={"hueco": hueco})
+        self.assertEqual(visto, [1])
+        self.assertTrue(any("rehaciendo desde el principio" in x for x in r.logs), r.logs)
+        self.assertIsNone(r.job.live_error)
+        self.assertTrue(r.job.desde_cero)
+        # sin reiniciar, el trozo saltado sigue contando
+        r = da.run_session([(0.0, 3.4), (4.0, 7.6), (8.2, 13.0)], 13.0, fail_on=(1,), opts_extra={"hueco": lambda: 0})
+        self.assertTrue(r.job.live_error)
+        self.assertFalse(getattr(r.job, "desde_cero", False))
+
+    def test_entero_desde_cero_quita_los_huecos(self):
+        # el estado que dejó el directo antes de reiniciar (texto_con_huecos.json, apuntado al saltarse el trozo)
+        rel, p = self.reunion(pol="borrar")
+        conservar.huecos().set(rel, True)
+
+        def rehecho(job, path, opts, write, log):
+            job.live_error, job.desde_cero = None, True
+            return [(0.0, 5.0, "Hola.")], "es"
+        self._directo(rel, p, rehecho)
+        self.assertNotIn(rel, conservar.Huecos(conservar.huecos().path))
+
+    def test_si_tras_reiniciar_se_salta_otro_los_huecos_se_quedan(self):
+        rel, p = self.reunion(pol="borrar")
+        conservar.huecos().set(rel, True)
+
+        def salta(job, path, opts, write, log):
+            job.desde_cero, job.live_error = True, "HTTP 500"
+            return [(0.0, 5.0, "Hola.")], "es"
+
+        def local_saltado(job, path, opts, write, log):
+            job.desde_cero, job.live_error = False, None  # Whisper en local se saltó uno (live.run)
+            return [(0.0, 5.0, "Hola.")], "es"
+        for run in (salta, local_saltado):
+            self._directo(rel, p, run)
+            self.assertIn(rel, conservar.Huecos(conservar.huecos().path), run.__name__)
+        self.assertEqual(self.a.audio_repaso(), 0)
+        self.assertTrue(os.path.isfile(p))
+
+
 class GrabarTests(Base):
     def test_la_tarjeta_y_rec_start(self):
         p = grabar_plan.resolver({}, [], pedido={"cambios": {"conservar": "borrar"}})

@@ -829,6 +829,7 @@ def run(job, path, opts, write, log):
         else:
             log("   se salta un trozo que Whisper no consigue transcribir")
             st["saltado"] = True
+            job.desde_cero = False  # ya no es entero (en local no hay live_error)
             return []
         if res["language"] != lang:
             log(f"   idioma: {res['language']}" + (f" ({res['prob']:.0%})" if res.get("prob") else ""))
@@ -851,6 +852,9 @@ def run(job, path, opts, write, log):
                 st["gen"] += 1
                 getattr(job, "edits", {}).clear()  # las correcciones eran sobre el texto de antes
                 st["redo"], st["protegidas"] = None, 0
+                # los trozos saltados eran del texto de antes: si este llega al final sin saltarse ninguno, la reunión
+                # queda transcrita entera (trabajos._run_live quita sus huecos)
+                job.live_error, job.desde_cero = None, True
                 reset(0.0)
                 log(f"   rehaciendo desde el principio con {job.preset}")
             if lang_changed():  # cambiado en la pagina de la reunion: vale ya, tambien para lo ultimo escrito

@@ -733,6 +733,8 @@ class Jobs:
                 if job.edits:  # lo que transcribio Whisper, para poder "Restaurar original" despues
                     save_original(job.path, segs)
                 COMPLETE.set(job.path)  # llego hasta el final (si se corta antes, queda "a medias")
+                if getattr(job, "desde_cero", False) and not err:  # «Rehacer desde el principio» sin trozos saltados:
+                    conservar.huecos().set(job.path, con_huecos=False)  # entera, como «Volver a transcribir»
                 if not self._final_pass(job):  # si hay repaso final, el resumen se hace al acabar este
                     self._after_transcribe(job.path)
                 job.status, job.stage, job.progress = "done", "Hecho", 1.0
