@@ -341,6 +341,11 @@ def medir_todo(a, trabajo):
         if r.returncode != 0:
             raise SystemExit(f"no se pudieron bajar los modelos de la de antes: {r.stderr[-500:]}")
         modelo_antes = r.stdout.strip().splitlines()[-1]
+    # la de ahora quita al arrancar el modelo de huellas que ya no usa (voices: modelo retirado); la de antes lo
+    # necesita, asi que mide con su propia copia de los datos, hecha antes de que corra la de ahora
+    datos_antes = os.path.join(trabajo, "datos_antes")
+    if a.antes:
+        shutil.copytree(datos, datos_antes)
     out = {"minutos": a.minutos, "ahora": medir(os.path.join(REPO, "_app"), audio, datos, a.salida, "ahora")}
     # la misma reunión en dos pistas (punto 20 del review del 14/11/2026): no puede gastar más memoria
     dual = dos_pistas(trabajo, a.minutos)
@@ -348,13 +353,13 @@ def medir_todo(a, trabajo):
                                 sidecar=os.path.join(trabajo, "pistas.hablantes.json"))
     out["modelo_ahora"], out["modelo_antes"] = voices.MODEL_ID, modelo_antes
     if a.antes:
-        out["antes"] = medir(os.path.abspath(a.antes), audio, datos, a.salida, "antes")
+        out["antes"] = medir(os.path.abspath(a.antes), audio, datos_antes, a.salida, "antes")
     m4a = a_m4a(audio, os.path.join(trabajo, "reunion.m4a"))
     side = os.path.join(trabajo, "reunion.hablantes.json")  # junto al m4a: el sidecar de la diarizacion de ahora
     shutil.copy(os.path.join(a.salida, "ahora.hablantes.json"), side)
     out["huella_ahora"] = huella(os.path.join(REPO, "_app"), m4a, datos, side, "ahora")
     if a.antes:
-        out["huella_antes"] = huella(os.path.abspath(a.antes), m4a, datos, side, "antes")
+        out["huella_antes"] = huella(os.path.abspath(a.antes), m4a, datos_antes, side, "antes")
         v1, v0 = out["huella_ahora"]["vector"], out["huella_antes"]["vector"]
         if v1 and v0:
             import numpy as np
