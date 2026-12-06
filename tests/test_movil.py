@@ -228,6 +228,47 @@ class ServidorWifiTests(unittest.TestCase):
         self.assertEqual(r.status, 413)
         self.assertEqual(self.subidos, [])
 
+    def _rechazo_en_crudo(self, cookie, total, manda):
+        """Una subida que el servidor rechaza sin leer el audio: el móvil manda `manda` bytes de `total`, espera a que
+        el servidor haya contestado y cerrado, y lee. Devuelve lo leído (o la excepción de la red)."""
+        import socket
+        s = socket.create_connection(("127.0.0.1", self.rec.puerto), timeout=5)
+        try:
+            cab = (f"POST {self.ruta}/subir?archivo=a.m4a HTTP/1.1\r\nHost: 127.0.0.1:{self.rec.puerto}\r\n"
+                   f"Content-Length: {total}\r\n" + (f"Cookie: {cookie}\r\n" if cookie else "") + "\r\n")
+            s.sendall(cab.encode("ascii"))
+            try:
+                s.sendall(b"a" * manda)
+            except OSError:
+                pass
+            time.sleep(0.5)  # el servidor ya ha contestado y cerrado
+            datos = b""
+            while True:
+                try:
+                    trozo = s.recv(65536)
+                except OSError as e:
+                    return datos, e
+                if not trozo:
+                    return datos, None
+                datos += trozo
+        finally:
+            s.close()
+
+    def test_un_rechazo_llega_al_movil_aunque_no_se_lea_el_audio(self):
+        """Al rechazar una subida (otro móvil, demasiado grande) sin leer el cuerpo, cerrar con datos sin leer manda un
+        RST y el móvil veía un error de red en vez de la frase. Se cierra suave: la respuesta llega entera."""
+        cookie, _ = self.abrir()
+        casos = ((f"tenca_movil_{self.rec.puerto}=otra", 4 << 20, 1 << 20, "409", "otro móvil"),
+                 (cookie, movil.MAX_BYTES + 1, 1 << 20, "413", "demasiado grande"),
+                 (None, 300, 300, "409", "otro móvil"))
+        for galleta, total, manda, codigo, frase in casos:
+            datos, error = self._rechazo_en_crudo(galleta, total, manda)
+            texto = datos.decode("utf-8", "replace")
+            self.assertTrue(texto.startswith(f"HTTP/1.1 {codigo}"), (codigo, error, texto[:80]))
+            self.assertIn(frase, texto, (codigo, error))
+            self.assertIsNone(error, codigo)  # sin RST: cierre suave
+        self.assertEqual(self.subidos, [])
+
     def test_caduca_y_se_cierra(self):
         cookie, _ = self.abrir()
         self.rec.caduca = time.time() - 1  # a los 10 minutos (o cerrado en el PC): ya no vale

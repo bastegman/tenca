@@ -20,6 +20,7 @@ import ipaddress
 import json
 import os
 import secrets
+import socket
 import socketserver
 import subprocess
 import sys
@@ -347,25 +348,41 @@ class MovilHandler(BaseHTTPRequestHandler):
             return self._send(404, "No encontrado", "text/plain; charset=utf-8")
         self._send(200, body, ESTATICOS[nombre])
 
+    def _rechazar(self, error, code):
+        """Rechazar una subida sin leer el audio. Cerrar con datos sin leer manda un RST, y en Windows el móvil pierde
+        la respuesta (ve un error de red en vez de la frase): se contesta, se cierra solo el envío y se descarta lo
+        que siga llegando durante 1 s como mucho (como el «lingering close» de los servidores web)."""
+        self._json({"error": error}, code)
+        try:
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            fin = time.monotonic() + 1.0
+            while time.monotonic() < fin:
+                self.connection.settimeout(max(0.05, fin - time.monotonic()))
+                if not self.connection.recv(1 << 16):
+                    break
+        except OSError:
+            pass  # el móvil ya ha cerrado, o se ha acabado el segundo
+
     def do_POST(self):
         resto = self._ruta()
         if resto is None or resto != "subir":
             return self._send(404, "No encontrado", "text/plain; charset=utf-8")
         rec = self.rec
         if not rec.vigente():
-            return self._json({"error": f"Este código ya no vale: pide uno nuevo en {APP_NAME}."}, 410)
+            return self._rechazar(f"Este código ya no vale: pide uno nuevo en {APP_NAME}.", 410)
         if not rec.es_el_movil(self._cookie()):
-            return self._json({"error": "Este código lo usa otro móvil."}, 409)
+            return self._rechazar("Este código lo usa otro móvil.", 409)
         if self.headers.get("Transfer-Encoding") or self.headers.get("Content-Length") is None:
-            return self._json({"error": "Falta el tamaño del audio."}, 411)
+            return self._rechazar("Falta el tamaño del audio.", 411)
         try:
             total = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             total = -1
         if total < 0:
-            return self._json({"error": "Petición no válida."}, 400)
+            return self._rechazar("Petición no válida.", 400)
         if total > MAX_BYTES:
-            return self._json({"error": "Es demasiado grande para mandarlo desde el móvil (más de 2 GB)."}, 413)
+            return self._rechazar("Es demasiado grande para mandarlo desde el móvil (más de 2 GB).", 413)
         q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query, keep_blank_values=True).items()}
         archivo = _recortar(os.path.basename(str(q.get("archivo") or "").replace("\\", "/"))) or "audio"
         r = rec.nuevo(archivo, total)
