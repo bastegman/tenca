@@ -248,6 +248,9 @@ class Voces:
             if a.get("cloud") or a.get("recording") or not a.get("_spk") or a.get("sin_audio"):
                 continue
             por_nombre.setdefault(a.get("name") or os.path.basename(a["path"]), []).append(a["_abs"])
+        # y las que estan de algun modo (en la nube, grabandose, con el audio en la papelera): una huella cuya reunion
+        # no esta en ningun sitio deja de buscarse pasado un tiempo (voices.SIN_REUNION_DIAS); estas, no
+        en_biblioteca = {a.get("name") or os.path.basename(a.get("path") or "") for a in list(self.library.flat)}
         cortadas = []
 
         def buscar(nombre):
@@ -287,7 +290,7 @@ class Voces:
         res = {"rehechas": 0, "sin_audio": 0, "fallidas": 0, "corregidas": 0}
         for _ in range(3):  # lo que se corto por una grabacion, otra vez al terminarla (una vuelta mas, como mucho dos)
             del cortadas[:]
-            r = voices.rehacer_huellas(v, buscar, calcular, cancelled)
+            r = voices.rehacer_huellas(v, buscar, calcular, cancelled, existe=en_biblioteca.__contains__)
             res = dict(r, rehechas=res["rehechas"] + r["rehechas"])
             if not cortadas or cancelled():
                 break

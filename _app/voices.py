@@ -1354,6 +1354,9 @@ _CANDADOS, _CANDADOS_LOCK = {}, threading.Lock()
 # cambia en cada guardado y tras la primera huella rehecha ya no es el de antes. Para volver atras a mano; lleva
 # huellas: se va con «Olvidar» (save(backup=False)), como el .bak
 COPIA_MODELO_ANTERIOR = ".modelo-anterior"
+# una huella por rehacer cuya reunion ya no esta en la biblioteca (ni en la nube, ni con el audio en la papelera, ni en
+# otra carpeta) deja de buscarse en cada arranque tantos dias despues de verse que faltaba (Voices.sin_su_reunion)
+SIN_REUNION_DIAS = 90
 
 
 def _candado(path):
@@ -1490,6 +1493,38 @@ class Voices:
                 del p["huellas"][:-MAX_HUELLAS]
             self.save()
             return len(p.get("huellas") or [])
+
+    def sin_su_reunion(self, pid, reunion, falta=True):
+        """La reunion de esa huella por rehacer no esta en la biblioteca: la primera vez se apunta el dia
+        ("sin_reunion_desde"); pasados SIN_REUNION_DIAS sale de «rehacer» (no se pierde ningun vector, la huella de
+        antes ya no estaba: deja de buscarse). falta=False: esta (o ha vuelto): se quita la marca. La persona, su
+        nombre y lo demas no se tocan. Devuelve True si salio."""
+        with self.lock:
+            p = self.find(pid)
+            items = [x for x in _por_rehacer(p) if x.get("reunion") == reunion] if p else []
+            marcados = [x for x in items if "sin_reunion_desde" in x]
+            if not falta or not items:
+                for x in marcados:
+                    x.pop("sin_reunion_desde", None)
+                if marcados:
+                    self.save()
+                return False
+            desde = next((x["sin_reunion_desde"] for x in marcados if isinstance(x["sin_reunion_desde"], str)), "")
+            try:
+                dias = (time.time() - time.mktime(time.strptime(desde, "%Y-%m-%d"))) / 86400
+            except ValueError:  # sin marca (o una rara): se apunta hoy
+                for x in items:
+                    x["sin_reunion_desde"] = time.strftime("%Y-%m-%d", time.localtime(time.time()))
+                self.save()
+                return False
+            if dias < SIN_REUNION_DIAS:
+                return False
+            p["rehacer"] = [x for x in p["rehacer"] if not (isinstance(x, dict) and x.get("reunion") == reunion)]
+            if not p["rehacer"]:
+                p.pop("rehacer", None)
+            self.save()
+            log(f"   huella por rehacer sin su reunión desde hace {int(dias)} días: deja de buscarse")
+            return True
 
     def save(self, backup=True):
         """backup=False al olvidar o fusionar: el .bak (y un .ilegible apartado) guardarian huellas ya borradas.
@@ -1759,7 +1794,7 @@ def hablante_de(data, pid, segundos=None):
     return min(cands, key=lambda c: abs(num(c[1].get("segundos")) - num(segundos)))[0]
 
 
-def rehacer_huellas(v, buscar, calcular, cancelled=None):
+def rehacer_huellas(v, buscar, calcular, cancelled=None, existe=None):
     """Rehace con el modelo de ahora las huellas que dejo la migracion (Voices._migrar).
     buscar(reunion) -> rutas de audio con ese nombre (la reunion se guardaba por su nombre de fichero);
     calcular(audio, h, sidecar) -> (vector, segundos) de ese hablante (en la app, la huella de «Recordar», en un
@@ -1771,7 +1806,10 @@ def rehacer_huellas(v, buscar, calcular, cancelled=None):
     (en otras carpetas), la que tiene a la persona puesta a mano; si solo hay sidecars de antes del 07/11/2026 y mas de
     uno casa por los segundos, no se sabe cual es: ninguna. Devuelve {"rehechas", "sin_audio", "fallidas",
     "corregidas"} (corregidas: su reunion esta, pero el hablante ya no es de esa persona a mano: se corrigio, se volvio
-    a identificar o la app solo lo propuso); no lanza."""
+    a identificar o la app solo lo propuso); no lanza.
+    existe(reunion): True si una reunion con ese nombre esta en la biblioteca de algun modo (tambien en la nube o con el
+    audio en la papelera). Una que no esta deja de buscarse pasados SIN_REUNION_DIAS (Voices.sin_su_reunion); sin
+    existe (None: no se sabe), se busca siempre."""
     cancelled = cancelled or (lambda: False)
     out = {"rehechas": 0, "sin_audio": 0, "fallidas": 0, "corregidas": 0}
     hechas = set()
@@ -1817,6 +1855,8 @@ def rehacer_huellas(v, buscar, calcular, cancelled=None):
                     hechas.add((pid, reunion))
                     break
             out[estado] += 1
+            if existe is not None and estado != "rehechas":
+                v.sin_su_reunion(pid, reunion, falta=estado == "sin_audio" and not existe(reunion))
     except OSError as e:  # no se puede escribir voces.json: se para y se sigue la proxima vez
         log(f"   huellas por rehacer: no se pudo escribir voces.json ({e.__class__.__name__})")
     if out["rehechas"] or out["fallidas"]:

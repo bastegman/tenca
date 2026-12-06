@@ -153,6 +153,7 @@ DIAG_LINES = (
     "   voces.json: no se pudo escribir ({c})",
     "   voces.json: modelo de huellas {m}; {n} huellas por rehacer desde sus reuniones",
     "   huella por rehacer ({t}, {t}): {c}",
+    "   huella por rehacer sin su reunión desde hace {n} días: deja de buscarse",
     "   huellas por rehacer: no se pudo escribir voces.json ({c})",
     "   huellas rehechas con el modelo nuevo: {'rehechas': {n}, 'sin_audio': {n}, 'fallidas': {n}}",
     "   huellas rehechas con el modelo nuevo: {'rehechas': {n}, 'sin_audio': {n}, 'fallidas': {n}, 'corregidas': {n}}",

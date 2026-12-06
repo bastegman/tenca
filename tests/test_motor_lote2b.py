@@ -287,7 +287,7 @@ class SinAudioTests(Base):
         self.a.library.at = 0
         visto = []
 
-        def rehacer(v, buscar, calcular, cancelled):
+        def rehacer(v, buscar, calcular, cancelled, **kw):
             visto.append(buscar(os.path.basename(p)))
             return {"rehechas": 0, "sin_audio": 1, "fallidas": 0}
         self.a.jobs.voices_on = lambda: True

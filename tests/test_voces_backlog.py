@@ -290,6 +290,77 @@ class RetencionResumenTests(RehacerBase):
         self.assertEqual(getattr(self.app.jobs, "held_resumen", {}), {})
 
 
+class SinSuReunionTests(Base):
+    """Una huella por rehacer cuya reunión ya no está en la biblioteca (ni en la nube, ni con el audio en la papelera,
+    ni movida a otra carpeta) deja de buscarse pasados SIN_REUNION_DIAS desde que se vio que faltaba. Sin saber si
+    está (existe None), nunca."""
+
+    def pasar(self, v, dias, existe, audios=()):
+        hoy = voices.time.time() + dias * 86400
+        with unittest.mock.patch.object(voices.time, "time", return_value=hoy):
+            return voices.rehacer_huellas(v, self.buscar_en(*audios), lambda a, h, s: (vec(1), 1.0), existe=existe)
+
+    def reuniones(self, v, pid):
+        return sorted(x["reunion"] for q, x in v.pendientes() if q == pid)
+
+    def test_deja_de_buscarse_pasados_los_dias(self):
+        v = voices.Voices(self.path)
+        alfa = self.ids["Persona Alfa"]
+        en_la_biblioteca = {"2026-11-02 Proyecto.wav"}  # (en la nube: está, aunque no se pueda oír)
+        self.pasar(v, 0, en_la_biblioteca.__contains__)
+        self.pasar(v, voices.SIN_REUNION_DIAS - 1, en_la_biblioteca.__contains__)
+        self.assertEqual(self.reuniones(v, alfa), ["2026-11-02 Proyecto.wav", "2026-11-05 Proyecto.m4a"])
+        self.pasar(v, voices.SIN_REUNION_DIAS + 1, en_la_biblioteca.__contains__)
+        self.assertEqual(self.reuniones(v, alfa), ["2026-11-02 Proyecto.wav"])
+        # nombres, consentimiento y las demas personas, intactos (en disco)
+        ahora = {p["id"]: p for p in leer(self.path)["personas"]}
+        self.assertEqual({p["nombre"] for p in ahora.values()}, {p["nombre"] for p in self.antes["personas"]})
+        self.assertEqual(ahora[alfa].get("consentimiento"), self.antes["personas"][1].get("consentimiento"))
+
+    def test_si_vuelve_la_cuenta_empieza_de_cero(self):
+        v = voices.Voices(self.path)
+        yo = self.ids["Yo"]
+        self.pasar(v, 0, lambda r: False)
+        self.pasar(v, 10, lambda r: r == "2026-11-01 Semanal.wav")  # ha vuelto (p. ej. se volvio a conectar su disco)
+        self.pasar(v, voices.SIN_REUNION_DIAS + 1, lambda r: False)
+        self.assertEqual(self.reuniones(v, yo), ["2026-11-01 Semanal.wav"])
+
+    def test_sin_saber_si_esta_nunca(self):
+        v = voices.Voices(self.path)
+        self.pasar(v, 0, None)
+        self.pasar(v, 10 * voices.SIN_REUNION_DIAS, None)
+        self.assertEqual(len(v.pendientes()), 4)
+
+    def test_con_su_audio_no_se_marca(self):
+        v = voices.Voices(self.path)
+        yo = self.ids["Yo"]
+        a = self.audio("2026-11-01 Semanal.wav", {"h1": {"persona": self.ids["Persona Beta"], "origen": "manual"}})
+        self.pasar(v, 0, lambda r: False, [a])  # el audio esta (con otro hablante): no es «sin su reunion»
+        self.pasar(v, voices.SIN_REUNION_DIAS + 1, lambda r: False, [a])
+        self.assertEqual(self.reuniones(v, yo), ["2026-11-01 Semanal.wav"])
+
+
+class SinSuReunionAppTests(RehacerBase):
+    """En la app: lo que está en la biblioteca (aunque no se pueda oír) no se marca; lo que no está, sí."""
+
+    def test_al_arrancar(self):
+        self.app.rehacer_huellas()
+        d = {p["nombre"]: p for p in voices.Voices(self.voces).personas()}
+        marcas = {(p["nombre"], x["reunion"]): "sin_reunion_desde" in x
+                  for p in d.values() for x in p.get("rehacer") or []}
+        # la del 5 (Alfa) ya no esta; la del 3 si (Beta solo propuesta por la app: se queda por rehacer, sin marca)
+        self.assertEqual(marcas, {("Persona Alfa", "2026-11-05 Proyecto.m4a"): True,
+                                  ("Persona Beta", "2026-11-03 Cliente.wav"): False})
+        hoy = voices.time.time() + (voices.SIN_REUNION_DIAS + 1) * 86400
+        with unittest.mock.patch.object(voices.time, "time", return_value=hoy):
+            self.app.jobs._voices = None
+            self.app.rehacer_huellas()
+        d = {p["nombre"]: p for p in voices.Voices(self.voces).personas()}
+        self.assertNotIn("rehacer", d["Persona Alfa"])
+        self.assertEqual(len(d["Persona Alfa"]["huellas"]), 1)
+        self.assertEqual([x["reunion"] for x in d["Persona Beta"]["rehacer"]], ["2026-11-03 Cliente.wav"])
+
+
 class CopiaAntesDeMigrarTests(Base):
     """Al migrar un voces.json de otro modelo, el fichero de antes se guarda aparte (el .bak cambia en cada guardado):
     queda una vuelta atrás a mano. Con huellas dentro: se va con «Olvidar», «Olvidar todo» y «Son la misma persona»."""
