@@ -215,6 +215,8 @@ def corregido_a_mano(rel, segments):
             return True  # una frase borrada (o partida)
         if any(t != o and t not in de_tenca.get(k, ()) for t, o in zip(hoy, de_whisper)):
             return True
+        if k in de_tenca and hoy == de_whisper:
+            return True  # lo de Tenca, quitado a mano (un «Deshacer» quita su cambio del registro)
     return False
 
 

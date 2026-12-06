@@ -821,6 +821,9 @@ class ServidorTests(TempTree):
         with open(b + ".srt", "w", encoding="utf-8") as f:  # como la escribía la versión anterior al corregir
             f.write(srt_text([(0.0, 4.0, "Hoy con Orvalia."), (5.0, 9.0, "Nada que ver, corregido.")]))
         self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+        with open(b + ".srt", "w", encoding="utf-8") as f:  # lo de Tenca, vuelto a mano a lo de Whisper
+            f.write(srt_text([(0.0, 4.0, "Hoy con orbalia."), (5.0, 9.0, "Nada que ver.")]))
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
         with open(b + ".srt", "w", encoding="utf-8") as f:  # una frase de Whisper borrada
             f.write(srt_text([(0.0, 4.0, "Hoy con Orvalia.")]))
         self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
