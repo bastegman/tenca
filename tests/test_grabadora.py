@@ -390,6 +390,44 @@ class CorteServidorTests(TempTree):
         self.assertEqual((c["sigue"], c["error"], c["continuacion"]), (False, "parada a mano", None))
         self.assertFalse(self.a.rec_status({})["recording"])
 
+    def test_atajo_en_los_2_s_antes_de_la_continuacion(self):
+        # Ctrl+Alt+R en esos 2 s hace lo mismo que «Parar»: antes empezaba una grabación nueva en otra carpeta
+        self.ctl_(modos=["muere", "vive"])
+        with mock.patch.object(recording.Cortes, "REINTENTO_S", 1.5):
+            r = self.start()
+            self.assertTrue(esperar(lambda: self.a.rec_status({}).get("cortada", {}).get("sigue")))
+            res = self.a.rec_toggle({})
+            self.assertEqual((res["path"], res["recording"]), (r["path"], False))
+            time.sleep(2.0)
+        self.assertEqual(len(self.arranques()), 1)
+        c = self.a.cortes.estado()[-1]
+        self.assertEqual((c["sigue"], c["error"], c["continuacion"]), (False, "parada a mano", None))
+        self.assertFalse(self.a.rec_status({})["recording"])
+
+    def test_parar_cruzado_con_el_arranque_de_la_continuacion(self):
+        # «Parar» justo después de que la continuación mirase si seguir y antes de que empiece a grabar: no graba
+        self.ctl_(modos=["muere", "vive"])
+        real, app, parada, una = self.a.rec_lock, self.a, [], []
+
+        class Cruce:
+            def __enter__(self):
+                if threading.current_thread().name == "continuar-grabacion" and not una:
+                    una.append(1)
+                    parada.append(app.rec_stop({}))  # el «Parar» de la interfaz, justo antes de rec_start
+                return real.__enter__()
+
+            def __exit__(self, *exc):
+                return real.__exit__(*exc)
+        self.a.rec_lock = Cruce()
+        r = self.start()
+        self.assertTrue(esperar(lambda: parada, 5))
+        time.sleep(1.0)
+        self.assertEqual(parada[0]["path"], r["path"])
+        self.assertEqual(len(self.arranques()), 1)
+        self.assertFalse(self.a.rec_status({})["recording"])
+        c = self.a.cortes.estado()[-1]
+        self.assertEqual((c["sigue"], c["continuacion"]), (False, None))
+
     def test_parar_justo_al_morir_no_sigue(self):
         # revision 2, P3: «Parar» cuando el proceso ya no esta pero el corte aun no se ha apuntado
         self.ctl_(modos=["muere", "vive"])

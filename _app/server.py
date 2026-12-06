@@ -332,6 +332,10 @@ class App(Grabar, Reuniones, Listas, Carpetas, Hoy, Textos, Directo, Ajustes, Vo
                                f"{f'{int(seg)} s' if seg < 60 else f'{round(seg / 60)} min'} · "
                                "la transcripción termina sola")
                     return dict(r, recording=False)
+                if not b.get("start_only"):  # cortada y a punto de seguir: el atajo la para, como «Parar»
+                    parada = self.toggle_continuacion()
+                    if parada:
+                        return parada
                 st = self.settings.get()
                 # el mismo plan que enseña la tarjeta de Grabar (plan.py): la reunión en curso (Teams/Outlook, sin
                 # esperar a COM: calendario.py) o la que vio el aviso flotante al abrirse, y de ahí proyecto,

@@ -79,6 +79,10 @@ def llamada_estado(empezo=None):
     return mic, calendario.teams_reuniones, apps
 
 
+class NoSeguir(Exception):
+    """«Parar» (o Ctrl+Alt+R) llegó mientras arrancaba la continuación de una grabación cortada: ya no se sigue."""
+
+
 class Grabar:
     # --- plan de grabacion (plan.py): un solo calculo para la tarjeta, Ctrl+Alt+R, el aviso flotante e Inicio
     def _motores(self, st):
@@ -457,9 +461,14 @@ class Grabar:
             self.monitor = RecorderProcess(None, b.get("mic"), b.get("sys"), APP_DIR, DATA_DIR)
         return {"ok": True}
 
-    def rec_start(self, b, _cont=None):
-        """_cont: la continuacion de una grabacion cortada (solo _continuar; nunca desde la peticion HTTP)."""
+    def rec_start(self, b, _cont=None, _de=None):
+        """_cont: la continuacion de una grabacion cortada (solo _continuar; nunca desde la peticion HTTP); _de, la
+        grabacion cortada de la que sigue."""
         with self.rec_lock:
+            # la continuacion, mirado otra vez con el candado de rec_stop: un «Parar» que llego despues de que
+            # _continuar lo mirase (y antes de aqui) no deja que empiece a grabar
+            if _de is not None and (self.rec is not _de or getattr(self, "_sin_seguir", None) is _de):
+                raise NoSeguir()
             if self.rec and self.rec.alive():
                 raise ApiError("Ya hay una grabación en marcha.")
             mic, sys_dev = b.get("mic") or "default", b.get("sys") or "default"
@@ -762,6 +771,17 @@ class Grabar:
         log("■ Parada a mano antes de seguir en la continuación")
         return True
 
+    def toggle_continuacion(self):
+        """Ctrl+Alt+R en los ~2 s antes de la continuación de una grabación cortada: lo mismo que «Parar» (ya no se
+        sigue), no una grabación nueva en otra carpeta. None si no había una continuación pendiente."""
+        with self.rec_lock:
+            r = self.rec
+            if not r or r.alive() or not self._cancelar_continuacion(r):
+                return None
+        cue("stop")
+        notify("■ Grabación parada", "Se había cortado y ya no se sigue en una continuación.")
+        return {"path": rel_of(r.path), "seconds": (r.status or {}).get("t", 0), "recording": False}
+
     def _continuar(self, r, corte, cadena):
         """La continuación de una grabación cortada: lo mismo (tema, participantes, idioma, directo) en su carpeta."""
         time.sleep(Cortes.REINTENTO_S)
@@ -775,7 +795,10 @@ class Grabar:
                             mute=bool((r.status or {}).get("mic_muted")))
             body = dict(self.rec_body or {}, name=nombre)
             try:
-                res = self.rec_start(body, _cont=sigue_en)
+                res = self.rec_start(body, _cont=sigue_en, _de=r)
+            except NoSeguir:
+                self.cortes.cambiar(corte, sigue=False)
+                return
             except Exception as err:
                 msg = err.msg if isinstance(err, ApiError) else f"{err.__class__.__name__}: {err}"
                 self.cortes.cambiar(corte, sigue=False, error=msg, continuacion=None)
