@@ -787,8 +787,8 @@ class Jobs:
         st = self.settings.get()
         mode = procesado_de(st)
         if mode == "local":
-            return ("El resumen con IA está desactivado: en Ajustes → «Dónde se procesan tus reuniones» elige «Con tu "
-                    "cuenta de Claude» o «API externa».")
+            return ("El resumen con IA está desactivado: en Ajustes → Procesado, pulsa «Cambiar…» y elige «Con tu "
+                    "cuenta de Claude» o «Con una API externa».")
         if mode == "agente":
             cls, _ = agente_de(st)
             if cls.find():

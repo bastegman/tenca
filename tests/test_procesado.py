@@ -288,7 +288,11 @@ class JobsProcesadoTests(TempTree):
         return j
 
     def test_summary_missing_por_modo(self):
-        self.assertIn("Dónde se procesan", self.jobs(procesado="local").summary_missing())
+        msg = self.jobs(procesado="local").summary_missing()
+        # la ruta real: Ajustes › Procesado › «Cambiar…» (el asistente), no una sección «Dónde se procesan»
+        self.assertIn("Ajustes → Procesado", msg)
+        self.assertIn("«Cambiar…»", msg)
+        self.assertNotIn("Ajustes → «Dónde se procesan", msg)
         with mock.patch.object(engines.ClaudeCode, "find", return_value=None):
             self.assertIn("No encuentro Claude Code", self.jobs(procesado="agente").summary_missing())
         with mock.patch.object(engines.ClaudeCode, "find", return_value="/x/claude"):
@@ -305,7 +309,7 @@ class JobsProcesadoTests(TempTree):
         self.wav("Alfa/r.wav")
         with self.assertRaises(server.ApiError) as c:
             j.submit_summary("Alfa/r.wav")
-        self.assertIn("Dónde se procesan", c.exception.msg)
+        self.assertIn("Ajustes → Procesado", c.exception.msg)
 
     def test_la_nube_solo_con_api(self):
         self.wav("Alfa/r.wav")
@@ -368,7 +372,8 @@ class JobsProcesadoTests(TempTree):
         with mock.patch.object(server, "log"):
             j._run_summary(jb)
         self.assertEqual(jb.status, "error")
-        self.assertIn("Dónde se procesan", jb.error)
+        self.assertIn("Ajustes → Procesado", jb.error)
+        self.assertIn("«Cambiar…»", jb.error)
 
     def test_nube_apagada_cambia_los_directos_y_cancela_la_cola(self):
         self.wav("Alfa/r.wav")

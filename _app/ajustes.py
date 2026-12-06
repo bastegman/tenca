@@ -309,8 +309,8 @@ DEFAULT_SETTINGS = {
 
 PROCESADOS = ("local", "agente", "api")
 PRUEBA_VOZ_DB = -35.0  # «Probar»: pico del micro (dB, cada 0,25 s) que cuenta como voz; supuesto, sin medir
-NUBE_OFF = ("La transcripción en la nube está desactivada: en Ajustes → «Dónde se procesan tus reuniones» elige "
-            "«API externa».")
+NUBE_OFF = ("La transcripción en la nube está desactivada: en Ajustes → Procesado, pulsa «Cambiar…» y elige "
+            "«Con una API externa».")
 
 
 # ----------------------------------------------------------------------------- ajustes a prueba de valores raros
