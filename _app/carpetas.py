@@ -407,9 +407,12 @@ def save_original(rel, segs):
 
 def copia_original(rel, base, auto=False):
     """La copia de lo que transcribio Whisper (si aun no hay): la hacen la primera correccion a mano y el primer cambio
-    que Tenca aprende de ti (auto). Devuelve si la ha hecho ahora."""
+    que Tenca aprende de ti (auto). Devuelve si la ha hecho ahora. Una correccion a mano sobre una copia que hizo
+    Tenca la apunta en meta.json («a_mano»): «Volver a transcribir» avisa de que se pierde."""
     bdir = backup_dir(rel)
     if os.path.isdir(bdir):
+        if not auto:
+            _marcar_a_mano(bdir)
         return False
     os.makedirs(bdir)
     for ext in (".srt", ".txt"):
@@ -418,3 +421,19 @@ def copia_original(rel, base, auto=False):
     with open(os.path.join(bdir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(dict({"path": rel, "at": time.time()}, **({"auto": True} if auto else {})), f, ensure_ascii=False)
     return True
+
+
+def _marcar_a_mano(bdir):
+    p = os.path.join(bdir, "meta.json")
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        if not isinstance(meta, dict) or not meta.get("auto") or meta.get("a_mano"):
+            return  # una copia de una correccion a mano (o ilegible: cuenta como a mano)
+        meta["a_mano"] = True
+        tmp = f"{p}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False)
+        os.replace(tmp, p)
+    except (OSError, ValueError):
+        pass

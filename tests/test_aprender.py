@@ -782,6 +782,68 @@ class ServidorTests(TempTree):
                 ("↺ Comité.wav: 1 cambio aprendido deshecho", "↺ <texto>: 1 cambio aprendido deshecho")):
             self.assertEqual(server.diag_line(linea), esperado)
 
+    # --- «Volver a transcribir» avisa de que se pierden las correcciones solo si son tuyas (a_mano)
+    def test_a_mano_no_cuenta_lo_que_cambio_tenca(self):
+        rel = "Cliente Alfa/r1.wav"
+        b = self.reunion(rel, ["Hoy con orbalia.", "Nada que ver."])
+        self.assertFalse(self.app.transcript({"path": rel})["a_mano"])  # sin copia del original
+        self.reglas(REGLA)
+        self.assertEqual(server.aplicar_aprendido(rel, self.app.settings.get()), 1)
+        t = self.app.transcript({"path": rel})
+        self.assertTrue(t["has_backup"])
+        self.assertFalse(t["a_mano"])  # solo lo de Tenca: se vuelve a aplicar al transcribir
+        # una frase que se añade al continuar (no está en la copia del original) tampoco cuenta
+        with open(b + ".srt", "a", encoding="utf-8") as f:
+            f.write("\n" + srt_text([(20.0, 24.0, "Una frase nueva.")]).replace("1\n", "3\n", 1))
+        self.assertEqual(self.textos(b)[-1], "Una frase nueva.")
+        self.assertFalse(self.app.transcript({"path": rel})["a_mano"])
+        # una corrección a mano, sí: también en esa frase nueva (no hay copia suya; lo apunta meta.json)
+        self.corregir(rel, ["Hoy con Orvalia.", "Nada que ver.", "Una frase nueva, corregida."])
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+
+    def test_a_mano_en_una_frase_que_cambio_tenca(self):
+        rel = "Cliente Alfa/r1.wav"
+        self.reunion(rel, ["Hoy con orbalia.", "Nada que ver."])
+        self.reglas(REGLA)
+        server.aplicar_aprendido(rel, self.app.settings.get())
+        self.corregir(rel, ["Hoy con Orvalia y más.", "Nada que ver."])
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+
+    def test_a_mano_con_lo_que_dejo_la_version_anterior(self):
+        """Una copia de Tenca (auto) corregida a mano por la versión anterior no lleva «a_mano» en meta.json: cuenta
+        el texto (una frase de Whisper cambiada que no es de Tenca, o borrada)."""
+        rel = "Cliente Alfa/r1.wav"
+        b = self.reunion(rel, ["Hoy con orbalia.", "Nada que ver."])
+        self.reglas(REGLA)
+        server.aplicar_aprendido(rel, self.app.settings.get())
+        with open(os.path.join(server.backup_dir(rel), "meta.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f).get("auto"), True)
+        with open(b + ".srt", "w", encoding="utf-8") as f:  # como la escribía la versión anterior al corregir
+            f.write(srt_text([(0.0, 4.0, "Hoy con Orvalia."), (5.0, 9.0, "Nada que ver, corregido.")]))
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+        with open(b + ".srt", "w", encoding="utf-8") as f:  # lo de Tenca, vuelto a mano a lo de Whisper
+            f.write(srt_text([(0.0, 4.0, "Hoy con orbalia."), (5.0, 9.0, "Nada que ver.")]))
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+        with open(b + ".srt", "w", encoding="utf-8") as f:  # una frase de Whisper borrada
+            f.write(srt_text([(0.0, 4.0, "Hoy con Orvalia.")]))
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+        with open(os.path.join(server.backup_dir(rel), "meta.json"), "w", encoding="utf-8") as f:
+            f.write("{roto")  # meta ilegible: ante la duda, sí
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+
+    def test_a_mano_deshacer_y_solo_a_mano(self):
+        rel = "Cliente Alfa/r1.wav"
+        self.reunion(rel, ["Hoy con orbalia.", "Nada que ver."])
+        self.reglas(REGLA)
+        server.aplicar_aprendido(rel, self.app.settings.get())
+        self.app.aprender_deshacer({"path": rel, "de": "orbalia", "a": "Orvalia"})
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])  # el «Deshacer» se perdería
+        rel2 = "Cliente Alfa/r2.wav"
+        self.reunion(rel2, ["Uno.", "Dos."])
+        self.corregir(rel2, ["Uno.", "Tres."])
+        t = self.app.transcript({"path": rel2})
+        self.assertEqual((t["has_backup"], t["a_mano"]), (True, True))
+
 
 class ColaTests(TempTree):
     """Jobs._run de verdad con un motor de mentira, como test_privacidad: la regla llega al texto al terminar una

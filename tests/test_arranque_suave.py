@@ -568,6 +568,22 @@ class InstaladorNoSeCongelaTests(unittest.TestCase):
         self.assertIn("if (-not $script:ui.done -and -not $script:ui.tarda) { $e.Cancel = $true", w)
         self.assertIn("tarda = $false", w[w.index("$script:ui = @{"):])
 
+    def test_el_aviso_de_que_tarda_dice_que_cerrar_deja_la_instalacion_a_medias(self):
+        """Cerrar tras el aviso deja pip o winget sueltos y sin hacer los pasos siguientes (accesos directos,
+        «Aplicaciones instaladas»): el aviso lo dice y pide volver a abrir el instalador más tarde (dos pip a la vez
+        sobre el mismo Python, no). Sin matar nada (test anterior)."""
+        f = _funcion(self.ps1, "Invoke-Fondo")
+        m = re.search(r'\$tarda = "([^"]+)"', f)
+        self.assertTrue(m)
+        aviso = m.group(1)
+        self.assertIn("Si la cierras, la instalación queda a medias", aviso)
+        self.assertIn("este paso sigue un rato en segundo plano y los siguientes no se hacen", aviso)
+        self.assertIn("vuelve a abrir INSTALAR.bat dentro de unos minutos", aviso)
+        # desde Setup.exe no hay un INSTALAR.bat a mano (como en Fail)
+        self.assertIn('if ($DesdeSetup) { $tarda = $tarda -replace "vuelve a abrir INSTALAR\\.bat", '
+                      '"vuelve a abrir el Setup de $AppName" }', f)
+        self.assertLess(f.index("$tarda = $tarda -replace"), f.index("$script:ui.status.Text = $tarda"))
+
     def test_pip_y_winget_con_un_tope_que_no_corta_una_instalacion_lenta(self):
         m = re.search(r"^\$TopePipS = (\d+)$", self.ps1, re.M)
         self.assertTrue(m)

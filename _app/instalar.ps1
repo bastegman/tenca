@@ -369,7 +369,8 @@ function Invoke-Fondo([string]$codigo, [hashtable]$vars = @{}, [string[]]$funcio
             Read-Fondo $q; Pump; Start-Sleep -Milliseconds 40
             if (-not $avisado -and ([DateTime]::UtcNow - $t0).TotalSeconds -ge $tope) {
                 $avisado = $true
-                $tarda = "Este paso está tardando más de lo normal. Puedes seguir esperando o cerrar la ventana."
+                $tarda = "Este paso está tardando más de lo normal. Puedes seguir esperando o cerrar la ventana. Si la cierras, la instalación queda a medias (este paso sigue un rato en segundo plano y los siguientes no se hacen): vuelve a abrir INSTALAR.bat dentro de unos minutos para terminarla."
+                if ($DesdeSetup) { $tarda = $tarda -replace "vuelve a abrir INSTALAR\.bat", "vuelve a abrir el Setup de $AppName" }
                 Log-File ("    (en segundo plano) más de $tope s en «$($script:pasoActual)»: se sigue esperando y la ventana ya se puede cerrar")
                 if ($script:ui) { $script:ui.tarda = $true; $script:ui.status.Text = $tarda; Ui-Log $tarda } else { Write-Host "    $tarda" -ForegroundColor Yellow }
             }

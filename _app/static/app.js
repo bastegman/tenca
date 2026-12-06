@@ -1066,10 +1066,10 @@ async function submitTx(paths, preset, language, resume = false) {
   if (p.engine === 'cloud' && !S.config.cloud.has_key) return openSettings({ sec: 'procesado' });
   // continuar una a medias no sobrescribe nada: solo anade lo que falta
   const existing = paths.filter(x => { const a = S.audios.get(x); return a && (a.txt || a.srt) && !(resume && a.partial); });
-  // con correcciones en el texto (a mano o aprendidas: el servidor guarda la copia de lo que transcribió Whisper,
-  // `has_backup`), la transcripción nueva las tira: se dice claro antes
+  // con correcciones tuyas en el texto (`a_mano`: a mano o un «Deshacer» de lo aprendido), la transcripción nueva
+  // las tira: se dice claro antes. Lo que cambió Tenca sola con lo aprendido no cuenta: se vuelve a aplicar
   const corregidas = (await Promise.all(existing.map(x => api('/api/transcript?path=' + enc(x))
-    .then(t => !!t.has_backup, () => false)))).filter(Boolean).length;
+    .then(t => !!t.a_mano, () => false)))).filter(Boolean).length;
   if (corregidas && !await ask('¿Volver a transcribir?',
     `${existing.length === 1 ? 'Se perderán las correcciones que hiciste en el texto' : `${corregidas} de estos audios tienen correcciones en el texto. Se perderán`}: el texto se reemplaza entero por la nueva transcripción.`,
     'Volver a transcribir')) return;

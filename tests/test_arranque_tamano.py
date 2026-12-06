@@ -487,6 +487,45 @@ class VentanaTests(unittest.TestCase):
         self.assertEqual(window.leer_geometria(self.datos),
                          {"x": 200, "y": 100, "ancho": 1300, "alto": 800, "dpi": 96, "max": True})
 
+    def test_maximizada_en_otro_monitor_y_luego_minimizada_se_abre_en_ese(self):
+        """Maximizada, llevada al otro monitor con Win+Mayús+flecha y minimizada: Bounds es el icono (-32000) y el
+        tamaño normal de WinForms sigue en el monitor de antes. El monitor lo dice Windows (MonitorFromWindow, que con
+        la ventana minimizada mira la de antes de minimizarla): se guarda el de la primera vez en ese monitor."""
+        dos = [(0, 0, 1920, 1040), (1920, 0, 2560, 1400)]
+        v, w = self.ventana(monitores=(dos, 0))
+        w.native.WindowState = "FormWindowState.Minimized"
+        w.native.Bounds, w.native.RestoreBounds = _Rect(-32000, -32000, 160, 28), _Rect(200, 100, 1300, 800)
+        with mock.patch.object(window, "monitores", return_value=(dos, 0)), \
+                mock.patch.object(window, "restaura_maximizada", return_value=True), \
+                mock.patch.object(window, "monitor_de_ventana", return_value=1) as mv:
+            v.hide()
+        mv.assert_called_once_with(4242, dos)
+        g = window.geometria(dos, 96, None, 1)
+        self.assertEqual(window.leer_geometria(self.datos),
+                         {"x": g["x"], "y": g["y"], "ancho": g["ancho"], "alto": g["alto"], "dpi": 96, "max": True})
+        with mock.patch.object(window.Window, "_maximizar") as maxi:
+            v2, w2 = self.ventana(monitores=(dos, 0))
+        maxi.assert_called_once()
+        self.assertEqual(window.monitor_de(w2.native.puesto, dos), 1)
+        # en el mismo monitor que su tamaño normal, o sin saber cuál: el tamaño normal, como siempre
+        for dice in (0, None):
+            w2.native.WindowState = "FormWindowState.Minimized"
+            w2.native.Bounds, w2.native.RestoreBounds = _Rect(-32000, -32000, 160, 28), _Rect(200, 100, 1300, 800)
+            with mock.patch.object(window, "monitores", return_value=(dos, 0)), \
+                    mock.patch.object(window, "restaura_maximizada", return_value=True), \
+                    mock.patch.object(window, "monitor_de_ventana", return_value=dice):
+                v2.hide()
+            self.assertEqual(window.leer_geometria(self.datos),
+                             {"x": 200, "y": 100, "ancho": 1300, "alto": 800, "dpi": 96, "max": True})
+        # minimizada desde el tamaño normal: no se pregunta por el monitor
+        w2.native.WindowState = "FormWindowState.Minimized"
+        with mock.patch.object(window, "restaura_maximizada", return_value=False), \
+                mock.patch.object(window, "monitor_de_ventana") as mv:
+            v2.hide()
+        mv.assert_not_called()
+        if not window.WINDOWS:
+            self.assertIsNone(window.monitor_de_ventana(4242, dos))
+
     def test_monitor_de(self):
         dos = [(0, 0, 1920, 1040), (-1280, 0, 1280, 984)]
         self.assertEqual(window.monitor_de((-8, -8, 1936, 1056), dos), 0)
