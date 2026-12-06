@@ -578,6 +578,52 @@ class WorkflowsDependenciasTests(unittest.TestCase):
         self.assertIn("tests.yml", vistos)
 
 
+def modulos(args):
+    """Los módulos de los argumentos de `python -m unittest` (sin opciones ni redirecciones como `2>&1`)."""
+    return [a for a in args.split() if re.fullmatch(r"[A-Za-z_][\w.]*", a)]
+
+
+class UiConNavegadorCITests(unittest.TestCase):
+    """Todo tests/test_ui_*.py corre en un job que instala Playwright y su Chromium y que sale en rojo si algo se salta.
+    Sin navegador (tests.yml no lo instala) se salta, y una regresión de la interfaz saldría en verde: le pasó a
+    test_ui_pulido, que no estaba en la lista de ui-smoke."""
+
+    @staticmethod
+    def con_navegador():
+        """{módulo: ["workflow: job", …]} de los `python -m unittest` de pasos con navegador y guarda de saltados."""
+        vistos = {}
+        for nombre in sorted(n for n in os.listdir(WORKFLOWS) if n.endswith((".yml", ".yaml"))):
+            for jname, job in workflow(nombre)["jobs"].items():
+                runs = [str(p.get("run") or "") for p in job.get("steps") or []]
+                for i, run in enumerate(runs):
+                    antes = "\n".join(runs[:i])
+                    if not (re.search(r"pip install[^\n]*(?<![\w.-])playwright(?![\w.-])", antes)
+                            and re.search(r"playwright install\b[^\n]*\bchromium\b", antes) and "skipped" in run):
+                        continue
+                    for m in re.finditer(r"python -m unittest\b([^\n|&;]*)", run):
+                        for mod in modulos(m.group(1)):
+                            vistos.setdefault(mod.split(".")[0], []).append(f"{nombre}: {jname}")
+        return vistos
+
+    def test_cada_test_ui_corre_con_navegador(self):
+        vistos = self.con_navegador()
+        uis = sorted(os.path.splitext(os.path.basename(p))[0]
+                     for p in glob.glob(os.path.join(REPO, "tests", "test_ui_*.py")))
+        self.assertIn("test_ui_smoke", uis)
+        self.assertEqual([m for m in uis if m not in vistos], [],
+                         "añádelo a la lista de ui-smoke.yml (y al aviso de saltados) o a otro job con Playwright")
+
+    def test_el_aviso_de_saltados_de_ui_smoke_nombra_lo_que_lanza(self):
+        """El `::error::` de ui-smoke dice qué se ha saltado: los mismos módulos que lanza, ni uno más ni uno menos."""
+        pasos = [p for p in workflow("ui-smoke.yml")["jobs"]["ui-smoke"]["steps"] if "skipped" in str(p.get("run"))]
+        self.assertEqual(len(pasos), 1)
+        run = pasos[0]["run"]
+        lanza = modulos(re.search(r"python -m unittest\b([^\n|&;]*)", run).group(1))
+        aviso = re.search(r"::error::([^\n]*)", run).group(1)
+        self.assertEqual(len(lanza), len(set(lanza)))
+        self.assertEqual(sorted(re.findall(r"\btest_\w+", aviso)), sorted(lanza))
+
+
 class NotasInternasCITests(unittest.TestCase):
     """Punto 50 del review: el job `agnosticismo` de tests.yml tiene su propio paso para NotasInternasTests, sin secreto
     y sin nada que lo deje en verde con un fallo; así sale en rojo con su nombre aunque falte la lista privada."""
