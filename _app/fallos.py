@@ -115,7 +115,9 @@ def instalar(data_dir):
     # (sin settings.json es la primera vez: no hay sesion anterior de la que decir nada)
     primera = not os.path.exists(os.path.join(data_dir, "settings.json"))
     _ESTADO["limpia"] = None if primera else not os.path.exists(os.path.join(data_dir, TOKEN_FILE))
-    if _ESTADO["limpia"] is False:  # tambien al cerrar la consola de Tenca.bat (no pasa por atexit)
+    # (cerrar la consola de _app\Tenca.bat apaga en orden, apagado.py: aqui solo si Windows termino el proceso
+    # antes de acabar, pasados sus ~5 s)
+    if _ESTADO["limpia"] is False:
         log("   la sesión anterior terminó sin apagar")
     try:
         if os.path.getsize(ruta) > 0:

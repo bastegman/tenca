@@ -77,7 +77,7 @@ $LegacyNames = @(@("Chuleta", "Notas") | Where-Object { $_ -ne $AppName })
 $FolderName = "Tenca"  # carpeta propia en el perfil del usuario (no cambia con -AppName, como los .bat)
 $LegacyArranque = @("Chuleta")  # = common.ARRANQUE_ANTIGUOS: el arranque con Windows nacio con Chuleta; un Notas.lnk de la carpeta Inicio es de otro programa
 $LegacyFolders = @("Chuleta")  # la carpeta propia con el nombre anterior: si es de la app, se sigue usando
-$Launcher = "ABRIR TENCA.bat"  # el .bat de la raiz que abre la app con consola (llama a _app\Tenca.bat)
+$Launcher = "ABRIR TENCA.bat"  # el .bat de la raiz que abre la app sin consola, con el pythonw.exe de _app\python.txt (sin el, llama a _app\Tenca.bat, con consola)
 $LegacyLaunchers = @("ABRIR CHULETA.bat", "ABRIR NOTAS.bat")  # los de los nombres anteriores: sobran
 $UninstallBase = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall"
 $UninstallKey = "$UninstallBase\Tenca"  # "Aplicaciones instaladas"
