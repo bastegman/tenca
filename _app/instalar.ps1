@@ -772,7 +772,9 @@ function Register-App($appDir, $rootDir, $version) {
     # "Uninstall Registry Key"); EstimatedSize en KB (ARPSIZE). Si una politica lo impide, la app funciona igual.
     try {
         if (-not $version) { $version = Get-Date -Format "yyyy-MM-dd" }
-        $bytes = (Get-ChildItem -LiteralPath $appDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+        # el tamano recorre _app entera (en un PC lento o con antivirus, segundos): en segundo plano, fuera del hilo de la
+        # ventana; si falla, 0 como antes
+        $bytes = (Invoke-Fondo '[pscustomobject]@{ v = (Get-ChildItem -LiteralPath $appDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum }' @{ appDir = $appDir }).v
         $kb = [int][Math]::Ceiling([double]$bytes / 1024)
         $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $appDir "desinstalar.ps1") + '"'
         $values = [ordered]@{

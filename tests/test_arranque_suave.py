@@ -576,6 +576,15 @@ class InstaladorNoSeCongelaTests(unittest.TestCase):
         self.assertIn("@() $TopePipS", _funcion(self.ps1, "Pip-Install"))
         self.assertIn('Invoke-Fondo $CodigoExe @{ exe = "winget"; argv = $WingetPython } @() $TopePipS', self.ps1)
 
+    def test_register_app_mide_el_tamano_en_segundo_plano(self):
+        """Register-App recorria _app entera (-Recurse) en el hilo de la ventana para el tamano de «Aplicaciones
+        instaladas»: ahora en Invoke-Fondo. Lo demas (registro y accesos directos por COM) sigue en este hilo."""
+        f = _funcion(self.ps1, "Register-App")
+        self.assertIn("$bytes = (Invoke-Fondo '[pscustomobject]@{ v = (Get-ChildItem -LiteralPath $appDir -Recurse "
+                      "-File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum }' "
+                      "@{ appDir = $appDir }).v", f)
+        self.assertEqual(f.count("-Recurse"), 1)
+
     def test_pip_y_las_comprobaciones_van_en_segundo_plano(self):
         pip = _funcion(self.ps1, "Pip-Install")
         self.assertIn("Invoke-Fondo $CodigoExe", pip)
