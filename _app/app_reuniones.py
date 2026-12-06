@@ -59,8 +59,8 @@ class Reuniones:
         return {"ok": True}
 
     def version_buscar(self, b):
-        """POST /api/version/buscar: Acerca de > «Buscar versión nueva». Una sola peticion a GitHub, solo al pulsar
-        (punto 60 del review del 14/11/2026): si hay una version mas nueva que esta, con el enlace a su Release."""
+        """POST /api/version/buscar: Acerca de > «Buscar versión nueva». Una sola peticion a GitHub, solo al pulsar:
+        si hay una version mas nueva que esta, con el enlace a su Release."""
         try:
             u = ultima_version()
         except ValueError as e:
@@ -111,7 +111,7 @@ class Reuniones:
                 f"{si(en_red)} · con tildes u otros caracteres no ASCII: {si(no_ascii)} · {len(ROOT)} caracteres",
                 f"Datos: {datos}",
                 f"Carpetas vinculadas: {len(LINKS)} · destinos de salida: {len(perfil_de(st)['outputs'])}",
-                # puntos 5, 30, 33 y 32 del review del 14/11/2026: solo nombres de ajustes, estados y numeros
+                # solo nombres de ajustes, estados y numeros
                 "Ajustes corregidos al arrancar: " + (", ".join(corregidos) or "ninguno"),
                 self.despierto.estado() if hasattr(self, "despierto") else "PC despierto: sin datos",
                 carga.diagnostico(),  # hilos de CPU y memoria libre: un portatil justo se ve aqui (16/11/2026)
@@ -204,7 +204,7 @@ class Reuniones:
                 "meeting_detect": bool(st.get("meeting_detect", True)),
                 "ocultar_captura": captura_estado(st),
                 "outlook_on": bool(st.get("outlook_on")), "rec_aviso": bool(st.get("rec_aviso", True)),
-                # el aviso de una vez (punto 14): Outlook se lee de serie; y si Outlook pregunta antes de dejar leer
+                # el aviso de una vez: Outlook se lee de serie; y si Outlook pregunta antes de dejar leer
                 # los asistentes («pregunta»), decirlo en claro
                 "outlook_aviso": {"pendiente": bool(st.get("aviso_outlook")) and bool(st.get("outlook_on")),
                                   "asistentes": st.get("outlook_asistentes") or ""},
@@ -254,14 +254,14 @@ class Reuniones:
         abs_path = safe(q.get("path"), "reunion")
         p = os.path.splitext(abs_path)[0] + ".resumen.md"
         if not os.path.isfile(p):
-            # el automático espera a que se nombre a quien habla (punto 12): hasta cuándo («Resumir ya» no espera)
+            # el automático espera a que se nombre a quien habla: hasta cuándo («Resumir ya» no espera)
             hasta = resumen_voces.esperas(DATA_DIR).hasta(rel_of(abs_path))
             return {"exists": False, "ready": self.jobs.summary_ready(),
                     "espera_nombres": datetime.fromtimestamp(hasta).isoformat(timespec="minutes") if hasta else None}
         # desde: la línea del fichero en la que empieza `text` (las casillas de la vista del resumen marcan la tarea
-        # por su línea con POST /api/pendientes/hecha; «Mis pendientes», punto 28)
+        # por su línea con POST /api/pendientes/hecha; «Mis pendientes»)
         meta, text, desde = pendientes.separar_cabecera(read_text(p))
-        # quien habla ha cambiado de una forma que el resumen no puede decir sin rehacerse (punto 12): «Regenerar»
+        # quien habla ha cambiado de una forma que el resumen no puede decir sin rehacerse: «Regenerar»
         desact = meta.get(resumen_voces.CLAVE_DESACT) == "sí"
         return {"exists": True, "text": text, "meta": meta, "desde": desde, "ready": self.jobs.summary_ready(),
                 "desactualizado": desact}
@@ -302,16 +302,16 @@ class Reuniones:
                     elif k == "participantes_origen":  # solo «sugeridos por»; vacio = confirmados
                         v = str(v or "").strip().lower()
                         v = v if v in PARTICIPANTES_ORIGENES else ""
-                    elif k == "sin_proyecto":  # «No es de ningún proyecto» (Hoy, punto 38): «sí» o se quita
+                    elif k == "sin_proyecto":  # «No es de ningún proyecto» (Hoy): «sí» o se quita
                         v = "sí" if str(v or "").strip().lower() in ("sí", "si", "true", "1") or v is True else ""
-                    elif k == "audio":  # qué pasa con su audio (punto 17). «No borrar» se escribe (desde el
+                    elif k == "audio":  # qué pasa con su audio. «No borrar» se escribe (desde el
                         # 29/11/2026): sin la clave, la reunión es «de antes» (conservar.py) y se le podría aplicar otra
                         if conservar.politica(v) != "guardar" and os.path.isfile(conservar.marca_de(abs_path)):
                             raise ApiError("El audio de esta reunión ya está en la papelera.")
                         v = conservar.politica(v)
                     props[k] = v
             # elegir un proyecto contesta a «¿De qué proyecto es?»: el «ninguno» de antes se olvida; y una reunión que
-            # ya tiene su proyecto (workstream, lo que mira Hoy) no es «de ninguno» (revisión 1, P2-6)
+            # ya tiene su proyecto (workstream, lo que mira Hoy) no es «de ninguno»
             pide = b.get("props") or {}
             if props.get("workstream") or any(pide.get(k) for k in ("proyecto", "workstream", "vocabulario")):
                 props.pop("sin_proyecto", None)
@@ -462,6 +462,6 @@ class Reuniones:
         return {"results": results[:100], "total": sum(r["count"] for r in results)}
 
     def jobs_list(self, q):
-        # hilos_caidos: un hilo vigia que se ha parado (fallos.py, punto 33): la interfaz avisa de reiniciar
+        # hilos_caidos: un hilo vigia que se ha parado (fallos.py): la interfaz avisa de reiniciar
         return {"jobs": self.jobs.snapshot(), "movimientos": self.movimientos_publicos(),
                 "hilos_caidos": fallos.caidos()}

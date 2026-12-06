@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Lo que se escapa de un hilo o del programa, al registro (punto 33 del review del 14/11/2026).
+"""Lo que se escapa de un hilo o del programa, al registro.
 
 Con el acceso directo la app corre con pythonw.exe, que no tiene sys.stderr: la traza de una excepcion que se escapa de
 un hilo (o del hilo principal) no iba a ninguna parte, y un fallo de Python en C (un acceso a memoria en una

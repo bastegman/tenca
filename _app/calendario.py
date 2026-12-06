@@ -1048,7 +1048,7 @@ def _estado(activado, probar, now, env, session, fmt, timeout):
     return fin("conectado", f"Outlook clásico: conectado · {agenda}{sufijo}", accion, nivel=2)
 
 
-# ----------------------------------------------------------------------------- la agenda de un mes (pantalla Hoy, B7)
+# ----------------------------------------------------------------------------- la agenda de un mes (pantalla Hoy)
 #
 # Las siguientes reuniones, un mes al menos (09/11/2026). Hasta aquí la app solo leía la reunión de
 # ahora y la agenda de HOY (agenda_hoy), y de esa solo enseñaba una frase («próxima reunión 12:00»): ninguna pantalla
@@ -1312,7 +1312,7 @@ def join_participants(names):
     """Los participantes en una linea (la propiedad «Participantes» del .md): con «, » o, si algun nombre lleva coma
     (el directorio de una empresa en Outlook: «Apellido, Nombre»), con «; », que es como los separa Outlook. Si no,
     «Navarro, Diego, García, Ana» eran cuatro personas para quien lo lee y para la pista de quien habla
-    (voices.count_participants; revision de la integracion del 08/11/2026)."""
+    (voices.count_participants)."""
     names = [n for n in (names or []) if n]
     return ("; " if any("," in n for n in names) else ", ").join(names)
 

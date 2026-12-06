@@ -106,7 +106,7 @@ DIAG_LINES = (
     "⤓ importado: {t}",
     "🗑 vocabulario a la papelera: {t}",
     "🗑 {t} → papelera ({n} archivos⟦ y {n} documentos de los destinos⟧)",
-    # qué pasa con el audio de cada reunión (punto 17, app_conservar.py y conservar.py)
+    # qué pasa con el audio de cada reunión (app_conservar.py y conservar.py)
     "🗑 audio a la papelera (15 días, {n} MB): {t}",
     "🗑 audio a la papelera (al terminar, {n} MB): {t}",
     "   {t}: el audio no se manda a la papelera (sin_papelera)",
@@ -117,7 +117,7 @@ DIAG_LINES = (
     "🔊 {t}: el audio ha vuelto de la papelera; se guarda",
     "   {t}: el audio ha vuelto de la papelera, pero no se ha podido apuntar «Guardar» ({c}); se reintenta",
     "   audio: no se pudo comprobar la papelera ({c})",
-    # quién habla mientras se graba con el directo en la nube (punto 56, voces_directo.py)
+    # quién habla mientras se graba con el directo en la nube (voces_directo.py)
     "🗣 quién habla en directo: {n} min identificados ({n} personas, {n} s)",
     "🗣 quién habla en directo: cortado ({n} min; la grabación ha terminado o el directo ya no va en la nube)",
     "🗣 quién habla en directo: no se ha podido ({c}); se hará al terminar",
@@ -193,11 +193,11 @@ DIAG_LINES = (
     "no se precarga {m}: el PC tiene {n} GB de memoria libre (se carga al empezar la reunión)",
     "   borrados los trozos de audio temporales que dejó la sesión anterior",
     "   no se pudo descifrar {k} de settings.json ({e}): vuelve a pegarla en Ajustes",
-    # ajustes a prueba de valores raros (ajustes.normalizar_ajustes, punto 5 del review del 14/11/2026)
+    # ajustes a prueba de valores raros (ajustes.normalizar_ajustes)
     "   ajuste {k} no válido: vuelve al valor por defecto",
     "   ajuste {k}: {n} elementos no válidos, fuera",
-    # el PC despierto (despierto.py, punto 30), los hilos y los fallos graves (fallos.py, punto 33) y «Buscar versión
-    # nueva» (paquete.py, punto 60)
+    # el PC despierto (despierto.py), los hilos y los fallos graves (fallos.py) y «Buscar versión
+    # nueva» (paquete.py)
     "   PC despierto: pedido a Windows (grabando)",
     "   PC despierto: pedido a Windows (transcribiendo)",
     "   PC despierto: pedido a Windows (grabando y transcribiendo)",
@@ -253,7 +253,7 @@ DIAG_LINES = (
     "   aviso de fin de llamada: el flotante no se ha podido abrir; se trae la ventana de " + APP_NAME,
     "   aviso de fin de llamada: el flotante se ha cerrado al abrirse (código {n}); se trae la ventana de " + APP_NAME,
     "■ {t}: parada al terminar la llamada (sin «No terminar» en {n} s)",
-    # lo que se paró por falta de memoria (punto 6), el resumen que espera a los nombres (12), Outlook de serie (14),
+    # lo que se paró por falta de memoria, el resumen que espera a los nombres (12), Outlook de serie (14),
     # el modelo de huellas comprobado (0) y el audio de las reuniones de antes (13)
     "   {t}: «Quién habla» se reintentará cuando el PC tenga memoria libre",
     "   {t}: el PC vuelve a tener memoria libre; se reintenta «Quién habla»",

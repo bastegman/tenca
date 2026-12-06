@@ -18,7 +18,7 @@ from common import APP_NAME
 
 FRASE = "Hola, esto es una prueba"
 SEGUNDOS = 3
-# con Claude, la cuenta va primero: si no hay sesión, se sabe antes de bajar 2 GB (revisión del 07/11/2026)
+# con Claude, la cuenta va primero: si no hay sesión, se sabe antes de bajar 2 GB
 PASOS = {"local": ("modelos", "micro", "transcribir"),
          "agente": ("cuenta", "modelos", "micro", "transcribir", "resumir"),
          "api": ("micro", "transcribir", "resumir")}

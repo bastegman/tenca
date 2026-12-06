@@ -23,7 +23,7 @@ import voices
 from common import log
 
 CLAVE, CLAVE_DE, CLAVE_DESACT = "voces", "voces_de", "voces_desactualizado"
-ESPERA_S = 2 * 3600  # «un par de horas después de la reu», como el borrado del audio (conservar.NOMBRES_S)
+ESPERA_S = 2 * 3600  # dos horas tras el fin, como el borrado del audio (conservar.NOMBRES_S)
 NO_SE_CAMBIA = {"Yo", "¿Yo?", "(breve)", "varios", ""}
 _PERSONA = re.compile(r"^¿?Persona \d+\??$")
 

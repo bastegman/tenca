@@ -43,14 +43,14 @@ function renderVoicesBar(a) {
     html = `<span class="vz-st">${I.voice}${esc(j.status === 'queued' ? 'En cola para identificar voces' : j.stage)}${j.status === 'running' ? ` (${Math.round(j.progress * 100)} %)` : ''}</span>
       <span class="sp"></span><button class="btn ghost sm danger" data-act="cancel-job" data-id="${j.id}">Cancelar</button>`;
   } else if (s && s.exists) {
-    // B8 (punto 21 del review): el bloque «Quién habla» se despliega aquí mismo, en la página, sin diálogo ni
+    // el bloque «Quién habla» se despliega aquí mismo, en la página, sin diálogo ni
     // ventana; plegado es esta línea
     const filas = qhFilas(s), todasPocas = filas.every(f => f.poca);
     const sinNombre = filas.filter(f => !f.nombre && (todasPocas || !f.poca)).length;
     const pocas = todasPocas ? 0 : filas.filter(f => f.poca).length, relevantes = filas.length - pocas;
     if (S.irQuien === a.path) { S.qhAbierto = a.path; S.irQuien = null; S.qhIr = true; }
     const abierto = S.qhAbierto === a.path;
-    // mientras se graba con el directo en la nube (punto 56): identificadas por bloques de 30 min; si la grabación ya
+    // mientras se graba con el directo en la nube: identificadas por bloques de 30 min; si la grabación ya
     // terminó y la identificación del resto no llegó a hacerse (se canceló o falló), se dice cómo terminarla
     const grabando = isLive(a) || !!jobFor(a.path);  // (o el repaso final)
     const parcial = !s.parcial ? '' : grabando ? ` · hasta el min ${Math.round(s.parcial / 60)} (el resto, al terminar)`
@@ -67,13 +67,13 @@ function renderVoicesBar(a) {
   }
   // con el bloque abierto y algo escrito en él, no se repinta (los trabajos refrescan la barra cada pocos segundos)
   // si es la misma identificación (mismo `creado`) y sin trabajo de voces, no se repinta con algo escrito; si las voces
-  // se han vuelto a identificar, sí: sus filas podrían ser ya otras voces (revisión 1, P0-1)
+  // se han vuelto a identificar, sí: sus filas podrían ser ya otras voces
   const qh = $('#qhBloque', el), misma = qh && s && qh.dataset.creado === String(s.creado ?? '');
   // mientras se vuelven a leer las voces (S.spk a null tras guardar o juntar), un refresco de trabajos no quita el
-  // bloque abierto: se perdería lo escrito en las demás filas (revisión 2, N6)
+  // bloque abierto: se perdería lo escrito en las demás filas
   if (qh && !s && !j && S.qhAbierto === a.path) return;
   if (qh && misma && !j && S.qhAbierto === a.path && (qh.contains(document.activeElement) || qh.dataset.sucio || qh.dataset.busy)) return;
-  const borrador = misma ? qhBorrador(qh) : null;  // lo escrito en las demás filas no se pierde al guardar una (P1-2)
+  const borrador = misma ? qhBorrador(qh) : null;  // lo escrito en las demás filas no se pierde al guardar una
   if (S.qhPerdido && S.qhPerdido.path !== a.path) S.qhPerdido = null;  // (lo de otra reunión ya no se dice)
   // lo escrito que no se puede reponer aquí (las voces se vuelven a identificar: el bloque se va mientras tanto o vuelve
   // con otras filas) se apunta: con la misma identificación se repone al volver; con otra, se dice
@@ -97,7 +97,7 @@ function renderVoicesBar(a) {
   }
 }
 
-/* ---------------------------------------------------------------- B8: el bloque «Quién habla» */
+/* ---------------------------------------------------------------- el bloque «Quién habla» */
 const qhEscritos = b => $$('[data-qh-nombre]', b).filter(n => n.value.trim() && n.value !== n.defaultValue).map(n => n.value.trim());
 function qhBorrador(b) {
   const filas = {};
@@ -233,8 +233,8 @@ function qhMuestra(h) {
   });
   return best;
 }
-/* la parada de «Oír»: al llegar al final de la muestra; se olvida si el audio cambia de reunión o de sitio (revisión 1,
-   P1-4: un temporizador de 5 s pausaba lo que se pusiera a sonar después) */
+/* la parada de «Oír»: al llegar al final de la muestra; se olvida si el audio cambia de reunión o de sitio (antes,
+   un temporizador de 5 s pausaba lo que se pusiera a sonar después) */
 let qhOyendo = null;
 /* mientras suena la muestra, la transcripción no sigue al audio (S.qhMuestra, syncHighlight de app.js): antes la página
    bajaba hasta esa frase y había que volver a subir al bloque */
@@ -245,7 +245,7 @@ audio.addEventListener('timeupdate', () => {
   if (S.playing !== o.path || audio.currentTime < o.t - 1 || audio.currentTime > o.fin + 1.5) return qhSinMuestra();
   if (audio.currentTime >= o.fin) { qhSinMuestra(); audio.pause(); }
 });
-// un salto a otro sitio (otra frase, el reproductor) mientras suena la muestra: ya no es la muestra (revisión 2, N5)
+// un salto a otro sitio (otra frase, el reproductor) mientras suena la muestra: ya no es la muestra
 audio.addEventListener('seeking', () => { if (qhOyendo && Math.abs(audio.currentTime - qhOyendo.t) > 0.25) qhSinMuestra(); });
 async function qhGuardarFila(a, fila, bloque) {
   const h = fila.dataset.h, s = S.spk, i = spkInfo(h) || {};
@@ -256,7 +256,7 @@ async function qhGuardarFila(a, fila, bloque) {
   // el `creado` con el que se pintó el bloque: si las voces se han vuelto a identificar, el servidor lo rechaza
   const r = await api('/api/voces/persona', spkNameBody(a, h, cur, nombre, { recordar: rec, consentimiento: con, creado: bloque.dataset.creado || s.creado }));
   S.qhGuardada = h;
-  // el consentimiento vale para ese guardado: la siguiente persona con «Recordar» lo pide otra vez (revisión 2, N4)
+  // el consentimiento vale para ese guardado: la siguiente persona con «Recordar» lo pide otra vez
   if (rec) $('#qhConsent', bloque).checked = false;
   return rec ? huellaTxt(nombre, r) : `🗣 ${esc(nombre)} en esta reunión`;
 }
@@ -268,7 +268,7 @@ function huellaTxt(nombre, r, mas = '') {
     : `🗣 ${esc(nombre)}: huella guardada (${r?.huellas ?? 1}).${mas ? ' ' + mas : ''}`;
 }
 /* el resumen, con los nombres de ahora: el servidor ya ha cambiado las etiquetas al guardar (resumen_voces, sin IA),
-   así que basta con volver a leerlo si está a la vista (punto 12) */
+   así que basta con volver a leerlo si está a la vista */
 function resumenAlDia(a) {
   if (!a || !$('#aSum')) return;
   S.sum = null;
@@ -323,7 +323,7 @@ async function qhAccion(e) {
     if (hs.length < 2) return;
     const con = hs[0];  // la que más habla (la lista va por tiempo): las demás se juntan en ella
     ocupado('Juntando…');
-    // tras juntar, ninguna queda marcada: la voz que queda no se iría con la siguiente unión (revisión 2, N1)
+    // tras juntar, ninguna queda marcada: la voz que queda no se iría con la siguiente unión
     $$('[data-qh-sel]', bloque).forEach(x => { x.checked = false; });
     let hechas = 0;
     try {
@@ -548,7 +548,7 @@ function vocesFieldsetHtml() {
     </fieldset>`;
 }
 
-/* «Se reconoce en» (punto 4): todas las reuniones o solo las de un proyecto. Una persona nombrada en una reunión de
+/* «Se reconoce en»: todas las reuniones o solo las de un proyecto. Una persona nombrada en una reunión de
    un proyecto es de ese proyecto; si sale en otro, pasa a todas (lo hace el motor). Aquí se cambia a mano. Tú, siempre
    en todas. Los proyectos: los de las listas de vocabulario, los que tienen carpeta y los de las personas */
 function vzProyectos(personas) {

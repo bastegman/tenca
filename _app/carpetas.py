@@ -103,7 +103,7 @@ def project_folders_resolved(st):
     """proyecto -> carpeta principal de cada proyecto con listas (la asignada o la suya en el arbol), para la
     interfaz. Solo con las listas del arbol: las de una carpeta conectada no tienen carpeta propia (project_home) y la
     asignada a su proyecto sale igual en el segundo paso. Asi /api/config no lee las carpetas conectadas, que pueden
-    estar en la red o sin sincronizar (revision de la integracion del 08/11/2026)."""
+    estar en la red o sin sincronizar."""
     out, vs = {}, _list_vocab(conectadas=False)
     for v in vs:
         if v["project"] not in out:
@@ -241,7 +241,7 @@ def meeting_dir_preview(folder_rel, label="", st=None, when=None):
         return folder_rel
     parent = safe(folder_rel, "dir")
     lt = time.localtime(when) if isinstance(when, (int, float)) else (when or time.localtime())
-    stem = time.strftime("%Y-%m-%d %H-%M", lt) + (f" - {label}" if label else "")  # como rec_start (punto 7)
+    stem = time.strftime("%Y-%m-%d %H-%M", lt) + (f" - {label}" if label else "")  # como rec_start
     name = fit_meeting_dir(parent, label, lt, stem)
     return rel_of(free_dir(parent, name)) if name else folder_rel
 

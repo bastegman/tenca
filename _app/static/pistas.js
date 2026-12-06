@@ -1,4 +1,4 @@
-/* Tenca · reproductor de las grabaciones en dos pistas (punto 20 del review del 14/11/2026).
+/* Tenca · reproductor de las grabaciones en dos pistas.
    La grabadora guarda tu micro en el canal izquierdo y lo que suena en el PC en el derecho (pistas.py). Sin esto se
    oirían tú en un oído y los demás en el otro. Al cargar un audio se mira su cabecera (una petición Range de 4 KB): si
    lleva la marca, el <audio> pasa por Web Audio y pistas-worklet.js lo mezcla en mono, con «Tú» y «Los demás» por

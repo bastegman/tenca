@@ -196,11 +196,10 @@ function hlTerms(text, terms) {
 }
 
 /* timeout (ms): tope de la petición entera (los sondeos: 5 s). Sin respuesta (el servidor caído, colgado o sin
-   red) el error dice «Tenca no responde», con noResponde = true, y no el «Failed to fetch» del navegador (review del
-   14/11/2026, punto 1).
+   red) el error dice «Tenca no responde», con noResponde = true, y no el «Failed to fetch» del navegador.
    Un fallo inesperado del servidor (500: una excepción de Python o de Windows, que llegaba tal cual al aviso) dice
    «Algo ha fallado dentro de Tenca», con interno = true y el texto técnico en detalle, que el aviso pliega en
-   «Detalle» (punto 11). Si el servidor ya manda la frase y el detalle por separado ({error, detalle}), se respetan. */
+   «Detalle». Si el servidor ya manda la frase y el detalle por separado ({error, detalle}), se respetan. */
 let falloInternoUltimo = null;  // {frase, detalle, t, err}: el último 500, para el aviso que lo cuente sin pasar el error
 /* El error de una respuesta con status >= 500, para api() y para lo que pide sin ella (subir por XHR, /api/import) */
 function errorInterno(status, j, statusText) {
@@ -456,7 +455,7 @@ let recTimer = null, recDialog = false;
 // la tarjeta de grabar (grabar.js) la enciende y la apaga: un import no se puede reasignar desde otro módulo
 function recDialogPoner(v) { recDialog = v; }
 /* Latido: el sondeo de la grabadora es también el de «¿sigue ahí Tenca?». Con tope de 5 s por petición y, tras 3
-   sondeos seguidos sin respuesta, una franja roja fija que se quita sola al volver (review del 14/11/2026, punto 1:
+   sondeos seguidos sin respuesta, una franja roja fija que se quita sola al volver (antes,
    con el servidor caído la pantalla seguía «EN VIVO» con los relojes parados y sin un aviso). */
 const LATIDO_MS = 5000, LATIDO_FALLOS = 3;
 S.latido = { fallos: 0, grabando: false };
@@ -526,7 +525,7 @@ function franja(id, html) {
 function renderLatido() {
   const caido = S.latido.fallos >= LATIDO_FALLOS;
   if (S.latido.fallos) S.latido.huboFallo = true;
-  else if (S.latido.huboFallo) {  // vuelve a responder: fuera los avisos de error que decían que no (revisión 2, P2-4)
+  else if (S.latido.huboFallo) {  // vuelve a responder: fuera los avisos de error que decían que no
     S.latido.huboFallo = false;
     // también «sigue sin responder» (de «Reabrir», data-latido); el que acaba de salir, no antes de AVISO_LEER_MS
     const no = esc(`${APP_NAME} no responde`);
@@ -553,7 +552,7 @@ function corteVisto(id) { const v = cortesVistos().filter(x => x !== id).concat(
 function corteTexto(c) {
   const nombre = `«${esc(nfc(c.nombre || ''))}»`;
   if (c.tipo === 'recuperada') return `<b>Se recuperó la grabación ${nombre}</b>, cortada a las ${esc(c.a_las)}: ${esc(c.motivo)}.`;
-  // en pasado o en gerundio: el aviso se queda y no puede decir «sigue grabando» cuando ya no (revisión 3)
+  // en pasado o en gerundio: el aviso se queda y no puede decir «sigue grabando» cuando ya no
   const sigue = c.continuacion ? ` Se siguió grabando en «${esc(nfc(c.continuacion.split('/').pop()))}», en la misma carpeta.`
     : c.sigue ? ' Intentando seguir en la misma carpeta…'
       : ` <b>No se siguió grabando</b>${c.error ? `: ${esc(c.error)}` : ''}.`;
@@ -761,7 +760,7 @@ function renderTree() {
       <label class="chk"><input type="checkbox" data-carp-docs${S.arbolDocs ? ' checked' : ''}> Ver también los documentos (.txt, .md…)</label></div>` : '');
   // la cabecera también con solo documentos debajo: los sueltos con «Ver también los documentos» y, buscando, los que casan
   if (folders || ocultas || (S.arbolDocs && root.docs.some(d => !d.de)) || (q && root.docs.some(d => matchD(d, q)))) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
-  // los documentos de una reunión (`de`, del servidor: punto 7) van en su página, no como otra línea; buscando, sí
+  // los documentos de una reunión (`de`, del servidor) van en su página, no como otra línea; buscando, sí
   if (S.arbolDocs || q) root.docs.filter(d => (q || !d.de) && matchD(d, q)).forEach(d => html.push(docRow(d, 0)));
   if (!html.length) html.push('<div class="empty">Sin resultados</div>');
   $('#tree').innerHTML = html.join('');
@@ -779,7 +778,7 @@ function folderNode(f, depth, q) {
   const kids = [
     ...subFolders(f).map(c => folderNode(c, depth + 1, cq)),
     ...ownAudios(f).filter(a => matchA(a, cq)).map(a => audioRow(a, depth + 1)),
-    // los documentos sueltos, salvo que los quites en «Ordenar y ocultar»; los de una reunión, no (punto 7); buscando, todos
+    // los documentos sueltos, salvo que los quites en «Ordenar y ocultar»; los de una reunión, no; buscando, todos
     ...(S.arbolDocs || q ? f.docs.filter(d => (q || !d.de) && matchD(d, cq)).map(d => docRow(d, depth + 1)) : []),
   ].filter(Boolean);
   if (q && !self && !kids.length) return '';
@@ -1223,7 +1222,7 @@ function viewLive(a) {
 
 function viewAudio(a) {
   S.viewMode = 'normal';
-  // B5 (punto 22 del review): «Quién habla» (#aVoz) va con la transcripción, debajo de las pestañas, y no empuja el resumen
+  // «Quién habla» (#aVoz) va con la transcripción, debajo de las pestañas, y no empuja el resumen
   main.innerHTML = `<div class="page reunion-page">
     <div id="aHead"></div><div id="aJob"></div><div id="aBox"></div>
     <div id="aTabs"></div><section class="sum hidden" id="aSum"></section><div id="aVoz"></div><section class="tx" id="aTx"></section><section class="notes hidden" id="aNotes"></section></div>`;
@@ -1245,7 +1244,7 @@ function renderAudioHead(a, force) {
   if (!force && $('.pmenu:not(.hidden)', el)) return;  // con «⋯» abierto: repintar lo cerraría bajo el ratón
   const st = statusOf(a), has = a.txt || a.srt, p = a.props || {}, job = jobFor(a.path);
   const docs = (a.parent?.docs || []).filter(d => !d.de || d.de === a.path);  // no los de otra reunión de la carpeta
-  /* B5 (punto 22 del review): la cabecera en dos líneas (título; fecha, duración, proyecto y estado con Reproducir y
+  /* la cabecera en dos líneas (título; fecha, duración, proyecto y estado con Reproducir y
      «⋯») y el resto de la ficha en «Detalles», plegado. Así el resumen se ve sin bajar */
   const proy = tblProyTxt(a);
   const visible = job ? '' : a.recording
@@ -1284,7 +1283,7 @@ function renderAudioHead(a, force) {
   }
 }
 
-/* «⋯» de la cabecera de la reunión (B5): un menú con lo poco usado. Escape o un clic fuera lo cierran */
+/* «⋯» de la cabecera de la reunión: un menú con lo poco usado. Escape o un clic fuera lo cierran */
 function pmenuCerrar(volver) {
   const m = $('#aHead .pmenu:not(.hidden)');
   if (!m) return false;
@@ -1304,7 +1303,7 @@ main.addEventListener('click', e => {
     if (abrir) $('[role="menuitem"]', m)?.focus();
   } else if (b.dataset.act === 'det-proy') {
     const d = $('#aHead .pdet');
-    // abierto para esta reunión, sin recordarlo para las demás (revisión 1, P1-6)
+    // abierto para esta reunión, sin recordarlo para las demás
     if (d) { S.detPara = curAudio()?.path || null; d.open = true; $('.pws', d)?.focus(); }
   } else if (b.closest('.pmenu')) pmenuCerrar(false);  // la acción la hace el manejador de siempre (data-act)
 });
@@ -1318,7 +1317,7 @@ main.addEventListener('keydown', e => {
 document.addEventListener('mousedown', e => { if (!e.target.closest('#aHead .pmas')) pmenuCerrar(false); }, true);
 // «Detalles» abierto o cerrado se recuerda solo cuando lo pliegas o despliegas tú (clic o teclado en su título; el
 // teclado también da `click`). No con `toggle`: salta también al pintar un <details open>, y el que abre el proyecto de
-// la cabecera para esta reunión acababa guardado para todas con el primer repintado (revisión 2, N2)
+// la cabecera para esta reunión acababa guardado para todas con el primer repintado
 main.addEventListener('click', e => {
   const sm = e.target.closest && e.target.closest('#aHead .pdet > summary');
   if (!sm) return;
@@ -1327,7 +1326,7 @@ main.addEventListener('click', e => {
   localStorage.setItem('detalles', abrir ? '1' : '0');
 });
 
-/* el lateral plegable (B5, puntos 13 y 22 del review): por debajo de 1.000 px se pliega solo y se abre encima del
+/* el lateral plegable: por debajo de 1.000 px se pliega solo y se abre encima del
    contenido; Ctrl+\ o el botón de arriba lo abren o lo cierran a cualquier ancho (en ancha, se recuerda) */
 const LAT_MQ = matchMedia('(max-width: 1000px)');
 function latEstado() {
@@ -1344,7 +1343,7 @@ function latAlternar(teclado) {
   else localStorage.setItem('lateral', abrir ? '1' : '0');
   latEstado();
   // con el teclado, el foco entra en el lateral solo si se abre encima del contenido; en ancha sigues escribiendo
-  // donde estabas (revisión 2, N3). Al cerrarlo con el foco dentro, vuelve a donde estaba (o al botón del lateral)
+  // donde estabas. Al cerrarlo con el foco dentro, vuelve a donde estaba (o al botón del lateral)
   if (abrir) {
     S.latVolver = null;
     if (teclado === true && document.body.classList.contains('lat-sobre')) { S.latVolver = antes; $('#sideNav a')?.focus(); }
@@ -1357,7 +1356,7 @@ function latFocoFuera() {
   else $('#btnSide')?.focus();
 }
 // encima del contenido, cualquier enlace o botón del lateral lo cierra (Buscar o la reunión en la que ya estás no
-// cambian la ruta: se quedaba tapando el diálogo; revisión 1, P1-7)
+// cambian la ruta: se quedaba tapando el diálogo)
 document.addEventListener('click', e => {
   if (S.latAbierto && LAT_MQ.matches && e.target.closest('.sidebar a, .sidebar [data-go], .sidebar #btnNewFolder, .sidebar .trow[data-audio], .sidebar .trow[data-doc]')) { S.latAbierto = false; latEstado(); }
 });
@@ -1429,7 +1428,7 @@ async function appendLive(a) {
 /* Corrigiendo en directo y el directo rehace lo ya escrito (cambio de idioma: el último minuto, en el idioma nuevo).
    Lo que hay en el editor es el texto de antes: se guarda lo corregido (el servidor no toca lo rehecho y dice desde
    dónde: rehecho_desde, ver saveEdits) y el editor pasa al texto nuevo sin salir de «Editar». Antes, lo rehecho no
-   llegaba al editor y al guardar se daba por borrado (revisión de idioma-directo, 09/11/2026). */
+   llegaba al editor y al guardar se daba por borrado. */
 async function liveRehecho(a) {
   if (S.liveRehaciendo) return;
   S.liveRehaciendo = true;
@@ -1805,7 +1804,7 @@ main.addEventListener('scroll', updateToLive, { passive: true });
 // quien habla en cada frase (el sidecar de voces casado con el .srt): el mismo para la pantalla y para «Copiar texto»
 function whoFor(tx) {
   if (!(tx && S.spk && S.spk.path === tx.path && S.spk.exists && tx.kind === 'srt' && S.spk.who)) return null;
-  // mientras se graba con el directo en la nube (punto 56) las voces van por bloques de 30 min: cada frase, por su
+  // mientras se graba con el directo en la nube las voces van por bloques de 30 min: cada frase, por su
   // segundo (el directo sigue añadiendo y puede rehacer el último minuto); lo escrito después de lo identificado, nadie
   if (S.spk.parcial && S.spk.frases) return whoParcial(tx.segs, S.spk.frases);
   return S.spk.who.length === tx.segs.length ? S.spk.who : null;
@@ -2209,7 +2208,6 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && k === 'k' && !e.altKey) { e.preventDefault(); const g = $('#gq'); if (g && $('#modal').classList.contains('hidden')) { g.focus(); g.select(); } return; }  // la caja de búsqueda de arriba (su kbd dice Ctrl K)
   // Ctrl+\ pliega o abre el lateral. Nunca con Alt/AltGr: en un teclado español «\» se escribe con AltGr (que el
   // navegador puede dar como Ctrl+Alt) y no debe comerse la barra al escribir; ahí vale Ctrl+º, la misma tecla
-  // (revisión 1, P1-5)
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.getModifierState?.('AltGraph')
       && (e.key === '\\' || e.code === 'Backslash' || e.code === 'Backquote')) { e.preventDefault(); latAlternar(true); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'f' && $('#tq')) { e.preventDefault(); $('#tq').focus(); $('#tq').select(); return; }
@@ -2224,7 +2222,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (typing || e.ctrlKey || e.metaKey || e.altKey || !$('#modal').classList.contains('hidden') || $('#modalSobre:not(.hidden)')) return;
-  // Espacio en el título de «Detalles» lo pliega o despliega, no pone a sonar la reunión (revisión 3, N9); en un botón
+  // Espacio en el título de «Detalles» lo pliega o despliega, no pone a sonar la reunión; en un botón
   // o un enlace, lo pulsa (antes sonaba la reunión y el botón no se pulsaba)
   if (e.key === ' ' && el && el.closest && el.closest('summary, button, a[href], [role="button"]')) return;
   if (e.key === ' ') { e.preventDefault(); togglePlay(); }
@@ -2251,7 +2249,7 @@ async function pollJobs(now) {
   const active = S.jobs.some(isActive);
   jobsTimer = setTimeout(pollJobs, active ? 1000 : 4000);
 }
-/* un hilo vigía del servidor se ha parado por un error (fallos.py, punto 33 del review): algo deja de funcionar hasta
+/* un hilo vigía del servidor se ha parado por un error (fallos.py): algo deja de funcionar hasta
    reiniciar la app. Se avisa una vez por hilo, con un aviso que se queda hasta cerrarlo. */
 function onHilosCaidos(lista) {
   S.hilosVistos = S.hilosVistos || new Set();
@@ -2311,7 +2309,7 @@ function applyProgress() {
   });
   renderLiveChip();
 }
-/* Acerca de › «Buscar versión nueva» (punto 60 del review): UNA consulta a GitHub al pulsarlo, nunca sola. Si hay una
+/* Acerca de › «Buscar versión nueva»: UNA consulta a GitHub al pulsarlo, nunca sola. Si hay una
    más nueva, su enlace abre la página del Release en el navegador. */
 const VERSION_TXT = {
   nueva: v => `Hay una versión más nueva: <b>${esc(v.ultima)}</b>${v.fecha ? ` (publicada el ${esc(fmtFechaCorta(v.fecha))})` : ''}. <a href="${esc(v.url)}" id="aVersionVer">Ver la versión</a>: baja el zip y ejecuta su INSTALAR.bat (tus grabaciones y ajustes se quedan).`,
@@ -2333,7 +2331,7 @@ async function buscarVersion(d) {
   } catch (e) { res.innerHTML = `<span style="color:var(--err)">✖ ${esc(e.message)}</span>`; }
   finally { btn.disabled = false; }
 }
-/* el botón de explicar.py de un trabajo con error (configurar.js), en su aviso como en la Cola (punto 11) */
+/* el botón de explicar.py de un trabajo con error (configurar.js), en su aviso como en la Cola */
 const jobAccionHtml = j => cfgAccionHtml(j);
 function notifyJob(j) {
   if (j.kind === 'voces') {
@@ -2458,8 +2456,8 @@ function closeModal(v) {
 }
 $('#modal').addEventListener('mousedown', e => { if (e.target.id === 'modal') closeModal(false); });
 /* Una confirmación encima de Ajustes, sin cerrarlo: lo escrito sigue en el formulario. Antes la confirmación ocupaba
-   el hueco de Ajustes y lo escrito se reponía al volver, un mecanismo que en cada revisión traía un fallo nuevo
-   (revisiones 5 a 10 de B2). Escape y un clic fuera la cierran a ella sola. */
+   el hueco de Ajustes y lo escrito se reponía al volver, un mecanismo que en cada cambio traía un fallo nuevo.
+   Escape y un clic fuera la cierran a ella sola. */
 let sobreResolve = null, sobreFoco = null;
 function abrirSobre(html, onOpen) {
   let m = $('#modalSobre');
@@ -2467,9 +2465,9 @@ function abrirSobre(html, onOpen) {
     m = document.createElement('div');
     m.id = 'modalSobre';
     m.className = 'modal sobre hidden';
-    // un clic fuera la cierra sin llevar el foco al cuerpo de la página (vuelve a donde estaba, revisión 11)
+    // un clic fuera la cierra sin llevar el foco al cuerpo de la página (vuelve a donde estaba)
     m.addEventListener('mousedown', e => { if (e.target === m) { e.preventDefault(); cerrarSobre(false); } });
-    // es modal de verdad: Tab y Mayús+Tab dan la vuelta dentro, y el foco no se va a lo de debajo (revisión 11: con
+    // es modal de verdad: Tab y Mayús+Tab dan la vuelta dentro, y el foco no se va a lo de debajo (con
     // Tab se llegaba a «Grabar» o a ⚙, detrás, y Enter sacaba de Ajustes sin preguntar)
     const enfocables = () => $$('button, [href], input, select, textarea', m).filter(x => !x.disabled && !x.hidden);
     m.addEventListener('keydown', e => {
@@ -2616,7 +2614,7 @@ function openRenameFolder(path) {
 }
 $('#btnNewFolder').onclick = () => openNewFolder(S.route.kind === 'f' ? S.route.path : '');
 
-/* Ajustes › Procesado (punto 37 del review, 14/11/2026): la tarjeta con lo que hay ahora, «Probar» y «Cambiar…». Las
+/* Ajustes › Procesado: la tarjeta con lo que hay ahora, «Probar» y «Cambiar…». Las
    tres opciones, con sus avisos largos, viven en el asistente: un solo camino para cambiar de opción (antes también
    había «Cambiar de opción aquí», con su «Aplicar ahora»). Debajo, solo lo que se ajusta de la opción que tienes, y se
    guarda al cambiarlo como el resto de Ajustes. pedido: la opción que pide el asistente («Revisar en Ajustes» con
@@ -2688,15 +2686,15 @@ function aplicarTema(t) {
 /* Ajustes por secciones (07/11/2026, configurar.js). Todas las secciones están en el DOM; solo se ve la elegida.
    opts.sec: la que se abre (si no, la última vista). Se llama también como manejador de clic: un Event no trae .sec. */
 // (rediseño B2, 07/11/2026) por lo que se hace: «Al grabar» primero; las carpetas, en Proyectos; el idioma y las
-// instrucciones del resumen, en Resumen; Outlook y Teams, en Calendario y Teams; OBS, en Avanzado. (14/11/2026, punto 37)
+// instrucciones del resumen, en Resumen; Outlook y Teams, en Calendario y Teams; OBS, en Avanzado.
 // las listas de vocabulario, en su sección: Proyectos ocupaba 2,5 pantallas
 const AJ_SECS = [['algrabar', 'Al grabar'], ['proyectos', 'Proyectos'], ['vocabulario', 'Vocabulario'], ['procesado', 'Procesado'],
   ['resumen', 'Resumen'], ['calendario', 'Calendario y Teams'], ['voces', 'Voces'], ['aspecto', 'Aspecto'], ['avanzado', 'Avanzado'],
   ['ayuda', 'Ayuda']];
-/* Ajustes guarda cada control al cambiarlo (punto 12 del review, 14/11/2026: no quedaba claro si lo que se
+/* Ajustes guarda cada control al cambiarlo (no quedaba claro si lo que se
    configuraba era lo que realmente quedaba). Antes convivían cuatro formas: «Guardar» abajo, las filas de Proyectos y
-   Outlook al momento, y «Aplicar ahora» en Procesado; y el borrador de lo escrito sin guardar dio fallos en tres
-   revisiones seguidas. Ahora no hay borrador: lo que se ve es lo guardado, con «Guardado ✓» junto a cada control. La
+   Outlook al momento, y «Aplicar ahora» en Procesado; y el borrador de lo escrito sin guardar dio fallos una y
+   otra vez. Ahora no hay borrador: lo que se ve es lo guardado, con «Guardado ✓» junto a cada control. La
    única excepción es cambiar de opción en Procesado (descarga modelos o manda datos fuera): se hace en el asistente.
    AJ_GUARDA: el id de cada control y lo que manda a /api/settings (solo esa parte: el servidor guarda lo que llega).
    null = no se guarda (y vuelve a lo guardado). */
@@ -2709,7 +2707,7 @@ const AJ_GUARDA = {
   agMic: el => ({ rec_mic: el.value }),
   agSys: el => ({ rec_sys: el.value }),
   agDirecto: el => ({ rec_directo: el.checked }),
-  agAudio: el => ({ audio_defecto: el.value }),  // punto 13: el de serie de las reuniones nuevas
+  agAudio: el => ({ audio_defecto: el.value }),  // el de serie de las reuniones nuevas
   lMeet: el => ({ meeting_detect: el.checked }),
   agParar: el => ({ parar_al_colgar: el.checked }),  // fin de llamada → fin de grabación (cuenta atrás de 30 s)
   aTema: el => ({ tema: el.value }),  // la ventana y los avisos flotantes: Como Windows / Claro / Oscuro (aplicarTema)
@@ -2854,7 +2852,7 @@ function openSettings(opts) {
     d.irSec = irSec;
     document.body.classList.add('aj-abierto');
     // el foco, dentro del diálogo (no en ⚙). Tras repintar (otra ventana guardó), donde estaba, con lo seleccionado:
-    // si no, lo que se siguiera tecleando se perdía (revisión 1 de ajustes-uno, P2-1)
+    // si no, lo que se siguiera tecleando se perdía
     const foco = opts && typeof opts === 'object' ? opts.foco : null;
     setTimeout(() => {
       const f = foco && $('#' + CSS.escape(foco.id), d);
@@ -2868,7 +2866,7 @@ function openSettings(opts) {
       e.preventDefault();
       irSec(x.dataset.sec || x.dataset.secIr);
       // desde un enlace de dentro (el origen de una línea del plan, «Proyectos»…), el foco a su sección en el menú: si
-      // no, con el teclado caía en el cuerpo de la página, fuera del diálogo (revisión 2 de B2)
+      // no, con el teclado caía en el cuerpo de la página, fuera del diálogo
       if (x.dataset.secIr) $(`.aj-nav [data-sec="${x.dataset.secIr}"]`, d)?.focus();
     });
 
@@ -2883,7 +2881,7 @@ function openSettings(opts) {
       else el.value = el.dataset.guardado;
     };
     // la marca, junto al control y fuera de su <label> (si no, entraba en el nombre de la casilla para un lector de
-    // pantalla); con dos desplegables en una fila (micro y audio del PC), al final de la fila (revisión 1, P2-6/P2-10)
+    // pantalla); con dos desplegables en una fila (micro y audio del PC), al final de la fila
     const marcaDe = el => {
       if (ESP[el.id]) return ESP[el.id].marca();
       if (el._ajMarca && el._ajMarca.isConnected) return el._ajMarca;
@@ -2895,7 +2893,7 @@ function openSettings(opts) {
       else el.after(s);
       return (el._ajMarca = s);
     };
-    // detalle: el texto técnico de un 500 que vio api(), al pasar por encima de «No se ha guardado: Algo ha fallado…» (punto 11)
+    // detalle: el texto técnico de un 500 que vio api(), al pasar por encima de «No se ha guardado: Algo ha fallado…»
     const marcar = (el, estado, txt = '', detalle = '') => {
       if (!document.body.contains(el)) return;
       const m = marcaDe(el);
@@ -2910,9 +2908,9 @@ function openSettings(opts) {
     const pend = new Set(), textos = new Map();  // textos: el temporizador de lo que se está escribiendo
     let enVuelo = null, guardados = 0, refrescar = '';  // refrescar: repintar al terminar (con su aviso, si es un texto)
     // el config_rev de lo que enseña este Ajustes (al abrir y tras cada guardado suyo). No el de S.config: lo ponen al
-    // día otras cosas con Ajustes abierto (una carpeta vinculada, una fila de Proyectos) sin repintarlo (P2-3)
+    // día otras cosas con Ajustes abierto (una carpeta vinculada, una fila de Proyectos) sin repintarlo
     let rev = S.config.config_rev;
-    // lo escrito que no se pudo guardar: se vuelve a intentar en el siguiente guardado y al cerrar (revisión 2, P2-3)
+    // lo escrito que no se pudo guardar: se vuelve a intentar en el siguiente guardado y al cerrar
     const fallidos = new Set();
     const ajeno = () => !document.body.contains(d);
     const mandar = () => enVuelo || (enVuelo = (async () => {
@@ -2929,7 +2927,7 @@ function openSettings(opts) {
           const p = patchDe(el);
           if (!p) {
             // vacío (o no vale) mientras se escribe: se deja como está; al salir de la casilla, vuelve y se dice. Antes
-            // volvía solo a los 0,7 s y lo que se tecleaba después quedaba pegado al valor viejo (revisión 1, P1-3)
+            // volvía solo a los 0,7 s y lo que se tecleaba después quedaba pegado al valor viejo
             if (document.activeElement === el && !ajeno()) { marcar(el, 'nada'); continue; }
             volver(el);
             marcar(el, 'err', 'no puede quedar vacío; sigue el de antes');
@@ -2958,8 +2956,8 @@ function openSettings(opts) {
             const ajustado = norm != null && !visto && norm !== String(v).trim();
             marcar(el, 'ok', !ajustado ? '' : el.type === 'number' ? `Guardado como «${norm}» ✓` : 'Guardado, recortado ✓');
           });
-          // la tarjeta de Procesado, con lo que se acaba de guardar (modelo, motor…): antes seguía con lo de antes (P1-1).
-          // Solo su texto: con los botones, un clic en «Cambiar…» justo entonces se perdía (revisión 2, P2-2)
+          // la tarjeta de Procesado, con lo que se acaba de guardar (modelo, motor…): antes seguía con lo de antes.
+          // Solo su texto: con los botones, un clic en «Cambiar…» justo entonces se perdía
           const txt = $('.cfg-estado .cfg-txt', d);
           if (txt) {
             const tmp = document.createElement('div');
@@ -2971,7 +2969,7 @@ function openSettings(opts) {
           d.ajTrasGuardar?.(cuerpo);
         } catch (err) {
           // lo elegido vuelve a lo guardado; lo escrito se queda, con su error (un fallo pasajero no borra un texto
-          // largo: se vuelve a intentar al cambiarlo, revisión 1, P2-4). Si no está a la vista, también arriba
+          // largo: se vuelve a intentar al cambiarlo). Si no está a la vista, también arriba
           let oculto = ajeno();
           van.forEach(([el]) => {
             if (pend.has(el) || textos.has(el)) return;
@@ -3035,7 +3033,7 @@ function openSettings(opts) {
       window.removeEventListener('focus', mirarOtroCambio);
       const top = $('.aj-main', d).scrollTop, a = document.activeElement;
       const foco = a?.id && d.contains(a) ? { id: a.id, a: a.selectionStart ?? null, b: a.selectionEnd ?? null } : null;
-      openSettings({ sec: S.ajSec, proc: pedido, foco });  // con la opción pedida, si la había (P2-2)
+      openSettings({ sec: S.ajSec, proc: pedido, foco });  // con la opción pedida, si la había
       const nd = $('#modal .dialog.aj');
       if (nd) $('.aj-main', nd).scrollTop = top;
       if (msg) toast(msg);
@@ -3149,7 +3147,7 @@ function openSettings(opts) {
       // las dos cosas llegan como «change» de las filas
       dk.addEventListener('change', () => pedirGuardar(dk));
       // tras guardar, las claves nuevas vuelven enmascaradas: solo se rehacen las filas (repintar Ajustes entero se
-      // comía el clic con el que se salió de la casilla y llevaba el foco al menú, revisión 1, P1-2). No mientras se
+      // comía el clic con el que se salió de la casilla y llevaba el foco al menú). No mientras se
       // escribe otra
       d.ajTrasGuardar = cuerpo => {
         const a = document.activeElement;  // no mientras se escribe otra clave (una casilla nueva, aún sin guardar)
@@ -3205,7 +3203,7 @@ function openSettings(opts) {
     };
     d.ajPintarListas = drawVocab;
     loadVocab(S.config.language ?? 'es-en').then(drawVocab);
-    // cuánto cabe en el vocabulario de las reuniones sin proyecto, desde que se abre y al escribir (punto 11)
+    // cuánto cabe en el vocabulario de las reuniones sin proyecto, desde que se abre y al escribir
     const genTxt = $('#sPrompt', d), genFit = $('#sPromptFit', d);
     if (genTxt && genFit) {
       let espera = null;
@@ -3292,12 +3290,12 @@ function shutdownScreen() {
     <h2 style="margin:16px 0 8px">${esc(APP_NAME)} se ha apagado</h2><p class="muted">Cierra esta ventana. Para volver a usar ${esc(APP_NAME)}, ábrela con el acceso directo del escritorio.</p></div>`;
 }
 
-/* Avisos (review del 14/11/2026, punto 11). Los de error no caducan: se cierran con ✕ (a los 9 s no daba tiempo a leer
+/* Avisos. Los de error no caducan: se cierran con ✕ (a los 9 s no daba tiempo a leer
    una frase de explicar.py) y quedan en «Avisos», en la Cola, para releerlos. Un clic en el texto hace lo suyo (abrir
    la reunión, si lo tiene) y lo cierra; en un botón de dentro (el de explicar.py) o en «Detalle», solo lo de ese botón;
    con un diálogo abierto, no abre nada detrás de él.
    Van en pila: a la vista solo el último, y los de antes detrás de «N avisos más · Ver en la Cola»; al cerrar el de la
-   vista sale el anterior. Así no tapan la página (revisión 1, P1-3: tres a la vez tapaban botones de Hoy y de
+   vista sale el anterior. Así no tapan la página (tres a la vez tapaban botones de Hoy y de
    Ajustes). El mismo aviso otra vez no se apila: queda el último.
    keep === true: tampoco caduca, siempre a la vista y fuera de la pila, y cualquier clic, ✕ incluida, hace lo suyo y
    lo cierra (la grabación cortada: su clic es «visto»; «quedan N min de disco»…). keep === false: un error que sí se
@@ -3313,7 +3311,7 @@ function avisosLista() {
   return S.avisos;
 }
 /* estado: un aviso de los que no caducan (keep: la grabación cortada, el disco…), que se vuelve a anunciar al recargar
-   la página; si ya está en la lista, no se apunta otra vez (revisiones 1 y 2, P2-6 y P2-2). Si vuelve en la misma
+   la página; si ya está en la lista, no se apunta otra vez. Si vuelve en la misma
    carga (el disco en otra grabación, otro «sigue sin responder»), pasa arriba con la hora de ahora, sin sumar. Lo
    demás que se repite seguido suma «N veces» */
 const avisosDeEstaCarga = new Set();
@@ -3404,7 +3402,7 @@ function toast(html, kind = '', onclick, keep, estado) {
     if (keep !== true && x) return quitar();
     if (keep !== true && e.target.closest('button, a, summary, details, input, select, textarea')) return;
     // con un diálogo encima no se abre nada detrás (el clic iba a lo tapado): el aviso con destino se queda para
-    // después; el que no tiene, se cierra como siempre (revisión 2, P2-1)
+    // después; el que no tiene, se cierra como siempre
     if (keep !== true && !$('#modal').classList.contains('hidden')) return onclick && fijo ? undefined : quitar();
     onclick && onclick();
     quitar();

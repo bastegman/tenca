@@ -60,7 +60,7 @@ class Ajustes:
                 d["summary_auto_local"] = bool(s["local"])
             if s.get("aviso_visto") or s.get("local"):  # el aviso de Inicio, cerrado (o ya no hace falta)
                 d["aviso_resumen_local"] = False
-            if b.get("aviso_outlook_visto"):  # el aviso «Tenca lee tu calendario de Outlook…», cerrado (punto 14)
+            if b.get("aviso_outlook_visto"):  # el aviso «Tenca lee tu calendario de Outlook…», cerrado
                 d["aviso_outlook"] = False
             if s.get("model"):
                 d["summary_model"] = s["model"].strip()
@@ -413,7 +413,7 @@ class Ajustes:
     @staticmethod
     def _firma(st):
         """Lo que hace distinta una configuración para «Probar» (la clave, como huella): una prueba solo vale para la
-        configuración que se probó (revisión del 07/11/2026: un «Listo» viejo sobrevivía a cambiar la clave)."""
+        configuración que se probó (antes, un «Listo» viejo sobrevivía a cambiar la clave)."""
         c = st.get("cloud") or {}
         key = (c.get("api_key") or "").strip()
         return (procesado_de(st), (st.get("agente") or {}).get("modelo"), c.get("provider"), c.get("model"),

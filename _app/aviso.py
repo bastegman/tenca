@@ -539,7 +539,7 @@ class Aviso:
 
     def cerrar_x(self):
         """✕. En «Ya ha empezado «X»» es «Ahora no», como en la app: POST /api/rec/siguiente {descartar: true}, y la
-        franja de la app tampoco la vuelve a proponer hasta la próxima grabación (review del 14/11/2026, punto 38).
+        franja de la app tampoco la vuelve a proponer hasta la próxima grabación.
         Antes solo cerraba esta ventana. La ventana se va al momento; la petición, en segundo plano (el servidor, al
         recibirla, cierra también este proceso: el descarte ya está hecho)."""
         if self.resultado or self.enviando or not getattr(self.args, "siguiente", ""):

@@ -37,7 +37,7 @@ import numpy as np
 import pistas
 from common import log, protect, read_text, unprotect, write_bytes
 
-# Modelo de huellas desde el 15/11/2026 (review del 14/11, punto 36): CAM++ zh_en de 3D-Speaker (Apache 2.0). Medido
+# Modelo de huellas desde el 15/11/2026: CAM++ zh_en de 3D-Speaker (Apache 2.0). Medido
 # con scripts/banco_voces.py + scripts/eval_voces.py: series del AMI de 2 h, reuniones montadas de 6-8 voces en español
 # (OpenSLR 71), todo tambien por Opus a 24 kbps como Teams, y reuniones de 2 h con alguien que habla 27-60 s. Contra
 # TitaNet small: DER medio 0,190 frente a 0,200 en las 12 de prueba, empate en limpio y mejor con Teams (0,198 frente a
@@ -668,7 +668,7 @@ def count_participants(text, sugeridos=False):
     por «y/and/&» o «/»: «Pérez, Ana y Luis» son dos; el «y» de «Rivas y Mora, José» no separa). Lo que va entre
     parentesis («(Madrid)», «(Ventas)») no cuenta, y una lista de distribucion cuenta una. Dos destinatarios que solo
     se distinguen por el parentesis (homonimos) son dos. En un trozo sin coma, «y» separa («José Rivas y Mora»
-    cuenta dos: de mas) (revision de la integracion del 08/11/2026)."""
+    cuenta dos: de mas)."""
     text, sep = str(text or ""), r"\s+(?:y|e|and|&)\s+|/"
     if not sugeridos:
         parts = re.split(r"[,;\n/]+|\s+(?:y|e|and|&)\s+", text, flags=re.I)
@@ -709,7 +709,7 @@ def diarize(samples16, data_dir, threads=2, progress=None, cancelled=None, shift
     rejilla, los primeros bloques de una grabacion que sigue creciendo son los mismos que los de la grabacion entera.
     cache: carpeta donde guardar lo de cada bloque (sus grupos, con sus tramos y huellas) por el contenido del bloque
     (bloque_clave): un bloque ya visto no se vuelve a diarizar. Asi «Quien habla» va bloque a bloque mientras se graba
-    con el directo en la nube (punto 56 del review del 14/11/2026, voces_directo.py) y al terminar solo queda el
+    con el directo en la nube (voces_directo.py) y al terminar solo queda el
     ultimo. Lo que no esta en la cache, o no se puede leer, se calcula como siempre."""
     enlace = ENLACE if enlace is None else float(enlace)
     progress = progress or (lambda **k: None)
@@ -724,7 +724,7 @@ def diarize(samples16, data_dir, threads=2, progress=None, cancelled=None, shift
     bounds = [(off, min(off + block, len(samples16))) for off in range(0, len(samples16), block)] or [(0, 0)]
     if rejilla and len(bounds) > 1 and bounds[-1][1] - bounds[-1][0] < COLA_MIN_S * SR:
         # una cola corta (la grabacion acabo poco despues de un bloque) va con el bloque anterior: sola, sus pocos
-        # segundos daban una huella que no se parecia a nadie y salia una «persona» de mas (revision 1, P2)
+        # segundos daban una huella que no se parecia a nadie y salia una «persona» de mas
         bounds[-2:] = [(bounds[-2][0], bounds[-1][1])]
     n_blocks = len(bounds)
     speakers = []  # globales: {"vec", "vecs": [(vec, s)], "segundos", "tramos": [(a, b)]}
@@ -928,7 +928,7 @@ def _suelos(d, b, tope=True):
     """El ruido de fondo de una serie de niveles por paso: el percentil 10 de cada bloque de b pasos. Con tope (el del
     micro), sin pasar del de toda la reunión + 6 dB: quien habla un bloque entero sin pausas no se convierte en «ruido
     de fondo». Sin tope, el de lo que suena (que ya tiene el suyo en PISTA_SUENA_MAX_DB): con el tope, un ruido por la
-    llamada que no durase toda la reunión daba el PC por sonando siempre (revisión 3)."""
+    llamada que no durase toda la reunión daba el PC por sonando siempre."""
     out = np.empty(len(d))
     total = float(np.percentile(d, 10)) if len(d) else -120.0
     for i in range(0, len(d), b):
@@ -944,8 +944,8 @@ def pasos_micro(dl, dr, bits=None, bloque_s=30.0, paso=pistas.PASO):
     de PISTA_MICRO_MIN_DB; con el PC sonando, solo los pasos «1» de la línea (bits), que vienen de la puerta de eco de
     la grabadora: por nivel no se distingue el eco (con altavoces fuertes, el nivelador del micro lo deja al nivel de
     los demás: medido, DER 0,19 -> 0,53 y 8 personas para 6). Así entra también quien está en la sala lejos del micro,
-    que la línea no marca (revisión 1, P1-1: 18 dB por debajo de tu voz, 2 % de sus pasos «1» y 65 de 72 s sin
-    hablante); también con un fondo de ruido en la llamada (revisión 2: a -44 dB, se perdía el 78 % de su voz)."""
+    que la línea no marca (18 dB por debajo de tu voz, 2 % de sus pasos «1» y 65 de 72 s sin
+    hablante); también con un fondo de ruido en la llamada (a -44 dB, se perdía el 78 % de su voz)."""
     k = len(dl)
     if not k:
         return np.zeros(0, bool)
@@ -1126,7 +1126,7 @@ def diarize_pistas(stereo16, micro, data_dir, threads=2, progress=None, cancelle
         hablantes[h] = {"persona": None, "score": None, "segundos": round(g["secs"], 1), "provisional": False,
                         "breve": g["secs"] < BREVE_S, "pista": g["pista"]}
         if g["pista"] == "micro":  # lo cerca que esta del micro (elegir_tu): la mediana de sus pasos, que un trozo
-            # de otra voz mas fuerte metido en su grupo no mueve (revision 2: con la media, 5,8 dB en vez de ~13)
+            # de otra voz mas fuerte metido en su grupo no mueve (con la media, 5,8 dB en vez de ~13)
             hablantes[h]["nivel_db"] = round(_mediana_pasos(dl, g["tramos"]), 1)
         if g["vec"] is not None:
             huellas[h] = [round(float(x), 5) for x in g["vec"]]
@@ -1138,8 +1138,7 @@ def diarize_pistas(stereo16, micro, data_dir, threads=2, progress=None, cancelle
 
 def fuera_de_tu(data):
     """Los hablantes que no compiten por «Tú»: los breves y, en dos pistas, los del canal de lo que suena (no pueden
-    ser el usuario, y un grupo suyo que coincida con falsos «1» de la linea le quitaba «Tú» a toda la reunion: revision
-    1, P1-2 y P2-6)."""
+    ser el usuario, y un grupo suyo que coincida con falsos «1» de la linea le quitaba «Tú» a toda la reunion)."""
     hablantes = (data or {}).get("hablantes") or {}
     out = {h for h, i in hablantes.items() if i.get("breve")}
     if (data or {}).get("pistas"):
@@ -1152,7 +1151,7 @@ def elegir_tu(data, micro, ratios=None):
     entre los que pueden serlo (fuera_de_tu). En dos pistas, si asi no sale (dos voces del micro con «1»: la charla de
     la oficina con cascos, o alguien a tu lado), el del micro que coincide >= 60 % y suena PISTA_TU_NIVEL_DB mas que
     los otros del micro, pero DUDOSO: por nivel no se distingue la charla lejana de un compañero mas cerca del micro
-    que tu (revision 3: con el compañero 15 dB mas cerca, «Tú» era el; y con tu huella guardada salian dos «Tú»). Lo
+    que tu (con el compañero 15 dB mas cerca, «Tú» era el; y con tu huella guardada salian dos «Tú»). Lo
     dudoso se enseña «¿Tú?» y una huella tuya en otro grupo manda (identify). ratios: mic_ratios ya calculado."""
     if not micro:
         return None, False
@@ -1537,7 +1536,7 @@ class Voices:
     def save(self, backup=True):
         """backup=False al olvidar o fusionar: el .bak (y un .ilegible apartado) guardarian huellas ya borradas.
         Un .tmp propio por escritura y la copia .bak copiando (no moviendo): voces.json nunca falta, ni con dos
-        escrituras a la vez (antes, dos Voices() a la vez podian dejar solo el .bak; revision 2 de motor-lote1)."""
+        escrituras a la vez (antes, dos Voices() a la vez podian dejar solo el .bak)."""
         with self.lock:
             body = protect(json.dumps(self.data, ensure_ascii=False).encode("utf-8"))
             tmp = f"{self.path}.{os.getpid()}.{threading.get_ident()}.tmp"
@@ -1580,7 +1579,7 @@ class Voices:
                         "es_usuario": bool(p.get("es_usuario")), "consentimiento": p.get("consentimiento"),
                         "huellas": len(p.get("huellas") or []), "ultima": max(fechas) if fechas else None,
                         "mezcla": mixed(p.get("huellas")), "por_rehacer": len(_por_rehacer(p)),
-                        # None: general (en todas las reuniones); si no, solo en las de ese proyecto (punto 4)
+                        # None: general (en todas las reuniones); si no, solo en las de ese proyecto
                         "proyecto": None if p.get("es_usuario") else (p.get("proyecto") or None),
                         "reuniones": sorted({h.get("reunion") for h in p.get("huellas") or [] if h.get("reunion")})})
         return out
@@ -2055,7 +2054,7 @@ def carry_manual(old, new, usuario=None, known=None, hasta=None):
     """Volver a identificar no borra lo que el usuario ya dijo: cada hablante nuevo hereda la decision manual del
     hablante antiguo con el que mas coincide en el tiempo (si cubre al menos la mitad de su voz), salvo que esa
     persona ya no exista (`known`: ids que siguen en voces.json). Modifica new.
-    hasta: el antiguo solo llegaba hasta ese segundo (lo identificado por bloques mientras se grababa, punto 56): la
+    hasta: el antiguo solo llegaba hasta ese segundo (lo identificado por bloques mientras se grababa): la
     mitad se mide con la voz del nuevo hasta ahi, no con la de toda la reunion (si no, quien sigue hablando despues
     perdia el nombre que le pusiste durante la grabacion)."""
     olds = {h: i for h, i in (old.get("hablantes") or {}).items() if i.get("origen") == "manual"}
@@ -2083,8 +2082,8 @@ def carry_manual(old, new, usuario=None, known=None, hasta=None):
         best, cover = max(((k, int((mine & m).sum())) for k, m in old_masks.items()), key=lambda x: x[1])
         if corte is not None:
             # con lo de antes del corte: al menos HEREDAR_MIN_S de voz en común con el antiguo (unos segundos no dan el
-            # nombre de Ana a quien habla 20 min después: revisión 2, P2) o, si el antiguo habló menos, la mitad de
-            # la suya (quien llegó al final de la primera media hora conserva su nombre: revisión 3, R2); y nunca
+            # nombre de Ana a quien habla 20 min después) o, si el antiguo habló menos, la mitad de
+            # la suya (quien llegó al final de la primera media hora conserva su nombre); y nunca
             # encima de una huella que lo reconoce como otra persona
             suya = int(old_masks[best][:corte].sum())
             if cover * step < min(HEREDAR_MIN_S, 0.5 * suya * step):
@@ -2211,7 +2210,7 @@ def _borrar_tmp(path):
 
 def _vigilar_padre(ppid):
     """Como worker.watch_parent: si la app (el padre) termina, este proceso tambien, aunque este a mitad (antes se
-    quedaba huerfano gastando un nucleo hasta acabar; revision 1 de motor-lote2b). Su .pcm lo borra la app al arrancar
+    quedaba huerfano gastando un nucleo hasta acabar). Su .pcm lo borra la app al arrancar
     (CloudEngine.purge_tmp) o el siguiente subproceso (_borrar_tmp)."""
     if sys.platform != "win32":
         while os.getppid() == ppid:
@@ -2306,7 +2305,7 @@ def main(argv=None):
             samples = load_audio_16k(a.diarize, en_disco=tmp)
             if a.hasta:
                 samples = samples[:int(a.hasta * SR)]
-        if res is None:  # (por bloques fijos y con lo ya hecho mientras se grababa: punto 56, voces_directo.py)
+        if res is None:  # (por bloques fijos y con lo ya hecho mientras se grababa, voces_directo.py)
             res = diarize(samples, a.data, a.threads, progress, participantes=a.participantes or None,
                           rejilla=a.rejilla, cache=a.cache)
         data = {"version": 1, "modelo": MODEL_ID, "creado": _now(), "duracion_s": res["duracion_s"],

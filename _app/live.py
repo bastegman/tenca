@@ -26,7 +26,7 @@ import directo_avisos
 import engines
 import pistas
 from common import log
-import informe  # el informe tecnico de la reunion (punto 32): trozos, tramos y esperas
+import informe  # el informe tecnico de la reunion: trozos, tramos y esperas
 
 SR = 16000
 OPEN = 0xFFFFFFFF
@@ -700,7 +700,7 @@ def run(job, path, opts, write, log):
             tr.append((t, dudoso))
             t = antes_t
         job.idiomas_tramos = tr + [(t, fixed_lang)]
-    # «Lo ultimo suena a …» (B6): con un idioma fijo, en que idioma suenan los trozos; rechazos: los de esta grabacion
+    # «Lo ultimo suena a …»: con un idioma fijo, en que idioma suenan los trozos; rechazos: los de esta grabacion
     propuesta = job.propuesta = directo_avisos.Propuesta(opts.get("rechazos"))
     last_size, last_growth = -1, time.time()
 
@@ -996,7 +996,7 @@ def run(job, path, opts, write, log):
                             # corregiste a mano lo que se estaba rehaciendo, antes de que llegara lo nuevo: mandan tus
                             # correcciones. Lo de antes se queda tal cual (es lo que hay en pantalla y en el archivo) y
                             # se relee desde donde acababa, ya en el idioma nuevo: Whisper no corta justo ahi, asi que
-                            # quedarse con parte de este trozo dejaria un hueco o un repetido (revision 2)
+                            # quedarse con parte de este trozo dejaria un hueco o un repetido
                             segs.extend(redo["removed"])
                             st["redo"] = None
                             reset(redo["until"])
