@@ -177,6 +177,47 @@ def aprendido_publico(rel, segments):
                                          for r in reglas.values()]}
 
 
+def corregido_a_mano(rel, segments):
+    """Si «Volver a transcribir» tiraria correcciones tuyas: las hechas a mano y los «Deshacer» de lo aprendido. Lo
+    que cambio Tenca sola con lo aprendido no cuenta (se vuelve a aplicar al terminar). Una copia del original sin
+    «auto» es de una correccion a mano; con «auto», se mira el texto (las copias de antes de «a_mano» no lo llevan):
+    cada frase de Whisper tiene que seguir igual o como la dejo Tenca. Las frases nuevas (de «Continuar desde…») no se
+    pueden saber y no cuentan. Ante la duda, si."""
+    bdir = backup_dir(rel)
+    if not os.path.isdir(bdir):
+        return False
+    try:
+        with open(os.path.join(bdir, "meta.json"), "r", encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        return True
+    if not isinstance(meta, dict) or not meta.get("auto") or meta.get("a_mano"):
+        return True
+    reg = registro_aprendido(rel)
+    orig = original_de(rel)
+    if reg["deshechas"] or orig is None:
+        return True
+    de_tenca = {}
+    for c in reg["cambios"]:
+        de_tenca.setdefault(aprender.clave(c["start"]), set()).add(c.get("texto"))
+
+    def por_inicio(segs):
+        out = {}
+        for s in segs:
+            out.setdefault(aprender.clave(s.get("start")), []).append(s.get("text"))
+        return out
+    antes, ahora = por_inicio(orig), por_inicio(segments)
+    if None in antes or None in ahora:
+        return True
+    for k, de_whisper in antes.items():
+        hoy = ahora.get(k)
+        if hoy is None or len(hoy) != len(de_whisper):
+            return True  # una frase borrada (o partida)
+        if any(t != o and t not in de_tenca.get(k, ()) for t, o in zip(hoy, de_whisper)):
+            return True
+    return False
+
+
 def _utf16(s):
     return len(s.encode("utf-16-le")) // 2
 

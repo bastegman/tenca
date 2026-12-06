@@ -2,12 +2,14 @@
 """Diálogos, en un navegador real (Playwright + Chromium):
 
 - «Volver a transcribir» una reunión con correcciones en el texto avisa de que se perderán antes de tirarlas; sin
-  correcciones, la confirmación de siempre. Con el servidor de verdad (la corrección se guarda con
-  /api/transcript/save, que hace la copia del original); solo /api/transcribe se simula, para no transcribir.
+  correcciones, la confirmación de siempre, también si las únicas son las que hizo Tenca con lo aprendido (se vuelven
+  a aplicar). Con el servidor de verdad (la corrección se guarda con /api/transcript/save, que hace la copia del
+  original); solo /api/transcribe se simula, para no transcribir.
 - Los diálogos anidados van en pila: uno abierto encima (el editor de listas sobre Ajustes, Ajustes sobre la tarjeta
   de grabar) deja el de abajo intacto, y su cleanup se ejecuta cuando se cierra él, no cuando otro se abre encima.
 
 Se salta sin Playwright (la CI lo instala en `ui-smoke.yml`)."""
+import hashlib
 import json
 import os
 import shutil
@@ -16,6 +18,7 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.parse
 import urllib.request
 
 from support import REPO, srt_text, wav_bytes, nuevo_contexto
@@ -51,6 +54,8 @@ class DialogosTests(unittest.TestCase):
                 f.write("Hola a todos. Seguimos.\n")
         cls.corregida = "Equipo/2026-11-27 10-00-00 Corregida.wav"
         cls.sin_tocar = "Equipo/2026-11-28 10-00-00 Sin tocar.wav"
+        cls.aprendida = "Equipo/2026-11-29 10-00-00 Aprendida.wav"
+        cls.solo_tenca(cls.aprendida)
         cls.port = puerto_libre()
         cls.log = open(os.path.join(cls.tmp, "salida.log"), "w", encoding="utf-8")
         cls.proc = subprocess.Popen([sys.executable, os.path.join(cls.root, "_app", "server.py"), "--port",
@@ -78,6 +83,26 @@ class DialogosTests(unittest.TestCase):
             {"start": 0.5, "end": 9.5, "text": "Hola a todas."}, {"start": 10.5, "end": 19.5, "text": "Seguimos."}]})
         cls.pw = sync_playwright().start()
         cls.browser = cls.pw.chromium.launch()
+
+    @classmethod
+    def solo_tenca(cls, rel):
+        """Una reunión que solo ha cambiado Tenca con lo aprendido, como la deja aprendido.aplicar_aprendido: la copia
+        de lo de Whisper con «auto» en meta.json, el registro de lo cambiado y el texto ya cambiado."""
+        base = os.path.join(cls.root, *os.path.splitext(rel)[0].split("/"))
+        with open(base + ".wav", "wb") as f:
+            f.write(wav_bytes(1.0))
+        bdir = os.path.join(cls.datos, "originales", hashlib.md5(rel.encode("utf-8")).hexdigest())
+        os.makedirs(bdir)
+        for carpeta, texto in ((bdir + os.sep + "original", "Hola a orbalia."), (base, "Hola a Orvalia.")):
+            with open(carpeta + ".srt", "w", encoding="utf-8") as f:
+                f.write(srt_text([(0.5, 9.5, texto), (10.5, 19.5, "Seguimos.")]))
+            with open(carpeta + ".txt", "w", encoding="utf-8-sig") as f:
+                f.write(texto + "\nSeguimos.\n")
+        with open(os.path.join(bdir, "meta.json"), "w", encoding="utf-8") as f:
+            json.dump({"path": rel, "at": time.time(), "auto": True}, f)
+        with open(os.path.join(bdir, "aprendido.json"), "w", encoding="utf-8") as f:
+            json.dump({"cambios": [{"start": 0.5, "de": "orbalia", "a": "Orvalia", "pos": 7,
+                                    "texto": "Hola a Orvalia."}], "deshechas": [], "respondidas": []}, f)
 
     @classmethod
     def tearDownClass(cls):
@@ -159,6 +184,15 @@ class DialogosTests(unittest.TestCase):
         while not self.transcribir and time.time() < fin:
             pg.wait_for_timeout(100)
         self.assertEqual([t["paths"] for t in self.transcribir], [[self.corregida]])
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
+    def test_solo_lo_que_cambio_tenca_la_confirmacion_de_siempre(self):
+        self.assertTrue(self.api("/api/transcript?path=" + urllib.parse.quote(self.aprendida))["has_backup"])
+        pg, errores, red = self.pagina()
+        texto = self.volver_a_transcribir(pg, self.aprendida)
+        self.assertIn("Sobrescribir la transcripción", texto)
+        self.assertNotIn("correcciones", texto)
+        pg.click("#modal .dialog [data-m='no']")
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     def test_sin_correcciones_la_confirmacion_de_siempre(self):

@@ -19,7 +19,7 @@ import resumen_voces
 import voices
 from ajustes import agente_de, procesado_de, proveedor_elegido
 from api import WINDOW, captura_estado
-from aprendido import aprendido_publico
+from aprendido import aprendido_publico, corregido_a_mano
 from biblioteca import (IDIOMA_RE, NOTE_KEYS, PARTICIPANTES_ORIGENES, clean_icon, dump_notes, parse_notes,
                         public_transcript, temas, with_theme_id)
 import conservar
@@ -242,6 +242,12 @@ class Reuniones:
         else:
             out = public_transcript(self.transcripts.load(os.path.splitext(abs_path)[0]))
         out["has_backup"] = os.path.isdir(backup_dir(rel_of(abs_path)))
+        # correcciones que «Volver a transcribir» tiraria (lo que cambio Tenca sola con lo aprendido, no)
+        try:
+            out["a_mano"] = out["has_backup"] and corregido_a_mano(rel_of(abs_path), out["segments"])
+        except OSError:
+            log_exc()
+            out["a_mano"] = True
         if out["has_backup"] and out["kind"] == "srt":  # lo que cambio Tenca con lo que aprendio (marcas y Deshacer)
             try:
                 out["aprendido"] = aprendido_publico(rel_of(abs_path), out["segments"])
