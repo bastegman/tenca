@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""El resumen con las personas bien puestas (ronda del 29/11/2026, punto 12: «El resumen que se haga después de
-reconocer las personas, y que si cambio las personas se ajuste").
+"""El resumen con las personas bien puestas: se escribe después de reconocer a quién habla, y si después se
+nombra o se cambia a alguien, se ajusta.
 
 1. Al escribir un resumen, su cabecera guarda con qué etiqueta iba cada hablante (`voces: {"h1": "Ana", "h2":
    "Persona 2"}`) y de qué identificación de voces era (`voces_de`: el «creado» del sidecar).

@@ -804,7 +804,7 @@ class GrabarTests(Base):
         linea = next(l for l in p["lineas"] if l["clave"] == "conservar")
         self.assertEqual((linea["politica"], linea["origen"]), ("borrar", "reunion"))
         self.assertEqual(p["rec"]["conservar"], "borrar")
-        # sin cambiarlo, el de Ajustes (punto 13 de la ronda del 29/11/2026; de serie, a los 3 días)
+        # sin cambiarlo, el de Ajustes (de serie, a los 3 días)
         p = grabar_plan.resolver({}, [])
         linea = next(l for l in p["lineas"] if l["clave"] == "conservar")
         self.assertEqual((linea["politica"], linea["origen"], p["rec"]["conservar"]), ("3-dias", "ajustes", "3-dias"))
@@ -874,7 +874,7 @@ class GrabarTests(Base):
 
 
 class AjusteDeAudioTests(Base):
-    """Ronda del 29/11/2026, punto 13: borrar al terminar, a los 3, 15 o 60 días o no borrar, desde Ajustes."""
+    """El audio de las reuniones nuevas: borrar al terminar, a los 3, 15 o 60 días o no borrar, desde Ajustes."""
 
     def test_politicas_nuevas(self):
         for v, esperado in (("3-dias", "3-dias"), ("3 días", "3-dias"), ("Borrar a los 3 días", "3-dias"),

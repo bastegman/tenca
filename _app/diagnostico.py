@@ -246,8 +246,7 @@ DIAG_LINES = (
     "   la llamada sigue (o no se puede saber): no se para la grabación",
     "   «No terminar»: la grabación sigue aunque la llamada haya terminado",
     "■ {t}: parada al terminar la llamada de Teams (sin «No terminar» en {n} s)",
-    # con cualquier app (ronda del 29/11/2026, petición 1): con qué app iba la llamada, para diagnosticar un fin que no
-    # salta
+    # con cualquier app: con qué app iba la llamada, para diagnosticar un fin que no salta
     "   llamada en curso con {a}: al colgar, se para la grabación en {n} s si no se pide seguir",
     "   La llamada de {a} ha terminado: se para la grabación en {n} s si no se pide seguir",
     "   La llamada ha terminado: se para la grabación en {n} s si no se pide seguir",

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Todo automático por defecto (ronda del 29/11/2026, puntos 14 y 1):
+"""Todo automático por defecto, sin configurar nada:
 - Outlook se lee de serie (en este PC); a quien ya tenía Tenca, con Outlook apagado por ser lo de serie, se le
   enciende una vez y la interfaz lo avisa una vez;
 - el proyecto de una reunión nueva sale también de un título parecido (las periódicas cambian la fecha) y de quién

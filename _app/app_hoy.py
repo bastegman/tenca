@@ -109,8 +109,8 @@ class Hoy:
             app = self.fin_llamada.nombre()
             titulo = f"La llamada de {app} ha terminado" if app else "La llamada ha terminado"
             log(f"   {titulo}: se para la grabación en {directo_avisos.PARA_EN_S:.0f} s si no se pide seguir")
-            # siempre el aviso flotante de Tenca, nunca una notificación de Windows ni de PowerShell: «Era una
-            # notificación fea, no formato Tenca» (ronda del 29/11/2026, petición 2). Si no se puede abrir, la ventana
+            # siempre el aviso flotante de Tenca, nunca una notificación de Windows ni de PowerShell, que no
+            # se reconocen como de Tenca. Si no se puede abrir, la ventana
             # de Tenca, con la misma cuenta atrás y «No terminar» en su franja
             if not self._aviso_fin_abrir(titulo):
                 self._aviso_fin_respaldo("no se ha podido abrir")
@@ -224,7 +224,7 @@ class Hoy:
         return r if outlook is False else self.vigia.recordar(r)
 
     def _outlook_de_serie(self):
-        """Al arrancar, una vez: Outlook encendido de serie (punto 14 de la ronda del 29/11/2026). En unos ajustes de
+        """Al arrancar, una vez: Outlook encendido de serie. En unos ajustes de
         antes estaba apagado (era lo de serie): se enciende y la interfaz lo avisa una vez, con cómo apagarlo. Se lee
         en este PC, con el Outlook de escritorio; nada de la cita sale del PC salvo con el proveedor que se elija para
         el resumen (como siempre)."""

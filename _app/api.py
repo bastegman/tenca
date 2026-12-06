@@ -327,7 +327,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, body, MIME.get(os.path.splitext(p)[1].lower(), "application/octet-stream"))
 
     def _tema(self):
-        """«windows», «claro» u «oscuro» (ajuste `tema`, ronda del 29/11/2026); «windows» si no se puede leer."""
+        """«windows», «claro» u «oscuro» (ajuste `tema`); «windows» si no se puede leer."""
         try:
             st = self.app.settings.get() if self.app is not None else {}
             v = st.get("tema") if isinstance(st, dict) else None

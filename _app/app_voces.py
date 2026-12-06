@@ -51,7 +51,7 @@ _ahora, _dormir = time.monotonic, time.sleep  # (los tests de la espera los camb
 REHACER_DT_MAX_S = 30.0
 REHACER_PASO_S = 15.0  # mientras se graba (o hay un directo, una llamada o se identifican voces): se mira cada tanto
 # una tanda que se dejó por falta de memoria (rendida) se retoma sola cuando el PC vuelve a tener memoria libre, sin
-# esperar a cerrar y abrir Tenca (punto 6 de la ronda del 29/11/2026: «Tenca sigue creyendo que no hay»), como pronto
+# esperar a cerrar y abrir Tenca (antes seguía diciendo que no había memoria aunque ya la hubiera), como pronto
 # esto después de dejarla
 REHACER_REINTENTO_S = 1800.0
 REHACER_DESCARGA_S = 1800.0  # lo que se espera a la descarga de los modelos de voces antes de dejarlo para otra vez
@@ -525,7 +525,7 @@ class Voces:
         return out
 
     def _resumen_nombres(self, rel):
-        """El resumen con los nombres de ahora (punto 12 de la ronda del 29/11/2026), fuera de los candados; nunca a
+        """El resumen con los nombres de ahora (resumen_voces), fuera de los candados; nunca a
         costa de la corrección, que ya está guardada. Y la transcripción con los nombres (.hablantes.txt), si ya está:
         es la que copia «Copiar ruta» para pegarla en otro programa, que la vuelve a leer con los nombres nuevos."""
         f = getattr(self.jobs, "resumen_nombres", None)
@@ -547,7 +547,7 @@ class Voces:
         su nombre nunca: un compañero puede llamarse igual), una que ya se llama asi, la que tenia con el nombre
         corregido (solo con `renombrar`, y nunca la del usuario) o una nueva. Escribir un nombre distinto NO renombra
         a nadie: dice que es otra persona. Una nueva es del proyecto de la reunión (proyecto; sin él, general); una
-        que ya era de otro proyecto y sale en esta pasa a general (punto 4 de la ronda del 29/11/2026)."""
+        que ya era de otro proyecto y sale en esta pasa a general."""
         when = time.strftime("%Y-%m-%dT%H:%M:%S") if consent else None
         user = v.user()
         if b.get("es_usuario"):  # «Soy yo» no usa el cuadro (puede traer el nombre de otra persona): «Yo», y el
@@ -634,7 +634,7 @@ class Voces:
                 remembered, guardando = len((v.find(pid) or {}).get("huellas") or []), True
         return {"id": pid, "huellas": remembered, "guardando": guardando, "personas": v.public()}
 
-    # --- «Recordar» sin esperar (ronda del 29/11/2026, punto 3: «Tarda mucho en guardar»)
+    # --- «Recordar» sin esperar: sin la huella en memoria (tras reiniciar), se calcula en segundo plano
     def _recordar(self, pid, rel, h):
         """Calcula la huella de h en esa reunión y la guarda en la persona pid. Devuelve cuántas tiene."""
         v = self.jobs.voices

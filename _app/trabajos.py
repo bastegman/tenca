@@ -885,7 +885,7 @@ class Jobs:
         contexto al proveedor de la nube: si el texto no se transcribio entero en la nube (_tx_in_cloud), solo con el
         consentimiento de Ajustes (summary_auto_local). A mano, siempre. Con el agente del PC (procesado "agente") el
         consentimiento es haber elegido esa opcion, con su aviso: todo lo transcrito en local se resume.
-        Con voces que cuentan sin nombre, espera a que se nombren (resumen_voces, punto 12 de la ronda del 29/11/2026),
+        Con voces que cuentan sin nombre, espera a que se nombren (resumen_voces),
         como mucho resumen_voces.ESPERA_S; con esperar=False (ya están, o se acabó la espera), no."""
         st = self.settings.get()
         if not st.get("summary_auto", True) or not self.summary_ready():
@@ -984,7 +984,7 @@ class Jobs:
     def reintentar_sin_memoria(self):
         """Del vigilante (cada pocos minutos): «Quién habla» de las reuniones en las que falló por falta de memoria,
         otra vez, si ahora hay memoria libre (como mucho VOCES_REINTENTOS_MEMORIA veces cada una). Antes el error se
-        quedaba en la reunión aunque el PC ya tuviera memoria (punto 6 de la ronda del 29/11/2026)."""
+        quedaba en la reunión aunque el PC ya tuviera memoria."""
         sm = self._sin_memoria()
         if not sm["pend"] or not self.voices_on():
             return 0
@@ -1594,7 +1594,7 @@ class Jobs:
     @staticmethod
     def proyecto_de(abs_path):
         """El proyecto de una reunión (su .md), o "" (sin proyecto, o sin poder leerlo): con él, «Quién habla» la
-        compara solo con las personas generales y las de ese proyecto (punto 4 de la ronda del 29/11/2026)."""
+        compara solo con las personas generales y las de ese proyecto."""
         md = os.path.splitext(abs_path)[0] + ".md"
         try:
             props = parse_notes(read_text(md))[0] if os.path.isfile(md) else {}

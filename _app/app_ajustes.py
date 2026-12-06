@@ -70,15 +70,15 @@ class Ajustes:
                 d["summary_extra"] = (s["extra"] or "").strip()[:500]
             if "meeting_detect" in b:
                 d["meeting_detect"] = bool(b["meeting_detect"])
-            # reuniones: calendario de Outlook, aviso flotante y parar al colgar (petición 1 de la ronda del 29/11)
+            # reuniones: calendario de Outlook, aviso flotante y parar al colgar
             for k in ("outlook_on", "rec_aviso", "parar_al_colgar"):
                 if k in b:
                     d[k] = bool(b[k])
             if "live_auto" in b:
                 d["live_auto"] = bool(b["live_auto"])
-            if b.get("audio_defecto") in conservar.POLITICAS:  # punto 13 de la ronda del 29/11/2026
+            if b.get("audio_defecto") in conservar.POLITICAS:  # el de serie de las reuniones nuevas (conservar.py)
                 d["audio_defecto"] = b["audio_defecto"]
-            if b.get("tema") in TEMAS:  # Como Windows / Claro / Oscuro (petición 2 de la ronda del 29/11/2026)
+            if b.get("tema") in TEMAS:  # Como Windows / Claro / Oscuro
                 d["tema"] = b["tema"]
                 import recording  # el de los avisos de notify (los otros dos lo leen de los ajustes al abrirse)
                 recording.AVISO_ASPECTO[0] = tema_avisos({"tema": b["tema"]})

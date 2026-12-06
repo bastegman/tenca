@@ -132,7 +132,7 @@ def tk_disponible():
 
 def _aviso_de_tenca(title, body):
     """El aviso flotante de Tenca (aviso.py --mensaje: la cabecera con el pájaro, el tema de Windows, encima y sin
-    quitar el foco), que dice de quién es (ronda del 29/11/2026, petición 2). True si se ha lanzado."""
+    quitar el foco), que dice de quién es. True si se ha lanzado."""
     if not tk_disponible():
         return False
     viejo = _MENSAJE[0]
@@ -158,7 +158,7 @@ def _aviso_de_tenca(title, body):
 def notify(title, body):
     """Aviso de Tenca (por si la ventana de la app no esta a la vista): el flotante de Tenca (aviso.py --mensaje); si
     no se puede, el globo del icono de la bandeja (sale con el icono y el nombre de la app) y, si tampoco, por
-    PowerShell (sale firmada por «Windows PowerShell»: lo que «parece de terminal», petición 2)."""
+    PowerShell (sale firmada por «Windows PowerShell» y no se reconoce como de Tenca)."""
     if not WINDOWS:
         log(f"   aviso: {title} — {body}")
         return
@@ -696,8 +696,8 @@ def teams_mic(entries, now=None, images=None):
     return estado
 
 
-# --- fin de la llamada que se graba, con cualquier app (ronda del 29/11/2026, petición 1: «que funcione con cualquier
-# app que use el micro, no solo con Teams»). La llamada es cualquier programa con el micro abierto salvo Tenca (su
+# --- fin de la llamada que se graba, con cualquier app que use el micro
+# (antes, solo con Teams). La llamada es cualquier programa con el micro abierto salvo Tenca (su
 # grabadora es un Python) y los que ya lo tenían abierto mucho antes de grabar: Krisp, NVIDIA Broadcast o un asistente
 # de voz lo tienen siempre, y con ellos el micro nunca quedaría «libre».
 LLAMADA_ANTES_S = 3600.0

@@ -30,8 +30,8 @@ SIDE_EXTS = (".txt", ".srt", ".md", ".resumen.md", voices.SIDECAR_EXT, ".hablant
              MARCA_SIN_AUDIO)
 
 
-# la fecha y la hora del nombre de una grabación: «AAAA-MM-DD HH-MM» (desde el 29/11/2026, sin segundos: punto 7
-# de la ronda, «Los nombres no deben llevar segundos») o «AAAA-MM-DD HH-MM-SS» (las de antes, y otras grabadoras)
+# la fecha y la hora del nombre de una grabación: «AAAA-MM-DD HH-MM» (desde el 29/11/2026, sin segundos, que no
+# aportan nada en el nombre) o «AAAA-MM-DD HH-MM-SS» (las de antes, y otras grabadoras)
 DATE_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})[ _-](\d{2})-(\d{2})(?:-(\d{2}))?")
 STEM_FMT = "%Y-%m-%d %H-%M"  # el de las grabaciones nuevas (rec_start, subir)
 
@@ -57,7 +57,7 @@ def sufijo_libre(carpeta, stem):
 
 
 def _de_la_reunion(node, sola=False):
-    """«Una reunión, una línea» (punto 7 de la ronda del 29/11/2026): los documentos de una carpeta que son de una de
+    """Una reunión, una línea en el panel: los documentos de una carpeta que son de una de
     sus reuniones llevan `de` (la ruta de la reunión) y la reunión, `archivos` (sus rutas). Lo son los que empiezan
     por el nombre de la reunión («X (copia).txt», «X.en.srt», «X - acta.md») y, en la carpeta de una reunión (la
     creó la app, con una sola reunión dentro: sola), todos. Siguen en `docs` (se abren igual); la interfaz los
@@ -313,8 +313,8 @@ class Library:
                         # sin nombre: ni persona ni «Tú» (Hoy › Para revisar, «2 voces sin nombre»)
                         "sin_nombre": 0}
                 # sin nombre: ni persona ni «Tú», y sin las que hablan poco (breves o < 3 %, voices.pocas): las que
-                # la interfaz pliega no se piden en Hoy ni las espera «Borrar al terminar» (puntos 10 y 13 de la
-                # ronda del 29/11/2026; antes, solo sin las breves)
+                # la interfaz pliega no se piden en Hoy ni las espera «Borrar al terminar» (antes,
+                # solo sin las breves)
                 poca = voices.pocas(hs)
                 info["sin_nombre"] = info["sin_nombre_relevantes"] = sum(
                     1 for h, i in hs.items() if h not in poca and h != "varios" and not i.get("persona")

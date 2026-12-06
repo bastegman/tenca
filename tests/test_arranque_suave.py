@@ -195,7 +195,7 @@ class RehacerSuaveTests(RehacerBase):
                 res, lanzados, cortados, lineas, t = self.con_memoria(base)
                 self.assertEqual(lanzados, [])
                 self.assertEqual(res["rehechas"], 0)
-                # desde la ronda del 29/11/2026 (punto 6) se retoma sola cuando vuelve la memoria, sin reiniciar
+                # se retoma sola cuando vuelve la memoria, sin reiniciar
                 self.assertIn("   huellas por rehacer: el PC lleva 1 h sin memoria libre; se retoman cuando la haya",
                               lineas)
                 self.assertLess(t, app_voces.REHACER_MEMORIA_TOPE_S + 120)

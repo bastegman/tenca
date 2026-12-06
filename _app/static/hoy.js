@@ -567,8 +567,8 @@ function hoyCalDia(key) {
     + (citas.length > 3 ? `<div class="cmore outlook">+${citas.length - 3} en Outlook</div>` : '');
 }
 
-/* Reuniones (notas.js, viewTable): las citas de Outlook que aún no han terminado, de hoy en adelante (punto 8 de la ronda
-   del 29-nov). Sin Outlook, ninguna. Si aún no se ha leído /api/hoy, se pide y la tabla se repinta al llegar */
+/* Reuniones (notas.js, viewTable): las citas de Outlook que aún no han terminado, de hoy en adelante.
+   Sin Outlook, ninguna. Si aún no se ha leído /api/hoy, se pide y la tabla se repinta al llegar */
 function hoyCitasProximas() {
   // sin datos y con un intento fallido hace menos de 30 s, no se vuelve a pedir: la tabla se repinta al llegar la
   // respuesta y, si fallaba, lo volvía a pedir sin pausa

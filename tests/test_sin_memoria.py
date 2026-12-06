@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""«Sin memoria» que no se va (ronda del 29/11/2026, punto 6): lo que se paró por falta de memoria se retoma solo
+"""«Sin memoria» que no se va: lo que se paró por falta de memoria se retoma solo
 cuando el PC vuelve a tenerla, sin cerrar y abrir Tenca:
 - «Quién habla» que falló con «bad allocation» se vuelve a pedir (como mucho dos veces) en cuanto hay memoria libre;
 - la tanda de huellas por rehacer que se dejó tras 1 h sin memoria se retoma pasados 30 min si ya la hay."""

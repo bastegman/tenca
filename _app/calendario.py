@@ -1595,7 +1595,7 @@ class Vigia:
                     log_exc()
             cmd_reunion = ["--titulo", titulo, "--nombre", sug.get("name") or "", "--vocab", sug.get("vocab") or "",
                            "--tema", etiqueta]
-        # aspecto: el tema de Tenca (ajustes.tema_avisos), el mismo para los tres avisos flotantes (petición 2)
+        # aspecto: el tema de Tenca (ajustes.tema_avisos), el mismo para los tres avisos flotantes
         cmd = [python or sys.executable, os.path.join(app_dir, "aviso.py"), "--puerto", str(puerto), *cmd_reunion,
                "--segundos", str(segundos), f"--aspecto={aspecto or 'windows'}"] + (
                    ["--ocultar-captura"] if ocultar else [])

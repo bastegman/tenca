@@ -22,7 +22,7 @@ import { conservarPropHtml } from './conservar.js';
 /* ---------------------------------------------------------------- titulos, iconos */
 const ESTADOS = [['', 'Sin estado'], ['Por revisar', 'Por revisar'], ['Revisada', 'Revisada'], ['Enviada', 'Enviada'], ['Archivada', 'Archivada']];
 const ESTADO_CLS = { 'Por revisar': 'pending', 'Revisada': 'ok', 'Enviada': 'cloud', 'Archivada': '' };
-/* «Estado» (Por revisar, Revisada…) fuera de la vista (punto 2 de la ronda del 29-nov: no se usaba y ocupaba sitio):
+/* «Estado» (Por revisar, Revisada…) fuera de la vista (no se usaba y ocupaba sitio):
    ni columna, ni filtro, ni agrupar en Reuniones, ni fila en Detalles. Lo guardado en la cabecera de cada reunión no
    se toca: con `true` vuelve todo como estaba */
 const ESTADO_VISIBLE = false;
@@ -198,7 +198,7 @@ function vocabOptions(sel, none = 'Ninguno · vocabulario general de Ajustes') {
   return `<option value="">${esc(none)}</option>` + Object.entries(groups).map(([p, vs]) => `<optgroup label="${esc(p)}">${vs.map(v =>
     `<option value="${esc(v.id)}"${v.id === sel ? ' selected' : ''}>${esc(v.name)}${v.desc ? ' · ' + esc(v.desc) : ''}</option>`).join('')}</optgroup>`).join('');
 }
-/* cuánto cabe, en términos y no en tokens (punto 11 de la ronda del 29-nov: el límite no se veía). Whisper lee como mucho
+/* cuánto cabe, en términos y no en tokens (antes el límite no se veía). Whisper lee como mucho
    `limit` tokens (223) con la frase de estilo; lo que no cabe se quita por el final. Lo que cuesta un término sale de la
    propia lista (sus tokens entre sus términos, con su coma) y, sin términos, de uno corto («KPI», «Proyecto Alfa»): ~5.
    Es una estimación: los de una palabra caben más, los nombres largos menos. `v`: lo de /api/vocab/check o la lista. */
@@ -578,7 +578,7 @@ function renderSummary(a) {
     ${desact ? `<div class="notice sum-desact">${I.voice}<span>Quién habla ha cambiado desde que se hizo este resumen (voces juntadas o identificadas otra vez): algún nombre del texto puede no ser el de ahora.${azure ? '' : ' Con «Regenerar» se rehace con los de ahora.'}</span></div>` : ''}
     <div class="card docview sumview">${sumHtml(s.text)}</div>`;
 }
-/* el automático espera a que se nombre a quien habla (punto 12 de la ronda del 29/11/2026), como mucho hasta esa hora
+/* el automático espera a que se nombre a quien habla (resumen_voces, en el servidor), como mucho hasta esa hora
    (espera_nombres, «AAAA-MM-DDTHH:MM»); «Resumir ya» no espera */
 function sumEsperaTxt(iso) {
   const d = new Date(iso), hoy = new Date();
@@ -916,8 +916,8 @@ async function addSegToNotes() {
 /* ---------------------------------------------------------------- vista "Reuniones" (base de datos) */
 const TBL_GUARDADO = (() => { try { return JSON.parse(localStorage.getItem('tbl') || '{}') || {}; } catch { return {}; } })();
 S.tbl = Object.assign({ q: '', folder: '*', proy: '*', tag: '*', estado: '*', tx: '*', group: 'day', sort: 'asc' }, TBL_GUARDADO);
-/* punto 8 de la ronda del 29-nov (abrir en las de hoy, con las otras fechas arriba y abajo, como la vista Agenda de un
-   calendario): Reuniones va por días, de lo más antiguo (arriba) a lo que viene (abajo, las citas de Outlook), y
+/* abrir en las de hoy, con las otras fechas arriba y abajo, como la vista Agenda de un
+   calendario: Reuniones va por días, de lo más antiguo (arriba) a lo que viene (abajo, las citas de Outlook), y
    abre en «Hoy». Lo de serie de antes (por mes, lo más reciente arriba) pasa una vez a lo de ahora; lo que hubieras
    cambiado tú (agrupar por proyecto, otro orden) se queda */
 if ((TBL_GUARDADO.v || 0) < 2) {

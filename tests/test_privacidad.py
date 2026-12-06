@@ -428,7 +428,7 @@ class ParticipantesAlGrabarTests(TempTree):
             r = a.rec_start(dict({"mic": "default", "sys": "all", "folder": "Alfa", "live": False}, **b))
         md = os.path.splitext(server.safe(r["path"]))[0] + ".md"
         props = server.parse_notes(server.read_text(md))[0] if os.path.isfile(md) else {}
-        # sin tarjeta, el audio se sella con el de Ajustes (punto 13 de la ronda del 29/11/2026): aquí no importa
+        # sin tarjeta, el audio se sella con el de serie de Ajustes: aquí no importa
         self.assertEqual(props.pop("audio", None), "3-dias")
         return r, props
 

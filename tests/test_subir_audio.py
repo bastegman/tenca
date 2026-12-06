@@ -574,7 +574,7 @@ class SubirEndpointTests(unittest.TestCase):
         self.assertEqual(code, 200, r)
         self.assertEqual(r["path"],
                          "Proyecto/2026-11-08 Llamada con Ana/2026-11-08 10-15 - Llamada con Ana.opus")  # sin
-        # segundos desde la ronda del 29/11/2026 (punto 7)
+        # segundos, como todas las grabaciones nuevas
         self.assertEqual(r["carpeta"], "Proyecto/2026-11-08 Llamada con Ana")
         self.assertAlmostEqual(r["duracion"], 1.6, delta=0.2)
         self.assertIsNone(r["aviso"])

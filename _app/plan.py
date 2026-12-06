@@ -31,8 +31,8 @@ IDIOMAS[IDIOMA_TRES[0]] = IDIOMA_TRES[1]
 MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 DIAS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 CLAVES_CAMBIOS = ("carpeta", "idioma", "contexto", "mic", "sys", "live", "preset", "conservar")
-# qué pasa con el audio al terminar (punto 17 del review; conservar.py): de serie, el de Ajustes (audio_defecto, desde
-# la ronda del 29/11/2026, punto 13), y se puede cambiar para esta reunión. Copiado y no importado, como IDIOMA_RE
+# qué pasa con el audio al terminar (punto 17 del review; conservar.py): de serie, el de Ajustes (audio_defecto),
+# y se puede cambiar para esta reunión. Copiado y no importado, como IDIOMA_RE
 # (test_motor_lote2b: son las mismas políticas, y el de serie el mismo)
 CONSERVAR = {"guardar": "No borrar", "3-dias": "A la papelera a los 3 días",
              "15-dias": "A la papelera a los 15 días", "60-dias": "A la papelera a los 60 días",
@@ -118,14 +118,14 @@ def historial_de(flat, listas=None, limite=600):
             vid = ids[0] if len(ids) == 1 else ""
         out.append({"titulo": titulo, "fecha": a.get("date") or "", "vocab": vid,
                     "proyecto": props.get("proyecto") or "", "workstream": props.get("workstream") or "",
-                    # quién estaba convocado (punto 1 de la ronda del 29/11/2026: el proyecto por los participantes)
+                    # quién estaba convocado (para deducir el proyecto por los participantes)
                     "participantes": personas_de(props.get("participantes"))})
     out.sort(key=lambda h: h["fecha"], reverse=True)
     return out[:limite]
 
 
 # ----------------------------------------------------------------------------- el proyecto sin el mismo título
-# Ronda del 29/11/2026, punto 1 («No está funcionando bien la inteligencia para detectar ni la carpeta ni el proyecto»):
+# Deducir la carpeta y el proyecto de una reunión nueva:
 # antes solo valía el mismo título exacto, y si no, la última grabación, que muchas veces era de otro proyecto. Ahora,
 # antes que eso, en local y sin IA: un título parecido (las periódicas cambian la fecha o el número) y quién está
 # convocado (la gente de un proyecto se repite).

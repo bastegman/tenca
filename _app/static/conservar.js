@@ -1,4 +1,4 @@
-/* Qué pasa con el audio de cada reunión (punto 17 del review del 14/11/2026 y punto 13 de la ronda del 29/11/2026; en el
+/* Qué pasa con el audio de cada reunión (en el
    servidor, conservar.py y app_conservar.py): «Borrar al terminar», «Borrar a los 3 / 15 / 60 días» o «No borrar». El
    valor de serie está en Ajustes › Al grabar › Audios; cada reunión nueva se queda con el que haya al crearla y se cambia
    en la tarjeta de grabar o aquí, en Detalles. Cambiar Ajustes no toca las reuniones que ya hay: para ellas hay una

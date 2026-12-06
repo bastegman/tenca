@@ -126,7 +126,7 @@ function qhReponer(b, d) {
   }
 }
 /* todas las voces, de la que más habla a la que menos, cada una con su nombre (si lo tiene), su parte del tiempo de voz
-   y si habla poco (punto 10 de la ronda del 29-nov: se nombra a las que importan y las demás no llenan la lista de
+   y si habla poco (se nombra a las que importan y las demás no llenan la lista de
    personas). Habla poco: `poca` del servidor si lo da; si no, `breve` (menos de 10 s) o menos del 3 % del tiempo de
    voz de la reunión. Esas se quedan sin nombre y plegadas, salvo que ya lo tengan o seas tú */
 const QH_POCA_PCT = 3;
@@ -144,7 +144,7 @@ function qhFilas(s) {
 }
 const qhPct = f => f.pct < 1 ? 'menos del 1 %' : `${Math.round(f.pct)} %`;
 const qhUmbral = s => typeof s.umbral_poca === 'number' ? Math.round(s.umbral_poca * 100) : QH_POCA_PCT;
-/* personas por proyecto (punto 4 de la ronda del 29/11/2026): una reunión de un proyecto se reconoce entre las
+/* personas por proyecto: una reunión de un proyecto se reconoce entre las
    personas de todas las reuniones (generales) y las de ese proyecto. Al nombrar se ofrecen en ese orden: las de su
    proyecto, las generales y, al final y aparte, las de otros proyectos. proyecto: el de la reunión (/api/hablantes;
    "" si no tiene). Tu persona va siempre aparte (es general) */
@@ -237,7 +237,7 @@ function qhMuestra(h) {
    P1-4: un temporizador de 5 s pausaba lo que se pusiera a sonar después) */
 let qhOyendo = null;
 /* mientras suena la muestra, la transcripción no sigue al audio (S.qhMuestra, syncHighlight de app.js): antes la página
-   bajaba hasta esa frase y había que volver a subir al bloque (punto 5 de la ronda del 29-nov) */
+   bajaba hasta esa frase y había que volver a subir al bloque */
 function qhSinMuestra() { qhOyendo = null; S.qhMuestra = false; }
 audio.addEventListener('timeupdate', () => {
   const o = qhOyendo;
@@ -261,8 +261,8 @@ async function qhGuardarFila(a, fila, bloque) {
   return rec ? huellaTxt(nombre, r) : `🗣 ${esc(nombre)} en esta reunión`;
 }
 /* «Recordar»: si la huella ya estaba en memoria se guarda al momento («huella guardada (N)»); si no (tras reiniciar
-   Tenca), el nombre se guarda ya y la huella se calcula en segundo plano (`guardando`, punto 3 de la ronda del
-   29/11/2026): se dice así, sin hacer esperar. Si falla, sale en Ajustes › Voces (huellas_errores) */
+   Tenca), el nombre se guarda ya y la huella se calcula en segundo plano (`guardando`):
+   se dice así, sin hacer esperar. Si falla, sale en Ajustes › Voces (huellas_errores) */
 function huellaTxt(nombre, r, mas = '') {
   return r && r.guardando ? `🗣 ${esc(nombre)}: guardando su huella de voz… (si falla, lo verás en Ajustes › Voces)${mas ? ' ' + mas : ''}`
     : `🗣 ${esc(nombre)}: huella guardada (${r?.huellas ?? 1}).${mas ? ' ' + mas : ''}`;
@@ -561,7 +561,7 @@ function vzProyectoHtml(x) {
   const o = (v, l) => `<option value="${esc(v)}"${(x.proyecto || '') === v ? ' selected' : ''}>${esc(l)}</option>`;
   return `<select class="sm vz-proy" data-vzproy="${esc(x.id)}" aria-label="Dónde se reconoce a ${esc(x.nombre)}">${o('', 'Todas las reuniones')}${vzProys.map(p => o(p, `Solo en ${p}`)).join('')}</select>`;
 }
-/* las huellas que se calculan en segundo plano («Recordar» tras reiniciar Tenca, punto 3 de la ronda del 29/11/2026) y
+/* las huellas que se calculan en segundo plano («Recordar» tras reiniciar Tenca) y
    fallaron: el aviso decía «guardando su huella de voz…», así que si no se guarda tiene que verse en algún sitio */
 function vzErroresHtml(st) {
   const es = st.huellas_errores || [];

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""La barra de título de la ventana con el tema de Tenca (ronda del 29/11/2026, petición 2: «todos con fondo negro o
-blanco dependiendo de las preferencias de configuración»).
+"""La barra de título de la ventana con el tema de Tenca (Como
+Windows, Claro u Oscuro, igual que la página).
 
 pywebview 6.2.1 (WinForms) pone la barra según el modo de las apps de Windows al crear la ventana y cada vez que cambia
 una preferencia del sistema (BrowserForm.update_title_bar_theme, DwmSetWindowAttribute 20). Con «Claro» u «Oscuro» en

@@ -86,7 +86,7 @@ GRANDE_S = 30.0          # TitaNet, dos hombres distintos de 57 y 70 s llegaban 
 #                          CAM++)
 ABSORBE_MIN = 0.55       # coseno minimo para que un grupo breve pase al visible mas parecido (con 0,30, el 28 % de
 #                          la voz absorbida iba a otra persona: mejor «(breve)» que el nombre de otro)
-# «habla poco» (ronda del 29/11/2026, puntos 10 y 13): breve, o menos de esto de los segundos de voz de la reunión.
+# «habla poco»: breve, o menos de esto de los segundos de voz de la reunión.
 # Esas voces no hace falta nombrarlas: la interfaz las pliega y «Borrar al terminar» no las espera
 POCA_FRAC = 0.03
 HOLGURA = 1              # tope de hablantes = participantes nombrados + HOLGURA (el usuario no suele apuntarse)
@@ -1613,7 +1613,7 @@ class Voices:
     # --- escritura
     def create(self, nombre=None, es_usuario=False, consentimiento=None, proyecto=None):
         """proyecto: la persona es de las reuniones de ese proyecto (solo ahí se la reconoce y se la propone); None,
-        general (ronda del 29/11/2026, punto 4: «personas generales y por proyecto»). El usuario, siempre general."""
+        general. El usuario, siempre general."""
         with self.lock:
             self.data["contador"] = int(self.data.get("contador") or 0) + 1
             nombre = " ".join((nombre or "").split()) or f"Persona {self.data['contador']}"
@@ -1920,7 +1920,7 @@ def write_micro(path, micro):
 
 def de_la_reunion(personas, proyecto=None):
     """Las personas con las que se compara una reunión: las generales y las de su proyecto; en una reunión sin
-    proyecto, todas (no se sabe de cuál es). El usuario, siempre (punto 4 de la ronda del 29/11/2026)."""
+    proyecto, todas (no se sabe de cuál es). El usuario, siempre."""
     proyecto = " ".join(str(proyecto or "").split())
     if not proyecto:
         return list(personas)

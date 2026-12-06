@@ -300,7 +300,7 @@ class ModeloFijadoTests(unittest.TestCase):
         self.assertEqual(m["size"], 28281164)
         # el del checksum.txt del release speaker-recongition-models de sherpa-onnx (15/11/2026, hasta el 19/11)
         self.assertEqual(m["sha256"], "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2")
-        # ronda del 29/11/2026, punto 0: el release se re-subio el 19/11 con otro sha256; los bytes de siempre, en la
+        # el release se re-subio el 19/11 con otro sha256; los bytes de siempre, en la
         # copia de Hugging Face fijada por commit (una URL que no cambia)
         self.assertRegex(m["url"], r"^https://huggingface\.co/csukuangfj/speaker-embedding-models/resolve/"
                                    r"0743f301363dec56491a490f6d6cbc9d67f9a3bf/")
@@ -336,7 +336,7 @@ class _Resp:
 
 
 class ModeloInstaladoTests(unittest.TestCase):
-    """Ronda del 29/11/2026, punto 0: el fichero del modelo de huellas ya instalado se comprueba (tamaño en cada
+    """El fichero del modelo de huellas ya instalado se comprueba (tamaño en cada
     consulta, sha256 una vez con una marca), no solo que exista. El de segmentacion sale de un tarball (su size y su
     sha256 son los del .tar.bz2): ese solo tiene que existir, como antes."""
 

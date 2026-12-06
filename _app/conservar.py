@@ -18,7 +18,7 @@ transcribir»). Hasta entonces el audio es lo único con lo que recuperar ese te
 conserva al moverlo). Lo comprueba un vigilante al arrancar y cada pocos minutos, nunca mientras se graba
 (app_conservar.Conservar.audio_vigia).
 
-Desde la ronda del 29/11/2026 (punto 13: «No quiero configurarlo reunión a reunión»): «Borrar al terminar», a los 3, 15
+Para no tener que elegirlo reunión a reunión: «Borrar al terminar», a los 3, 15
 o 60 días, o «No borrar», con un valor de Ajustes (AJUSTE, de serie a los 3 días). Cada reunión nueva lo lleva en su
 cabecera desde que se crea (al grabar o subir: sello), así que cambiar Ajustes vale para las nuevas y nunca borra en
 bloque lo que ya hay; para las de antes (sin `audio:`) hay que pedirlo aparte, con su número y lo que ocupan

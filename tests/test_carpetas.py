@@ -630,7 +630,7 @@ class ReconocerSuCarpetaTests(TempTree):
                 server.carpetas_reunion().add(f"{x}/2026-11-07 Comité")
         self.write(f"A/2026-11-07 Comité/{self.STEM}.txt", "hola\n")
         self.write(f"A/2026-11-07 Comité/{self.STEM}.resumen.md", "r\n")
-        # un documento suyo: desde la ronda del 29/11/2026 (punto 7, «una reunión, una línea») es de la reunión y la
+        # un documento suyo es de la reunión (una reunión, una línea en el panel) y la
         # carpeta se sigue pintando como ella; el documento se ve en su página (lleva «de»). Antes se veía la carpeta
         self.write("B/2026-11-07 Comité/acta.md", "acta\n")
         os.makedirs(os.path.join(self.root, "C", "2026-11-07 Comité", "Anexos"))
@@ -926,7 +926,7 @@ class ArbolPlegadoTests(unittest.TestCase):
         import subprocess
         from test_frontend import js_defs, read
         defs = js_defs(read("app.js"), ["ordenCarpetas", "subFolders", "ownAudios"])
-        # el orden que se les dio arrastrando (ronda del 29/11/2026, punto 7): primero las de la lista, luego las demás
+        # el orden que se les dio arrastrando: primero las de la lista, luego las demás
         code = "const S = {config: {carpetas_orden: {P: ['P/Zeta']}}};" + defs + """
 const reu = {name: '2026-11-07 Comité', por_reunion: true, folders: [],
              audios: [{name: 'b.wav', date: '2026-11-07T10:00:00'}]};

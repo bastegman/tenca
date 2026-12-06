@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""El tema de Tenca y los avisos flotantes (ronda del 29/11/2026, petición 2: «todos con fondo negro o blanco
-dependiendo de las preferencias de configuración»): un ajuste, «tema» («windows» de serie, «claro», «oscuro»), y los
+"""El tema de Tenca y los avisos flotantes, claros u oscuros a la vez:
+un ajuste, «tema» («windows» de serie, «claro», «oscuro»), y los
 tres avisos (llamada detectada, fin de la llamada y los demás, de notify) lo reciben igual: aviso.py --aspecto."""
 import os
 import types
