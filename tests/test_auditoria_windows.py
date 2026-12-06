@@ -537,10 +537,11 @@ class VentanaRealTests(unittest.TestCase):
         except OSError:
             return ""
 
-    def wait_log(self, pattern, timeout=120):
+    def wait_log(self, pattern, timeout=120, desde=0):
+        """desde: posición del log a partir de la que se busca (el log sigue con la sesión anterior al reabrir)."""
         end = time.time() + timeout
         while time.time() < end:
-            m = re.search(pattern, self.read_log())
+            m = re.search(pattern, self.read_log()[desde:])
             if m:
                 return m
             if self.p.poll() is not None:
@@ -819,9 +820,10 @@ class VentanaRealTests(unittest.TestCase):
         self.assertEqual(self.p.wait(30), 0, self.read_log()[-3000:])
         self.out.close()
         self.out = open(os.path.join(self.data, "consola-2.txt"), "wb")
+        inicio = len(self.read_log())  # server.log sigue con la primera sesión: su hwnd ya no existe
         self.start()
-        hwnd = int(self.wait_log(r"ventana abierta \(WebView2; hwnd (\d+)\)").group(1))
-        self.wait_log(r"ventana: \d+×\d+ en .* maximizada \(guardada")
+        hwnd = int(self.wait_log(r"ventana abierta \(WebView2; hwnd (\d+)\)", desde=inicio).group(1))
+        self.wait_log(r"ventana: \d+×\d+ en .* maximizada \(guardada", desde=inicio)
         self.assertTrue(self.esperar(lambda: u.IsZoomed(hwnd)), self.read_log()[-3000:])
 
     def test_cerrar_la_consola_apaga_en_orden(self):
