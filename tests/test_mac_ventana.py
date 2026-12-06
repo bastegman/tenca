@@ -527,6 +527,12 @@ class SenalesTests(Silencio):
     def test_preparar_reabrir_y_apagar_una_vez(self):
         abiertas, apagados = [], []
         ak = doble_appkit()
+        # en la suite entera de macOS, otros tests arrancan server.main (que en darwin prepara la barra): se empieza
+        # sin las senales que hayan dejado
+        for s in mv._SENALES:
+            s.desinstalar()
+        mv._SENALES.clear()
+        mv._APAGAR.clear()
         try:
             barra = mv.preparar({"abrir": lambda: abiertas.append(1), "grabar": int, "salir": int}, dict,
                                 apagados.append, env={}, ak=ak)

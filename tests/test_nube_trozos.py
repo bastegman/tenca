@@ -195,7 +195,8 @@ class CupoTests(TempTree):
         huecos = [b - a for a, b in zip(tras, tras[1:])]
         # con el ritmo de siempre (0,3 s), no en rafaga; margen para el reloj de las maquinas virtuales de la CI de
         # macOS, que dieron 0,246 s
-        self.assertTrue(all(g >= 0.22 for g in huecos), huecos)
+        # (en las VM de macOS un hueco salio de 0,217 s y el siguiente de 0,371: el ritmo medio se mantiene)
+        self.assertTrue(all(g >= 0.15 for g in huecos) and sum(huecos) >= 0.5, huecos)
 
 
 # ----------------------------------------------------------------------------- 3: el repaso retomado no hace esperar
