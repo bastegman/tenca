@@ -128,6 +128,8 @@ body.playing .layout { height: calc(100vh - 56px - 76px); }
 .trow.folder.oculta .tl { opacity: .5; text-decoration: line-through; }
 .trow.folder.ins-antes { box-shadow: inset 0 2px 0 var(--accent); }
 .trow.folder.ins-despues { box-shadow: inset 0 -2px 0 var(--accent); }
+.tkids.ins-despues { position: relative; }
+.tkids.ins-despues::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); pointer-events: none; }
 .carp-ocultas { border: 0; background: none; width: 100%; text-align: left; font: inherit; font-size: 12px; padding-left: 16px; cursor: pointer; }
 .carp-ocultas:hover { color: var(--accent); }
 .tkids { display: none; }
@@ -448,6 +450,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .modal { position: fixed; inset: 0; background: rgba(16, 22, 19, .42); display: flex; align-items: flex-start; justify-content: center; padding-top: 8vh; z-index: 50; }
 .modal.sobre { z-index: 55; padding-top: 18vh; }  /* una confirmación encima de Ajustes, sin cerrarlo */
 .modal.sobre .dialog { width: 460px; }
+/* copiar a mano (copiarAMano): el texto entero se selecciona de un clic */
+.copiar-a-mano { margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-2); font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; user-select: all; }
 .dialog { width: 560px; max-width: calc(100vw - 40px); max-height: 84vh; overflow-y: auto; background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow); padding: 20px 24px 22px; border: 1px solid var(--line); }
 .dialog h3 { margin: -20px -24px 18px; padding: 15px 24px; font: 620 18px/1.3 var(--font-display); border-bottom: 1px solid var(--line); background: var(--panel-2); border-radius: var(--radius-lg) var(--radius-lg) 0 0; position: sticky; top: -20px; z-index: 2; letter-spacing: -.01em; }
 .dialog h3 > svg { width: 18px; height: 18px; margin-right: 8px; vertical-align: -4px; color: var(--muted); }

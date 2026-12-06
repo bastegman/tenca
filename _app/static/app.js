@@ -201,13 +201,14 @@ function hlTerms(text, terms) {
    Un fallo inesperado del servidor (500: una excepción de Python o de Windows, que llegaba tal cual al aviso) dice
    «Algo ha fallado dentro de Tenca», con interno = true y el texto técnico en detalle, que el aviso pliega en
    «Detalle» (punto 11). Si el servidor ya manda la frase y el detalle por separado ({error, detalle}), se respetan. */
-let falloInternoUltimo = null;  // {frase, detalle, t}: el último 500, para el aviso que lo cuente (detalleInternoHtml)
+let falloInternoUltimo = null;  // {frase, detalle, t, err}: el último 500, para el aviso que lo cuente sin pasar el error
 /* El error de una respuesta con status >= 500, para api() y para lo que pide sin ella (subir por XHR, /api/import) */
 function errorInterno(status, j, statusText) {
   const detalle = String((j && j.detalle ? j.detalle : j && j.error) || statusText || `HTTP ${status}`);
   const frase = j && j.detalle && j.error ? String(j.error) : `Algo ha fallado dentro de ${APP_NAME}`;
-  falloInternoUltimo = { frase, detalle, t: Date.now() };
-  return Object.assign(new Error(frase), { status, interno: true, detalle });
+  const err = Object.assign(new Error(frase), { status, interno: true, detalle });
+  falloInternoUltimo = { frase, detalle, t: Date.now(), err };
+  return err;
 }
 async function api(path, body, timeout) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Audios': '1' }, body: JSON.stringify(body) };
@@ -519,9 +520,13 @@ function renderLatido() {
   if (S.latido.fallos) S.latido.huboFallo = true;
   else if (S.latido.huboFallo) {  // vuelve a responder: fuera los avisos de error que decían que no (revisión 2, P2-4)
     S.latido.huboFallo = false;
+    // también «sigue sin responder» (de «Reabrir», data-latido); el que acaba de salir, no antes de AVISO_LEER_MS
     const no = esc(`${APP_NAME} no responde`);
-    const viejos = $$('#toasts .toast.pila').filter(t => (t.dataset.k || '').startsWith(no));
-    if (viejos.length) { viejos.forEach(t => t.remove()); pilaOrden(); }
+    const viejos = $$('#toasts .toast.pila').filter(t => (t.dataset.k || '').startsWith(no)).concat($$('#toasts .toast[data-latido]'));
+    viejos.forEach(t => setTimeout(() => {
+      if (S.latido.fallos || !t.isConnected) return;
+      t.remove(); pilaOrden();
+    }, Math.max(0, AVISO_LEER_MS - (Date.now() - (+t.dataset.t || 0)))));
   }
   franja('latido', caido ? `<span><b>${esc(APP_NAME)} no responde</b>${S.latido.grabando ? ': puede que no se esté grabando' : ''}</span>`
     + '<span class="sp"></span><button class="btn sm" type="button" data-franja-act="reabrir">Reabrir</button>' : '');
@@ -529,7 +534,7 @@ function renderLatido() {
 /* «Reabrir»: si el servidor contesta, se recarga la página; si no, se dice qué hacer (la ventana no puede abrirlo) */
 async function latidoReabrir() {
   try { await api('/api/rec/status', undefined, 3000); location.reload(); }
-  catch { toast(`${esc(APP_NAME)} sigue sin responder. Cierra esta ventana y vuelve a abrir ${esc(APP_NAME)} con el acceso directo del escritorio.`, 'err', null, true); }
+  catch { toast(`${esc(APP_NAME)} sigue sin responder. Cierra esta ventana y vuelve a abrir ${esc(APP_NAME)} con el acceso directo del escritorio.`, 'err', null, true).dataset.latido = '1'; }
 }
 /* Grabaciones cortadas (la grabadora terminó sin que nadie la parase) y recuperadas al arrancar: aviso que no caduca
    (se cierra con un clic), franja roja hasta cerrarla y, desde el servidor, aviso de Windows y el sonido de error.
@@ -552,7 +557,8 @@ function avisarCortes(cortes) {
   for (const c of vivos) {
     const html = corteTexto(c);
     if (S.cortesAvisados.has(c.id)) {  // ya está a la vista: si el corte ha cambiado (sigue / no sigue), se rehace
-      $$('.toast[data-corte]').forEach(t => { if (t.dataset.corte === c.id && t.dataset.html !== html) { t.dataset.html = html; t.innerHTML = html + TOAST_X; } });
+      // (y en «Avisos» de la Cola, el texto de ahora en lugar del primero)
+      $$('.toast[data-corte]').forEach(t => { if (t.dataset.corte === c.id && t.dataset.html !== html) { cambiarAviso(t.dataset.html, html); t.dataset.html = t.dataset.k = html; t.innerHTML = html + TOAST_X; } });
       continue;
     }
     S.cortesAvisados.add(c.id);
@@ -575,7 +581,7 @@ document.addEventListener('click', e => {
 });
 async function toggleRec() {
   try { S.recLocal = true; await api('/api/rec/toggle', {}); pollRec(); }
-  catch (err) { S.recLocal = false; toast(esc(err.message), 'err'); }
+  catch (err) { S.recLocal = false; toast(err, 'err'); }
 }
 function renderRecBtn() {
   const b = $('#btnRec'), on = !!S.rec.recording;
@@ -611,7 +617,7 @@ async function stopRec() {
     const r = await api('/api/rec/stop', {});
     toast(r.aviso ? `✖ Grabación guardada a medias: ${esc(r.aviso)}` : `Grabación guardada · ${fmtLeft(r.seconds)}`, r.aviso ? 'err' : '', null, !!r.aviso);
     pollRec(); refreshTree(true); pollJobs(true);
-  } catch (err) { S.recLocal = false; toast(esc(err.message), 'err'); }
+  } catch (err) { S.recLocal = false; toast(err, 'err'); }
 }
 /* carpetas donde grabar: las de la app, las vinculadas y "otra carpeta…" (se vincula al elegirla) */
 const folderOpts = sel => flatFolders().filter(f => fold(f.name) !== 'vocabulario')
@@ -740,7 +746,8 @@ function renderTree() {
   const cab = `<div class="tsec tsec-carp">Carpetas${q ? '' : `<button type="button" class="tsec-btn${ed ? ' on' : ''}" data-carp-editar aria-pressed="${!!ed}" aria-label="Ordenar y ocultar carpetas" title="Arrastra para ordenarlas y oculta las que no usas">${ed ? 'Listo' : 'Ordenar y ocultar'}</button>`}<span class="sr-only" id="carpVivo" aria-live="polite"></span></div>`
     + (ed ? `<div class="carp-ayuda">Arrastra una carpeta (o usa ↑ ↓) para cambiar su sitio. El ojo la oculta del panel: no se mueve ni se borra.
       <label class="chk"><input type="checkbox" data-carp-docs${S.arbolDocs ? ' checked' : ''}> Ver también los documentos (.txt, .md…)</label></div>` : '');
-  if (folders || ocultas || (S.arbolDocs && root.docs.some(d => !d.de))) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
+  // la cabecera también con solo documentos debajo: los sueltos con «Ver también los documentos» y, buscando, los que casan
+  if (folders || ocultas || (S.arbolDocs && root.docs.some(d => !d.de)) || (q && root.docs.some(d => matchD(d, q)))) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
   // los documentos de una reunión (`de`, del servidor: punto 7) van en su página, no como otra línea; buscando, sí
   if (S.arbolDocs || q) root.docs.filter(d => (q || !d.de) && matchD(d, q)).forEach(d => html.push(docRow(d, 0)));
   if (!html.length) html.push('<div class="empty">Sin resultados</div>');
@@ -820,7 +827,7 @@ function carpGuardarOrden(padre, orden) {
   renderTree();
   // una petición detrás de otra: la última manda
   carpCola = carpCola.then(() => api('/api/carpetas/orden', { padre: padre.path, orden: rutas }))
-    .catch(err => { toast(esc(err.message), 'err'); });
+    .catch(err => { toast(err, 'err'); });
   return carpCola;
 }
 async function carpMover(path, paso, delante) {
@@ -863,7 +870,7 @@ function carpClick(e) {
       S.config.carpetas_ocultas = r.carpetas_ocultas;
       renderTree();
       $(`#tree [data-folder="${CSS.escape(path)}"] [data-carp-ojo]`)?.focus();
-    }).catch(err => toast(esc(err.message), 'err'));
+    }).catch(err => toast(err, 'err'));
   }
   return true;
 }
@@ -892,7 +899,10 @@ $('#tree').addEventListener('dragover', e => {
   if (!d) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = 'move';
-  d.row.classList.add(d.despues ? 'ins-despues' : 'ins-antes');
+  // detrás de una hermana desplegada cae tras todo su contenido: la línea va al final de ese bloque, no bajo su fila
+  const kids = d.row.nextElementSibling;
+  const bloque = d.despues && kids && kids.classList.contains('tkids') && kids.classList.contains('open') && kids.childElementCount;
+  (bloque ? kids : d.row).classList.add(d.despues ? 'ins-despues' : 'ins-antes');
 });
 $('#tree').addEventListener('drop', e => {
   if (!carpArrastrada) return;
@@ -966,7 +976,7 @@ async function moveItem(path, folder, name) {
     if (rp) { localStorage.setItem('pos:' + r.path, localStorage.getItem(rp)); localStorage.removeItem(rp); }
     if (S.route.path === path) go(S.route.kind, r.path, null, true);
   } catch (err) {
-    toast(esc(err.message), 'err');
+    toast(err, 'err');
     if (wasPlaying) { const a = S.audios.get(path); S.playing = null; if (a) loadAudio(a, t, playingNow); }
   }
 }
@@ -1059,7 +1069,7 @@ async function submitTx(paths, preset, language, resume = false) {
     toast(r.added.length ? `${r.added.length === 1 ? 'Añadido' : r.added.length + ' añadidos'} a la cola · ${presetIcon(p)}${esc(p.label)}` : 'Ya estaba en la cola');
     S.txOpen = false;
     pollJobs(true);
-  } catch (err) { toast(esc(err.message), 'err'); }
+  } catch (err) { toast(err, 'err'); }
 }
 
 function jobSub(j) {
@@ -1124,7 +1134,7 @@ function avisoResumenLocalHtml() {
 function avisoResumenLocalVisto(irAlAjuste) {
   S.config.summary = { ...(S.config.summary || {}), aviso_local: false };
   $('#avisoSumLocal')?.remove();
-  api('/api/settings', { summary: { aviso_visto: true } }).then(setConfig).catch(err => toast(esc(err.message), 'err'));
+  api('/api/settings', { summary: { aviso_visto: true } }).then(setConfig).catch(err => toast(err, 'err'));
   if (!irAlAjuste) return;
   openSettings({ sec: 'procesado' });
   const c = $('#sAutoLocal');
@@ -1144,7 +1154,7 @@ function avisoOutlookHtml() {
 function avisoOutlookVisto(irAlAjuste) {
   if (S.config?.outlook_aviso) S.config.outlook_aviso = { ...S.config.outlook_aviso, pendiente: false };
   $('#avisoOutlook')?.remove();
-  api('/api/settings', { aviso_outlook_visto: true }).then(setConfig).catch(err => toast(esc(err.message), 'err'));
+  api('/api/settings', { aviso_outlook_visto: true }).then(setConfig).catch(err => toast(err, 'err'));
   if (irAlAjuste) openSettings({ sec: 'calendario' });
 }
 
@@ -1583,7 +1593,7 @@ async function saveEdits(quiet = false) {
   } catch (err) {
     if (S.editing && S.tx && S.tx === payload.tx) {  // sigue en la pagina: el siguiente guardado lo reintenta
       S.dirty = true; setSaveState('No se ha podido guardar');
-      if (!quiet || S.tx.saveErr !== err.message) toast(esc(err.message), 'err');
+      if (!quiet || S.tx.saveErr !== err.message) toast(err, 'err');
       S.tx.saveErr = err.message;
     } else saveTxNow(payload);  // ya ha cambiado de reunion: reintentos y aviso
     return false;
@@ -1672,7 +1682,7 @@ async function restoreOriginal() {
     toast('Restaurado el texto original de Whisper');
   } catch (err) {
     if (S.tx === tx) { S.editing = true; S.dirty = unsaved; if (unsaved) scheduleSave(); }  // sin restaurar: se sigue corrigiendo
-    toast(esc(err.message), 'err');
+    toast(err, 'err');
   }
 }
 
@@ -1986,7 +1996,7 @@ main.addEventListener('click', async e => {
         S.config.live_preset = preset;
         toast(`Transcripción en directo en marcha · ${esc(S.presetsById[preset]?.live_label || preset)}`);
         pollJobs(true);
-      } catch (err) { toast(esc(err.message), 'err'); }
+      } catch (err) { toast(err, 'err'); }
     }
     else if (a === 'lh-modelos') { e.preventDefault(); S.lhModelos = !S.lhModelos; const au = curAudio(); if (au) renderLiveHero(au); }
     else if (a === 'modelo-bajar') { e.preventDefault(); act.disabled = true; modeloBajar(act.dataset.model); }
@@ -1999,7 +2009,7 @@ main.addEventListener('click', async e => {
           S.config.live_preset = preset;
           toast(`Desde el siguiente trozo: <b>${esc(pr.live_label)}</b>`);
           pollJobs(true);
-        } catch (err) { toast(esc(err.message), 'err'); }
+        } catch (err) { toast(err, 'err'); }
       } else {
         S.livePreset = preset;
         const au = S.audios.get(S.route.path);
@@ -2014,7 +2024,7 @@ main.addEventListener('click', async e => {
         `Se vuelve a transcribir todo lo grabado (${fmtLeft(j.recorded)}) con <b>${esc(pr.live_label)}</b> y se sustituye el texto actual. `
         + `Ponerse al día llevará unos ${fmtLeft(behind)}; mientras tanto sigue grabando sin problema.`, 'Rehacer')) return;
       try { await api('/api/live/model', { id: j.id, preset: j.preset, restart: true }); S.seenSegs = 0; pollJobs(true); }
-      catch (err) { toast(esc(err.message), 'err'); }
+      catch (err) { toast(err, 'err'); }
     }
     else if (a === 'play-live') {
       const au = S.audios.get(p);
@@ -2033,10 +2043,10 @@ main.addEventListener('click', async e => {
       submitTx(box.paths, S.selPreset || S.config.preset, lang === TX_EACH ? null : lang, box.resume);
     }
     else if (a === 'move') openMove(p);
-    else if (a === 'reveal') api('/api/reveal', { path: p }).catch(err => toast(esc(err.message), 'err'));
-    else if (a === 'open-txt') api('/api/open', { path: p, ext: '.txt' }).catch(err => toast(esc(err.message), 'err'));
+    else if (a === 'reveal') api('/api/reveal', { path: p }).catch(err => toast(err, 'err'));
+    else if (a === 'open-txt') api('/api/open', { path: p, ext: '.txt' }).catch(err => toast(err, 'err'));
     else if (a === 'copy-ruta' || a === 'copy-ruta-sum') copiarRuta(p, a === 'copy-ruta-sum');
-    else if (a === 'open-doc') api('/api/open', { path: p }).catch(err => toast(esc(err.message), 'err'));
+    else if (a === 'open-doc') api('/api/open', { path: p }).catch(err => toast(err, 'err'));
     else if (a === 'new-folder') openNewFolder(p);
     else if (a === 'rename-folder') openRenameFolder(p);
     else if (a === 'link-remove') unlinkFolder(p);
@@ -2124,11 +2134,34 @@ async function copyRich(html, text, msg) {
       'text/plain': new Blob([text], { type: 'text/plain' }) })]);
     toast(msg);
   } catch {
-    try { await navigator.clipboard.writeText(text); toast(msg + ' (sin formato)'); } catch { toast('No se pudo copiar', 'err'); }
+    try { await navigator.clipboard.writeText(text); toast(msg + ' (sin formato)'); } catch { copiarAMano(text, msg); }
   }
 }
 async function copy(text, msg) {
-  try { await navigator.clipboard.writeText(text); toast(msg); } catch { toast('No se pudo copiar', 'err'); }
+  try { await navigator.clipboard.writeText(text); toast(msg); } catch { copiarAMano(text, msg); }
+}
+/* El portapapeles no ha dejado (la ventana sin foco, un permiso de WebView2…): primero la forma de siempre del
+   navegador y, si tampoco, el texto en un diálogo encima, ya seleccionado, para copiarlo con Ctrl+C. Al copiarlo, se
+   cierra y lo dice */
+function copiarAMano(text, msg) {
+  const ta = Object.assign(document.createElement('textarea'), { value: text });
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0';
+  const antes = document.activeElement;
+  document.body.append(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* no lo admite */ }
+  ta.remove();
+  if (antes && document.body.contains(antes)) antes.focus();
+  if (ok) return toast(msg);
+  abrirSobre(`<h3>Copia este texto</h3><div class="help" style="margin-top:0">No se ha podido copiar solo: ya está seleccionado, pulsa <b>Ctrl+C</b>.</div>
+    <pre class="copiar-a-mano" tabindex="0">${esc(text)}</pre><div class="btns"><button class="btn primary" type="button" data-m="ok">Cerrar</button></div>`, d => {
+    d.addEventListener('click', e => { if (e.target.closest('[data-m]')) cerrarSobre(false); });
+    d.addEventListener('copy', () => setTimeout(() => { if (cerrarSobre(true)) toast(msg); }, 0));
+  });
+  const pre = $('#modalSobre .copiar-a-mano');
+  if (pre) { pre.focus(); getSelection().selectAllChildren(pre); }
 }
 /* «Copiar ruta» y «Copiar ruta del resumen» del menú «⋯» (punto 15 de la ronda del 29-nov): la ruta completa en este PC,
    entre comillas como el «Copiar como ruta» del Explorador, para que una carpeta con espacios llegue entera.
@@ -2137,7 +2170,7 @@ async function copy(text, msg) {
    servidor la mantiene al día al nombrar a alguien). Si la reunión no tiene quién habla, la del .txt, y el aviso lo dice */
 async function copiarRuta(path, resumen) {
   let r;
-  try { r = resumen ? await api('/api/ruta?path=' + enc(path)) : await api('/api/ruta', { path }); } catch (err) { return toast(esc(err.message), 'err'); }
+  try { r = resumen ? await api('/api/ruta?path=' + enc(path)) : await api('/api/ruta', { path }); } catch (err) { return toast(err, 'err'); }
   if (resumen) return r.resumen ? copy(`"${r.resumen}"`, 'Ruta del resumen copiada') : toast('Esta reunión aún no tiene resumen', 'err');
   // con quién habla pero sin ningún nombre puesto, el fichero dice «Persona 1», «Persona 2»…: el aviso no promete nombres
   if (r.con_nombres) return copy(`"${r.con_nombres}"`, r.nombres === 0 ? 'Ruta copiada: la transcripción con quién habla, todavía sin nombres (Persona 1, Persona 2…). Ponles nombre y vuelve a copiarla'
@@ -2170,9 +2203,10 @@ document.addEventListener('keydown', e => {
     if (typing) el.blur();
     return;
   }
-  if (typing || e.ctrlKey || e.metaKey || e.altKey || !$('#modal').classList.contains('hidden')) return;
-  // Espacio en el título de «Detalles» lo pliega o despliega, no pone a sonar la reunión (revisión 3, N9)
-  if (e.key === ' ' && el && el.tagName === 'SUMMARY') return;
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || !$('#modal').classList.contains('hidden') || $('#modalSobre:not(.hidden)')) return;
+  // Espacio en el título de «Detalles» lo pliega o despliega, no pone a sonar la reunión (revisión 3, N9); en un botón
+  // o un enlace, lo pulsa (antes sonaba la reunión y el botón no se pulsaba)
+  if (e.key === ' ' && el && el.closest && el.closest('summary, button, a[href], [role="button"]')) return;
   if (e.key === ' ') { e.preventDefault(); togglePlay(); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); seekBy(e.shiftKey ? -15 : -5); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); seekBy(e.shiftKey ? 15 : 5); }
@@ -2438,7 +2472,7 @@ async function linkFolder() {
     await refreshTree(true);
     toast(`🔗 <b>${esc(r.name)}</b> añadida a ${esc(APP_NAME)}: aparece arriba en Carpetas`);
     return r.rel;
-  } catch (err) { toast(esc(err.message), 'err'); return null; }
+  } catch (err) { toast(err, 'err'); return null; }
 }
 async function unlinkFolder(rel) {
   const f = S.folders.get(rel);
@@ -2450,7 +2484,7 @@ async function unlinkFolder(rel) {
     if ((S.route.path || '').startsWith(rel)) go('home', '');
     toast(`«${esc(nfc(f.name))}» ya no aparece en ${esc(APP_NAME)} (sus archivos siguen donde estaban)`);
     return true;
-  } catch (err) { toast(esc(err.message), 'err'); return false; }
+  } catch (err) { toast(err, 'err'); return false; }
 }
 function openMove(path) {
   const item = S.audios.get(path) || S.docs.get(path);
@@ -2471,7 +2505,7 @@ function openMove(path) {
       const name = prompt('Nombre de la nueva carpeta:');
       if (!name) return;
       try { const r = await api('/api/mkdir', { parent: dest, name }); await refreshTree(true); dest = r.path; $('#mvList', d).innerHTML = list(); $('#mvList .on', d)?.scrollIntoView({ block: 'nearest' }); }
-      catch (err) { toast(esc(err.message), 'err'); }
+      catch (err) { toast(err, 'err'); }
     };
     d.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'mvName') $('[data-m="ok"]', d).click(); });
     d.addEventListener('click', e => {
@@ -2492,7 +2526,7 @@ function openNewFolder(parent) {
       const name = $('#nfName', d).value.trim();
       if (!name) return;
       try { const r = await api('/api/mkdir', { parent, name }); closeModal(true); await refreshTree(true); S.exp.add(parent); saveExp(); go('f', r.path); }
-      catch (err) { toast(esc(err.message), 'err'); }
+      catch (err) { toast(err, 'err'); }
     };
     d.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
     d.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) b.dataset.m === 'ok' ? ok() : closeModal(false); });
@@ -2511,7 +2545,7 @@ function openRenameFolder(path) {
         closeModal(true);
         [...S.exp].forEach(p => { if (p === path || p.startsWith(path + '/')) { S.exp.delete(p); S.exp.add(r.path + p.slice(path.length)); } });
         saveExp(); await refreshTree(true); go('f', r.path, null, true);
-      } catch (err) { toast(esc(err.message), 'err'); }
+      } catch (err) { toast(err, 'err'); }
     };
     d.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
     d.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) b.dataset.m === 'ok' ? ok() : closeModal(false); });
@@ -3003,7 +3037,7 @@ function openSettings(opts) {
       } catch (err) { res.innerHTML = `<span style="color:var(--err)">✖ ${esc(err.message)}</span> <span class="muted">(tras ${seg()} s)</span>`; }
       finally { clearInterval(timer); btn.disabled = false; }
     };
-    $('#aDatos', d).onclick = () => api('/api/acerca/abrir', { que: 'datos' }).catch(e => toast(esc(e.message), 'err'));
+    $('#aDatos', d).onclick = () => api('/api/acerca/abrir', { que: 'datos' }).catch(e => toast(e, 'err'));
     $('#aRepo', d).onclick = e => { e.preventDefault(); api('/api/acerca/abrir', { que: 'repo' }).catch(() => window.open(ac.repo, '_blank')); };
     $('#aDonar', d).onclick = e => { e.preventDefault(); if (ac.donar) api('/api/acerca/abrir', { que: 'donar' }).catch(() => window.open(ac.donar, '_blank')); };
     const cafe = $('#ajCafe', d);
@@ -3011,7 +3045,7 @@ function openSettings(opts) {
     const tenca = $('#aTenca', d);
     if (tenca) tenca.onclick = e => { e.preventDefault(); api('/api/acerca/abrir', { que: 'tenca' }).catch(() => window.open(ac.tenca, '_blank')); };
     $('#aDiag', d).onclick = async () => {
-      try { const r = await api('/api/diagnostico'); await copy(r.texto, 'Diagnóstico copiado: revísalo antes de pegarlo donde pidas ayuda'); } catch (e) { toast(esc(e.message), 'err'); }
+      try { const r = await api('/api/diagnostico'); await copy(r.texto, 'Diagnóstico copiado: revísalo antes de pegarlo donde pidas ayuda'); } catch (e) { toast(e, 'err'); }
     };
     $('#aVersion', d).onclick = () => buscarVersion(d);
     const autoLocal = $('#sAutoLocal', d);
@@ -3142,7 +3176,7 @@ function openSettings(opts) {
       if (ed) d.ajAntesDeSalir().then(() => openVocabEditor(S.vocab.find(v => v.id === ed.dataset.vedit)));
       if (nw) d.ajAntesDeSalir().then(() => openVocabEditor(null, openSettings, nw.dataset.vnew));
       const rev = r ? r.dataset.vdir : vo ? vo.dataset.vopen : null;
-      if (rev != null) api('/api/reveal', { path: rev }).catch(err => toast(esc(err.message), 'err'));
+      if (rev != null) api('/api/reveal', { path: rev }).catch(err => toast(err, 'err'));
     });
     $('#xExport', d).onclick = async () => {
       const res = $('#xRes', d);
@@ -3166,7 +3200,7 @@ async function confirmShutdown() {
   // desde Ajustes, la confirmación va encima: al cancelar, Ajustes sigue ahí, con lo escrito
   if (!ok) return;
   try { await api('/api/apagar', {}); shutdownScreen(); }
-  catch (err) { toast(esc(err.message), 'err'); }
+  catch (err) { toast(err, 'err'); }
 }
 /* La ventana propia (window.py) llama a esto al pulsar la X: la app sigue en segundo plano. Devuelve 'handled' si la
    pagina se encarga de pedir /api/ocultar (tras el aviso, la primera vez); si no, window.py oculta por su cuenta. */
@@ -3205,31 +3239,61 @@ function shutdownScreen() {
    Ajustes). El mismo aviso otra vez no se apila: queda el último.
    keep === true: tampoco caduca, siempre a la vista y fuera de la pila, y cualquier clic, ✕ incluida, hace lo suyo y
    lo cierra (la grabación cortada: su clic es «visto»; «quedan N min de disco»…). keep === false: un error que sí se
-   va solo, a los 9 s. Los demás avisos, a los 4 s. */
+   va solo, a los 9 s. Los demás avisos, a los 4 s.
+   estado === true: un error que dice cómo están las cosas y se vuelve a anunciar en cada carga («settings.json estaba
+   dañado»): en «Avisos» sale una vez, como los keep, y no «N veces».
+   «Tenca no responde» de una acción con el latido sano (el servidor contesta: fue esa petición) se va solo; si el
+   latido falló, se va al volver a responder (renderLatido), no antes de AVISO_LEER_MS. */
 const TOAST_X = '<button type="button" class="toast-x" aria-label="Cerrar este aviso" title="Cerrar">✕</button>';
-const PILA_MAX = 10, AVISOS_MAX = 20, AVISOS_CLAVE = 'tenca.avisos';
+const PILA_MAX = 10, AVISOS_MAX = 20, AVISOS_CLAVE = 'tenca.avisos', AVISO_LEER_MS = 5000;
 function avisosLista() {
   if (!S.avisos) { try { S.avisos = JSON.parse(sessionStorage.getItem(AVISOS_CLAVE) || '[]'); } catch { S.avisos = []; } }
   return S.avisos;
 }
 /* estado: un aviso de los que no caducan (keep: la grabación cortada, el disco…), que se vuelve a anunciar al recargar
-   la página; si ya está en la lista, no se apunta otra vez (revisiones 1 y 2, P2-6 y P2-2). Lo demás que se repite
-   seguido suma «N veces» */
+   la página; si ya está en la lista, no se apunta otra vez (revisiones 1 y 2, P2-6 y P2-2). Si vuelve en la misma
+   carga (el disco en otra grabación, otro «sigue sin responder»), pasa arriba con la hora de ahora, sin sumar. Lo
+   demás que se repite seguido suma «N veces» */
+const avisosDeEstaCarga = new Set();
 function apuntarAviso(html, estado) {
   const l = avisosLista(), u = l[l.length - 1], t = Date.now();
-  if (estado && l.some(x => x.html === html)) return;
+  if (estado) {
+    const i = l.findIndex(x => x.html === html), otraVez = avisosDeEstaCarga.has(html);
+    avisosDeEstaCarga.add(html);
+    if (i >= 0 && !otraVez) return;  // el mismo, anunciado otra vez al recargar
+    if (i >= 0) { const [x] = l.splice(i, 1); x.t = t; l.push(x); return guardarAvisos(l); }
+  }
   if (u && u.html === html) { u.t = t; u.n = (u.n || 1) + 1; } else l.push({ html, t });
+  guardarAvisos(l);
+}
+/* un aviso que cambia de texto (un corte que pasa de «Intentando seguir…» a lo que pasó): el de ahora, con su hora */
+function cambiarAviso(viejo, nuevo) {
+  const l = avisosLista(), i = l.findIndex(x => x.html === viejo);
+  if (i < 0) return;
+  const [x] = l.splice(i, 1);
+  if (!l.some(y => y.html === nuevo)) l.push(Object.assign(x, { html: nuevo, t: Date.now() }));
+  avisosDeEstaCarga.add(nuevo);
+  guardarAvisos(l);
+}
+function guardarAvisos(l) {
   S.avisos = l.slice(-AVISOS_MAX);
   try { sessionStorage.setItem(AVISOS_CLAVE, JSON.stringify(S.avisos)); } catch { /* sin almacenamiento */ }
   if (!$('#jobsPanel').classList.contains('hidden')) renderJobsPanel();
 }
 /* El texto técnico del último 500 que vio api(), plegado en «Detalle», para el aviso que dice su frase justo después (el
-   catch de esa petición). Pasados 5 s, o ya contado, no se pega a otro aviso. */
+   catch de esa petición). Pasados 5 s, o ya contado, no se pega a otro aviso. Es el plan B: el aviso que recibe el
+   error (toast(err, 'err')) lleva el «Detalle» de ESE error, aunque haya llegado otro 500 después. */
 function detalleInternoHtml(html) {
   const f = falloInternoUltimo;
   if (!f || Date.now() - f.t > 5000 || !html.includes(esc(f.frase))) return '';
   falloInternoUltimo = null;
-  return `<details class="toast-det"><summary>Detalle</summary><div class="toast-tec">${esc(f.detalle)}</div></details>`;
+  return detalleHtml({ interno: true, detalle: f.detalle });
+}
+/* Lo mismo para lo que pinta la frase de un error fuera de un aviso («Ahora» de Hoy, la tarjeta de subir…): con un
+   500 (err.interno), su texto técnico plegado en «Detalle»; si no, nada */
+function detalleHtml(err) {
+  return err && err.interno && err.detalle
+    ? `<details class="toast-det"><summary>Detalle</summary><div class="toast-tec">${esc(err.detalle)}</div></details>` : '';
 }
 function abrirCola() {
   const p = $('#jobsPanel');
@@ -3254,13 +3318,23 @@ function pilaOrden() {
   mas.textContent = `${n} ${n === 1 ? 'aviso más' : 'avisos más'} · Ver en la Cola`;
   pila[pila.length - 1].before(mas);
 }
-function toast(html, kind = '', onclick, keep) {
-  const err = kind === 'err', fijo = keep === true || (err && keep !== false), box = $('#toasts');
-  if (err) { html += detalleInternoHtml(html); apuntarAviso(html, keep === true); }
+function toast(html, kind = '', onclick, keep, estado) {
+  const err = kind === 'err';
+  let det = null;  // toast(error, 'err'): su frase y, si es un 500, su «Detalle» (no el del último que llegó)
+  if (typeof html !== 'string') {
+    const e = html;
+    html = esc((e && e.message) || String(e));
+    det = detalleHtml(e);
+    if (falloInternoUltimo && falloInternoUltimo.err === e) falloInternoUltimo = null;  // ya contado
+  }
+  if (err && keep === undefined && !S.latido.fallos && html.startsWith(esc(`${APP_NAME} no responde`))) keep = false;
+  const fijo = keep === true || (err && keep !== false), box = $('#toasts');
+  if (err) { html += det ?? detalleInternoHtml(html); apuntarAviso(html, keep === true || estado === true); }
   if (fijo) $$('.toast.fijo', box).forEach(t => { if (t.dataset.k === html) t.remove(); });
   const el = document.createElement('div');
   el.className = 'toast ' + kind + (fijo ? ' fijo' : '') + (keep === true ? ' keep' : fijo ? ' pila' : '');
   el.dataset.k = html;
+  el.dataset.t = Date.now();
   el.innerHTML = html + (fijo ? TOAST_X : '');
   const quitar = () => { el.remove(); if (fijo) pilaOrden(); };
   el.onclick = e => {
@@ -3329,7 +3403,7 @@ function avisoError(msg) {
 window.addEventListener('error', e => avisoError(e.message || (e.error && e.error.message)));
 window.addEventListener('unhandledrejection', e => {
   const r = e.reason;  // un fallo de api() sin catch ya es una frase para ti («Tenca no responde», «Algo ha fallado…»)
-  if (r && (r.interno || r.noResponde)) return toast(esc(r.message), 'err');
+  if (r && (r.interno || r.noResponde)) return toast(r, 'err');
   avisoError((r && r.message) || r);
 });
 
@@ -3344,7 +3418,7 @@ async function init() {
     setConfig(await api('/api/config'));
     clearInterval(lento);
     if (otraVersion(S.config)) { main.innerHTML = otraVersionHtml(S.config); return; }
-    if (S.config.settings_broken) toast(settingsBrokenHtml(S.config.settings_broken), 'err', openSettings);
+    if (S.config.settings_broken) toast(settingsBrokenHtml(S.config.settings_broken), 'err', openSettings, undefined, true);
     const r = await api('/api/tree');
     S.version = r.version;
     indexTree(r.tree);
@@ -3365,7 +3439,7 @@ addEventListener('DOMContentLoaded', init);  // tras cargar tambien notas.js
 export {
   $, $$, aDate, AJ_GUARDA, allAudios, api, APP_NAME, ask, audio, avisoOutlookHtml, avisoResumenLocalHtml, avisosLista,
   clockNow,
-  closeModal, copy, copyRich, DIA, enc, errorInterno, esc, estDuration, flatFolders, fmtClock, fmtDur, fmtSize, fold,
+  closeModal, copy, copyRich, detalleHtml, DIA, enc, errorInterno, esc, estDuration, flatFolders, fmtClock, fmtDur, fmtSize, fold,
   folderName, folderOpts, foldMap, franja, fullTitle, go, hlTerms, href, I, isActive, isLive, jobFor, LANGS,
   langSelect, lastJobFor, lastTxJobFor, linkFolder, liveAudios, liveBanner, liveFit, liveJob, loadAudio,
   loadTranscript, longTitle, main, md, MES, nfc, nodeName, onWindowClosing, openModal, openNewFolder, openRec,

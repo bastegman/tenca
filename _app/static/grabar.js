@@ -6,7 +6,7 @@
 // orden de arranque: este fichero se evalúa justo después de configurar.js (la cadena, en main.js)
 import { faltaModeloHtml, modeloNombre } from './configurar.js';
 import {
-  $, $$, api, APP_NAME, closeModal, copy, errorInterno, esc, fmtSize, fold, folderName, folderOpts, go, hlTerms, I,
+  $, $$, api, APP_NAME, closeModal, copy, detalleHtml, errorInterno, esc, fmtSize, fold, folderName, folderOpts, go, hlTerms, I,
   LANGS, linkFolder, liveFit, MES, nfc, openModal, openSettings, pollJobs, pollRec, recDialog, recDialogPoner,
   refreshTree, S, setConfig, stopRec, termsOf, toast,
 } from './app.js';
@@ -92,7 +92,8 @@ async function grMontar(d) {
   const g = G;
   // a la vez: dispositivos (medidores), listas de vocabulario y la reunión en curso (Teams y, si está activado,
   // Outlook). La tarjeta espera a la reunión como mucho 2 s y se rellena una sola vez (D4)
-  const devs = api('/api/rec/devices').then(r => { g.devs = r; }).catch(err => { g.devsErr = err.message; });
+  const devs = api('/api/rec/devices').then(r => { g.devs = r; })
+    .catch(err => { g.devsErr = err.interno && err.detalle ? `${err.message}: ${err.detalle}` : err.message; });
   const voc = loadVocab(S.config.language ?? 'es-en');
   const reunion = api('/api/reunion/actual').then(r => r?.sugerencia || {}).catch(() => ({}));
   await Promise.race([reunion, new Promise(r => setTimeout(r, 2000))]);
@@ -130,7 +131,7 @@ function grPedir(extra = {}) {
     grPintar();
   }).catch(err => {
     if (G !== g || seq !== g.seq) return;
-    $('#grFilas', g.d).innerHTML = `<div class="notice">${esc(err.message)}</div>`;
+    $('#grFilas', g.d).innerHTML = `<div class="notice">${esc(err.message)}${detalleHtml(err)}</div>`;
   });
   g.pendiente = p;
   return p;
@@ -384,7 +385,7 @@ async function grListo(k) {
       const cfg = await api('/api/config');
       setConfig(cfg);
       toast(alc === 'proyecto' ? `Guardado para todas las reuniones de <b>${esc(grProyecto(g.plan))}</b>` : 'Guardado en Ajustes › Al grabar: vale para todas las reuniones');
-    } catch (err) { toast(esc(err.message), 'err'); }
+    } catch (err) { toast(err, 'err'); }
   }
   grCerrarPanel();
   await grPedir();
@@ -572,7 +573,7 @@ async function grEmpezar() {
     await refreshTree(true);
     pollRec(); pollJobs(true);
     go('a', r.path);
-  } catch (err) { S.recLocal = false; toast(esc(err.message), 'err'); b.disabled = false; }
+  } catch (err) { S.recLocal = false; toast(err, 'err'); b.disabled = false; }
 }
 
 /* ---------------------------------------------------------------- «Subir audio» (09/11/2026) */
@@ -817,7 +818,7 @@ async function sbSubir() {
       hechos.push(await sbEnviar(`/api/subir?${q}`, it.file, frac => { if (G === g) sbProgreso(b, i, items.length, frac); }, g));
     } catch (err) {
       if (err.cancelada) break;
-      fallidos.push({ it, msg: err.message });
+      fallidos.push({ it, msg: err.message, det: detalleHtml(err) });
     }
   }
   g.enviando = false;
@@ -828,7 +829,7 @@ async function sbSubir() {
     $('span', b).textContent = etiqueta;
     b.disabled = false;
     const e = $('#sbError', g.d);
-    e.innerHTML = fallidos.map(f => esc(f.msg)).join('<br>');
+    e.innerHTML = fallidos.map(f => esc(f.msg) + (f.det || '')).join('<br>');
     e.classList.remove('hidden');
     ($('#grNombre', g.d) || b).focus();  // Intro reintenta
     return;
@@ -848,7 +849,7 @@ async function sbSubir() {
     // la tarjeta sigue abierta con los que han fallado y su motivo, para elegir otro o cambiar algo
     abrirSubir(null, { seguir: true });
     const e = $('#sbError');
-    if (e) { e.innerHTML = fallidos.map(f => esc(f.msg)).join('<br>'); e.classList.remove('hidden'); }
+    if (e) { e.innerHTML = fallidos.map(f => esc(f.msg) + (f.det || '')).join('<br>'); e.classList.remove('hidden'); }
     return;
   }
   if (abierta) closeModal(true);

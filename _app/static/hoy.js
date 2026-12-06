@@ -19,7 +19,7 @@
 // orden de arranque: este fichero se evalúa justo después de reunion.js (la cadena, en main.js)
 import './reunion.js';
 import {
-  $, $$, aDate, allAudios, api, APP_NAME, avisoOutlookHtml, avisoResumenLocalHtml, closeModal, esc, estDuration,
+  $, $$, aDate, allAudios, api, APP_NAME, avisoOutlookHtml, avisoResumenLocalHtml, closeModal, detalleHtml, esc, estDuration,
   fmtClock, fmtDur, go, I, isLive, jobFor, LANGS, lastTxJobFor, liveAudios, liveBanner, main, MES, nfc, openModal,
   openRec, openSettings, pad, pollJobs, pollRec, refreshTree, refreshView, renderView, S, statusOf, submitTx, toast,
 } from './app.js';
@@ -185,7 +185,7 @@ function hoyCargar(refrescar, otraVez, abrir) {
       HOY.leyendo++;
       HOY.leerTimer = setTimeout(() => hoyCargar(), esperando ? 2000 : 3000);
     } else HOY.leyendo = 0;
-  }).catch(err => { HOY.error = err.message; }).finally(() => {
+  }).catch(err => { HOY.error = err.message; HOY.errorDet = detalleHtml(err); }).finally(() => {
     HOY.cargando = null;
     const otra = HOY.otraVez;
     HOY.otraVez = false;
@@ -238,7 +238,7 @@ function hoyUltimaHtml(u) {
 function hoyAhoraHtml() {
   if (S.rec?.recording) return '';  // grabando: arriba está el directo (liveBanner)
   const d = HOY.datos, p = hoyPlan(), now = new Date();
-  if (!d) return `<section class="card hoy-ahora vacio" aria-busy="true"><div class="ha-txt"><div class="ha-kicker">Ahora</div><div class="muted">${HOY.error ? esc(HOY.error) : 'Mirando si estás en una reunión…'}</div></div></section>`;
+  if (!d) return `<section class="card hoy-ahora vacio" aria-busy="true"><div class="ha-txt"><div class="ha-kicker">Ahora</div><div class="muted">${HOY.error ? esc(HOY.error) + (HOY.errorDet || '') : 'Mirando si estás en una reunión…'}</div></div></section>`;
   const info = d.ahora;
   if ((!info || !p) && !allAudios().length) return '';  // sin reunión ni reuniones: lo dice «Graba tu primera reunión»
   if (!info || !p) {  // sin reunión: «Grabar» abre la tarjeta para ponerle nombre
@@ -291,7 +291,7 @@ function hoyCambio(el) {
     HOY.plan = plan;
     const ah = $('#hoyAhora');
     if (ah) { ah.innerHTML = hoyAhoraHtml(); $(`[data-hoy="${el.dataset.hoy}"]`, ah)?.focus(); }
-  }).catch(err => toast(esc(err.message), 'err'));
+  }).catch(err => toast(err, 'err'));
 }
 async function hoyGrabar(b) {
   if (S.rec?.recording) return toast('Ya hay una grabación en marcha.', 'err');
@@ -309,7 +309,7 @@ async function hoyGrabar(b) {
     await refreshTree(true);
     pollRec(); pollJobs(true);
     go('a', r.path);
-  } catch (err) { S.recLocal = false; toast(esc(err.message), 'err'); b.disabled = false; }
+  } catch (err) { S.recLocal = false; toast(err, 'err'); b.disabled = false; }
 }
 
 /* ---------------------------------------------------------------- «Ya ha empezado «X»» al parar */
@@ -353,7 +353,7 @@ async function hoySiguienteAccion(b) {
   if (b.dataset.sigAct === 'no') {
     hoySigNo = titulo;
     renderSiguiente();
-    try { await api('/api/rec/siguiente', { descartar: true }); pollRec(); } catch (err) { hoySigNo = null; toast(esc(err.message), 'err'); }
+    try { await api('/api/rec/siguiente', { descartar: true }); pollRec(); } catch (err) { hoySigNo = null; toast(err, 'err'); }
     return;
   }
   if (S.rec?.recording) return toast('Ya hay una grabación en marcha.', 'err');
@@ -368,7 +368,7 @@ async function hoySiguienteAccion(b) {
     if (r.path) go('a', r.path);
   } catch (err) {
     S.recLocal = false;
-    toast(esc(err.message), 'err');
+    toast(err, 'err');
     $$('[data-sig-act]').forEach(x => { x.disabled = false; });
     pollRec();
   }
@@ -520,7 +520,7 @@ async function hoyPendMarcar(t, hecha) {
     if (HOY.datos?.ultima?.path === t.path) hoyCargar(false, true);  // «La última vez: N tareas abiertas», al momento
     hoyPendPintar();
   } catch (err) {
-    toast(esc(err.message), 'err');
+    toast(err, 'err');
     hoyPendCargar(true);
   } finally { PEND.enviando.delete(t._k); }
 }
@@ -642,7 +642,7 @@ function hoyPreparar(c) {
         toast(r.preparada ? `Preparada: al grabar «${esc(c.subject)}» se usará esto` : `«${esc(c.subject)}» sin preparar: se grabará como siempre`);
         HOY.at = 0;
         hoyCargar(false, true);
-      } catch (err) { toast(esc(err.message), 'err'); b.disabled = false; }
+      } catch (err) { toast(err, 'err'); b.disabled = false; }
     });
   });
 }
@@ -687,7 +687,7 @@ async function hoyAccion(k, a) {
   if (k === 'voces') { S.tab = 'tx'; S.irQuien = a.path; return go('a', a.path); }  // al bloque «Quién habla» (B8)
   if (k === 'proyecto') return hoyElegirProyecto(a);
   if (k === 'resumir') {
-    try { await api('/api/summarize', { path: a.path }); toast('Resumiendo…'); pollJobs(true); } catch (err) { toast(esc(err.message), 'err'); }
+    try { await api('/api/summarize', { path: a.path }); toast('Resumiendo…'); pollJobs(true); } catch (err) { toast(err, 'err'); }
   }
 }
 main.addEventListener('click', e => {
