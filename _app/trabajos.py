@@ -931,6 +931,24 @@ class Jobs:
         except OSError as e:
             log(f"   no se pudo guardar {SIN_MEMORIA_JSON} ({e.__class__.__name__})")
 
+    def sin_memoria_moved(self, old, new, folder=False):
+        """La espera del reintento sigue a la reunión movida o renombrada (con folder, a las de dentro de la carpeta
+        `old`): con la ruta vieja ni se reintentaba (ya no está) ni frenaba «Borrar al terminar» (app_conservar)."""
+        def dest(k):
+            if k == old:
+                return new
+            if folder and k.startswith(old + "/"):
+                return new + k[len(old):]
+            return k
+        d = self._sin_memoria()
+        cambia = any(dest(k) != k for k in list(d["pend"]) + list(d["reintentando"]) + list(d["intentos"]))
+        if not cambia:
+            return
+        d["pend"] = {dest(k) for k in list(d["pend"])}
+        d["reintentando"] = {dest(k) for k in list(d["reintentando"])}
+        d["intentos"] = {dest(k): v for k, v in list(d["intentos"].items())}
+        self._sin_memoria_guardar()
+
     def reintentar_sin_memoria(self):
         """Del vigilante (cada pocos minutos): «Quién habla» de las reuniones en las que falló por falta de memoria,
         otra vez, si ahora hay memoria libre (como mucho VOCES_REINTENTOS_MEMORIA veces cada una). Antes el error se

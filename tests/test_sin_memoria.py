@@ -3,11 +3,13 @@
 cuando el PC vuelve a tenerla, sin cerrar y abrir Tenca:
 - «Quién habla» que falló con «bad allocation» se vuelve a pedir (como mucho dos veces) en cuanto hay memoria libre;
 - la tanda de huellas por rehacer que se dejó tras 1 h sin memoria se retoma pasados 30 min si ya la hay."""
+import json
+import os
 import types
 import unittest
 from unittest import mock
 
-from support import bare_jobs, server  # noqa: F401  (pone _app en sys.path)
+from support import TempTree, bare_jobs, server  # noqa: F401  (pone _app en sys.path)
 import app_voces  # noqa: E402
 import trabajos  # noqa: E402
 
@@ -107,3 +109,57 @@ class RehacerRendidaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SinMemoriaMovidaTests(TempTree):
+    """La espera del reintento sigue a la reunión movida o a su carpeta renombrada: con la ruta vieja ni se reintentaba
+    (ya no está) ni frenaba «Borrar al terminar» (app_conservar._voces_por_reintentar)."""
+
+    def setUp(self):
+        super().setUp()
+        from test_carpetas import make_app
+        self.wav("Alfa/2026-11-07 10-05-09 - Comité.wav")
+        self.write("Alfa/2026-11-07 10-05-09 - Comité.txt", "hola\n")
+        os.makedirs(os.path.join(self.root, "Beta"))
+        self.rel = "Alfa/2026-11-07 10-05-09 - Comité.wav"
+        # el estado que dejó la versión anterior: en disco, con la ruta de entonces y un reintento a medias
+        with open(os.path.join(self.data_dir, trabajos.SIN_MEMORIA_JSON), "w", encoding="utf-8") as f:
+            json.dump({"pend": [self.rel], "reintentando": [], "intentos": {self.rel: 1, "Otra/x.wav": 2}}, f)
+        self.a = make_app(self)
+
+    def tearDown(self):
+        server.ALIASES.clear()
+        super().tearDown()
+
+    def guardado(self):
+        with open(os.path.join(self.data_dir, trabajos.SIN_MEMORIA_JSON), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_mover_la_reunion(self):
+        with mock.patch.object(server, "log"):
+            new = self.a.move({"path": self.rel, "folder": "Beta"})["path"]
+        self.assertEqual(new, "Beta/2026-11-07 10-05-09 - Comité.wav")
+        sm = self.a.jobs._sin_memoria()
+        self.assertEqual(sm["pend"], {new})
+        self.assertEqual(sm["intentos"], {new: 1, "Otra/x.wav": 2})
+        self.assertEqual(self.guardado()["pend"], [new])  # al cerrar y abrir Tenca, también
+        self.assertTrue(self.a._voces_por_reintentar(new))  # frena el borrado del audio en su sitio nuevo
+        self.assertFalse(self.a._voces_por_reintentar(self.rel))
+
+    def test_renombrar_su_carpeta(self):
+        with mock.patch.object(server, "log"):
+            self.a.rename_folder({"path": "Alfa", "name": "Gamma"})
+        new = "Gamma/2026-11-07 10-05-09 - Comité.wav"
+        self.assertEqual(self.a.jobs._sin_memoria()["pend"], {new})
+        self.assertEqual(self.guardado()["intentos"], {new: 1, "Otra/x.wav": 2})
+        self.assertTrue(self.a._voces_por_reintentar(new))
+
+    def test_se_reintenta_con_la_ruta_nueva(self):
+        pedidas = []
+        self.a.jobs.submit_voices = lambda rel, auto=False: pedidas.append(rel)
+        self.a.jobs.voices_on = lambda: True
+        with mock.patch.object(server, "log"):
+            new = self.a.move({"path": self.rel, "folder": "Beta"})["path"]
+        with mock.patch.object(trabajos.carga, "poca_memoria", return_value=False), mock.patch.object(trabajos, "log"):
+            self.assertEqual(self.a.jobs.reintentar_sin_memoria(), 1)
+        self.assertEqual(pedidas, [new])
