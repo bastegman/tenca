@@ -16,7 +16,7 @@ import voices
 from biblioteca import Transcripts
 from carpetas import display_rel
 from common import ApiError, log, log_exc, save_text
-from rutas import DATA_DIR, alias_of, rel_of, safe
+from rutas import DATA_DIR, LINKS, ROOT, alias_of, rel_of, safe
 
 
 MUESTRA_S = 5.0  # «Oír» una voz: unos segundos de ella sola
@@ -95,6 +95,16 @@ def muestra_de(data, h, largo=MUESTRA_S):
     # un trozo suelto de menos de 1 s no se entiende: entonces, el tramo mas largo aunque se oiga a otro a la vez
     a, b = max([x for x in libres if x[1] - x[0] >= 1.0] or mios, key=lambda x: x[1] - x[0])
     return {"inicio": round(a, 2), "fin": round(min(b, a + largo), 2)}
+
+
+def _legible(path):
+    """True si la carpeta se puede leer (lo que hace scan() al recorrerla: si falla, la deja vacia)."""
+    try:
+        with os.scandir(path) as it:
+            next(it, None)
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
 
 
 class Voces:
@@ -255,6 +265,10 @@ class Voces:
         # y las que estan de algun modo (en la nube, grabandose, con el audio en la papelera): una huella cuya reunion
         # no esta en ningun sitio deja de buscarse pasado un tiempo (voices.SIN_REUNION_DIAS); estas, no
         en_biblioteca = {a.get("name") or os.path.basename(a.get("path") or "") for a in list(self.library.flat)}
+        # con una carpeta de reuniones que no se puede leer (un disco externo, OneDrive sin montar), la reunion que no
+        # sale puede estar ahi: mientras tanto no cuenta como «sin su reunion» (no se sabe si esta)
+        existe = en_biblioteca.__contains__ if all(map(_legible, [ROOT] + [
+            (lk or {}).get("path") for lk in list(LINKS.values())])) else None
         cortadas = []
 
         def buscar(nombre):
@@ -294,7 +308,7 @@ class Voces:
         res = {"rehechas": 0, "sin_audio": 0, "fallidas": 0, "corregidas": 0}
         for _ in range(3):  # lo que se corto por una grabacion, otra vez al terminarla (una vuelta mas, como mucho dos)
             del cortadas[:]
-            r = voices.rehacer_huellas(v, buscar, calcular, cancelled, existe=en_biblioteca.__contains__)
+            r = voices.rehacer_huellas(v, buscar, calcular, cancelled, existe=existe)
             res = dict(r, rehechas=res["rehechas"] + r["rehechas"])
             if not cortadas or cancelled():
                 break
