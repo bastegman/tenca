@@ -773,7 +773,9 @@ class Grabar:
             if not (c["sigue"] and not c["continuacion"]):
                 return False
             self.cortes.cambiar(c["id"], sigue=False, error="parada a mano")
-        elif not (r.on_end and not r.stopping):  # ni cortada ni a punto de apuntarse como cortada
+        elif not (r.on_end and not r.stopping and not getattr(r, "apuntado", True)):
+            # ni cortada ni a punto de apuntarse como cortada (una ya apuntada cuyo corte caducó o salió de la lista
+            # es una grabación muerta: no hay nada que cancelar y el atajo graba)
             return False
         self._sin_seguir = r  # tambien si el corte aun no se ha apuntado: _rec_terminada ya no sigue
         log("■ Parada a mano antes de seguir en la continuación")
