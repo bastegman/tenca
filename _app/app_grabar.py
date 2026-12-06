@@ -26,7 +26,7 @@ from carpetas import (display_rel, fecha_subida, fit_meeting_dir, free_dir, por_
 # el plan la busca con globals().get (la regla de la rama de carpetas), como rec_folder_origin: tiene que estar aqui
 from carpetas import meeting_dir_preview  # noqa: F401
 from common import APP_NAME, ApiError, clean_name, log, log_exc
-from instancia import open_ui
+from instancia import open_ui, traer_edge
 from listas import (LIVE_PRESETS, SIN_AUDIO, _con_o_sin, _norm_dir, _project_dir, ajustes_previstos, check_perfil,
                     find_vocab, list_vocab, perfil_de, perfil_folder, read_vocab, update_perfil)
 import pistas
@@ -885,8 +885,9 @@ class Grabar:
         log(f"   tarjeta de grabar pedida desde {'el aviso flotante' if b.get('origen') == 'aviso' else 'fuera'}")
         vista = getattr(self, "ui_vista", None)
         if WINDOW is None and vista is not None and time.monotonic() - vista < self.UI_VIVA_S:
-            # sin ventana propia (Edge) pero con la interfaz abierta y sondeando: abre ella la tarjeta, sin otro Edge
-            return {"ok": True, "abierta": True, "tarjeta": self.tarjeta_pedida["seq"]}
+            # sin ventana propia (Edge) pero con la interfaz abierta y sondeando: abre ella la tarjeta, sin otro Edge;
+            # su ventana, delante si Windows deja (el aviso que se acaba de pulsar cede el permiso)
+            return {"ok": True, "abierta": True, "delante": traer_edge(), "tarjeta": self.tarjeta_pedida["seq"]}
         return dict(self.mostrar({}), tarjeta=self.tarjeta_pedida["seq"])
 
     def tema_del_plan(self, st=None):

@@ -493,7 +493,7 @@ class Aviso:
             if r.get("recording"):  # alguien se adelantó (Ctrl+Alt+R): ya no hay nada que elegir
                 return self.root.after(0, lambda: self.cerrar("grabando"))
             self.datos = {"tarjeta": r.get("tarjeta")}
-            if r.get("abierta"):  # sin ventana propia (Edge): la app no puede ponerse delante sola; se dice
+            if r.get("abierta") and not r.get("delante"):  # sin ventana propia (Edge) y sin poder traerla: se dice
                 self.root.after(0, lambda: self.sub(f"La tarjeta está abierta en {APP_NAME}", C["ok"]))
                 return self.root.after(2500, lambda: self.cerrar("elegir"))
             self.root.after(0, lambda: self.cerrar("elegir"))
