@@ -35,7 +35,7 @@ import uuid
 import numpy as np
 
 import pistas
-from common import log, protect, read_text, unprotect, write_bytes
+from common import log, protect, read_text, secreto_no_disponible, unprotect, write_bytes
 
 # Modelo de huellas desde el 15/11/2026 (review del 14/11, punto 36): CAM++ zh_en de 3D-Speaker (Apache 2.0). Medido
 # con scripts/banco_voces.py + scripts/eval_voces.py: series del AMI de 2 h, reuniones montadas de 6-8 voces en español
@@ -1304,6 +1304,7 @@ class Voices:
 
     def __init__(self, path):
         self.path, self.lock, self.error = path, _candado(path), None
+        self.solo_lectura = None  # el Llavero no contesto al abrirlo: el fichero esta bien y save() no lo pisa
         self.data = json.loads(json.dumps(self.EMPTY))
         with self.lock:
             self._load(path)
@@ -1326,6 +1327,12 @@ class Voices:
             self.data.update(saved)
         except Exception as e:  # no se pisa: se aparta y se empieza de cero
             self.error = f"{e.__class__.__name__}: {e}"
+            if secreto_no_disponible(e):  # macOS: el Llavero no contesta ahora (bloqueado, aviso denegado). El fichero
+                # esta bien: ni se aparta ni se pisa (save() se niega) y se vuelve a leer en la siguiente carga
+                self.solo_lectura = self.error
+                log(f"   voces.json no se pudo descifrar ahora ({self.error}); se deja como está y sin guardar "
+                    "cambios hasta el próximo arranque")
+                return
             if path != self.path:  # la copia tampoco se lee: se deja donde esta (no pisa un .ilegible)
                 log(f"   voces.json.bak no se pudo leer ({self.error}); se empieza de cero")
                 return
@@ -1415,6 +1422,12 @@ class Voices:
         Un .tmp propio por escritura y la copia .bak copiando (no moviendo): voces.json nunca falta, ni con dos
         escrituras a la vez (antes, dos Voices() a la vez podian dejar solo el .bak; revision 2 de motor-lote1)."""
         with self.lock:
+            # abierto sin poder descifrarlo: guardar pisaria las huellas de disco con lo de memoria (vacio al abrir; un
+            # olvidar de una persona creada despues lo dejaria vacio y borraria las copias). Solo forget_all lo quita
+            if self.solo_lectura:
+                log(f"   voces.json no se guarda: no se pudo descifrar al abrirlo ({self.solo_lectura}); "
+                    "se conserva el de disco")
+                return
             body = protect(json.dumps(self.data, ensure_ascii=False).encode("utf-8"))
             tmp = f"{self.path}.{os.getpid()}.{threading.get_ident()}.tmp"
             try:
@@ -1610,6 +1623,7 @@ class Voices:
     def forget_all(self):
         with self.lock:
             self.data["personas"] = []
+            self.solo_lectura = None  # olvidar todas tambien con el Llavero sin contestar: borrar es lo que se pide
             self.save(backup=False)
 
 

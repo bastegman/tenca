@@ -35,6 +35,7 @@ except ImportError:  # pragma: no cover
     sync_playwright = None
 
 ACTIVO = os.environ.get("CHULETA_E2E_PROCESADO") == "1"
+EQUIPO = "Mac" if sys.platform == "darwin" else "PC"  # en Mac la interfaz dice «este Mac» (test_mac_textos.py)
 FRASE = ("Hello, this is a test of the meeting notes application. We are checking that the transcription works on "
          "this computer.")
 GROQ_TEXTO = " This is the fake Groq transcription."
@@ -394,7 +395,7 @@ class TresModosE2E(unittest.TestCase):
         pg.keyboard.press("Escape")
         rel, motor, job, etapas = self.directo("Directo local")
         self.foto("1-directo-local")
-        self.assertEqual(motor, "en este PC · Whisper medium")
+        self.assertEqual(motor, f"en este {EQUIPO} · Whisper medium")
         self.assertNotIn("groq", pg.text_content(".lh-label").lower())
         self.assertEqual((job["preset"], job["engine"]), ("medium", "live"))
         t = self.esperar_texto(rel, "test", 300)
@@ -491,9 +492,9 @@ class TresModosE2E(unittest.TestCase):
         self.assertIn("Claude Code falso", json.dumps(s, ensure_ascii=False))
         rel, motor, job, _ = self.directo("Directo con Claude")
         self.foto("2-directo-claude")
-        self.assertEqual(motor, "en este PC · Whisper medium")  # Claude no transcribe: Whisper en el PC
+        self.assertEqual(motor, f"en este {EQUIPO} · Whisper medium")  # Claude no transcribe: Whisper en el PC
         # la línea del modo (configurar.js, 07/11/2026) dice dónde se transcribe y quién resume
-        self.assertIn("Se transcribe en este PC (Normal) y al terminar la resume Claude con tu cuenta",
+        self.assertIn(f"Se transcribe en este {EQUIPO} (Normal) y al terminar la resume Claude con tu cuenta",
                       pg.inner_text("#lHero [data-modo-linea]"))
         self.assertNotIn("groq", pg.text_content(".lh-label").lower())
         self.esperar_texto(rel, "test", 300)

@@ -172,6 +172,12 @@ DIAG_LINES = (
     "  Carpeta: {t}",
     f"  Apagar: Ajustes > Apagar {APP_NAME} (con consola, también cerrándola o Ctrl+C).",
     "   sin DPAPI fuera de Windows: los secretos se guardan en claro (plain:base64)",
+    # el Llavero (macOS) o DPAPI fallan al guardar o al leer (common.protect, ajustes.Store, voices.Voices)
+    "   DPAPI no disponible ({e}): los secretos se guardan en claro (plain:base64)",
+    "   Llavero no disponible ({e}): los secretos se guardan en claro (plain:base64)",
+    "   no se pudo descifrar {k} de settings.json ahora ({e}): se conserva cifrada hasta el próximo arranque",
+    "   voces.json no se pudo descifrar ahora ({e}); se deja como está y sin guardar cambios hasta el próximo arranque",
+    "   voces.json no se guarda: no se pudo descifrar al abrirlo ({e}); se conserva el de disco",
     "modelo {m} precargado para el directo en {n} s",
     "modelo {m} precargado para la cola en {n} s",
     "no se pudo precargar {m}: {e}",

@@ -146,6 +146,7 @@ class DatosTests(unittest.TestCase):
 
 
 # ----------------------------------------------------------------------------- secretos
+@unittest.skipIf(sys.platform == "win32", "en Windows los secretos son DPAPI y las rutas llevan \\")
 class SecretosTests(ConLlaveroFalso):
     def test_ida_y_vuelta_con_una_sola_clave(self):
         s1 = common.protect("gsk_secreto")
@@ -449,6 +450,7 @@ class MemoriaTests(unittest.TestCase):
 
 
 # ----------------------------------------------------------------------------- Claude Code
+@unittest.skipIf(sys.platform == "win32", "en Windows los secretos son DPAPI y las rutas llevan \\")
 class ClaudeMacTests(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp(prefix="tenca-claude-")

@@ -24,7 +24,7 @@ from biblioteca import (IDIOMA_RE, NOTE_KEYS, PARTICIPANTES_ORIGENES, clean_icon
                         public_transcript, temas, with_theme_id)
 import conservar
 from carpetas import backup_dir, por_reunion, project_folders_resolved, rec_folder_origin
-from common import APP_NAME, ApiError, fold, log, log_exc, parse_srt, read_text, save_text
+from common import APP_NAME, ApiError, estado_secretos, fold, log, log_exc, parse_srt, read_text, save_text
 from diagnostico import DIAG_FREE, DIAG_MODELS, diag_line, masked, scrub
 from listas import _norm_dir, find_vocab, perfil_de, root_names, theme_vocab
 from paquete import (DONAR_URL, RELEASES_URL, REPO_URL, TENCA_URL, comparar_version, license_name, open_dir,
@@ -115,6 +115,7 @@ class Reuniones:
                 "Ajustes corregidos al arrancar: " + (", ".join(corregidos) or "ninguno"),
                 self.despierto.estado() if hasattr(self, "despierto") else "PC despierto: sin datos",
                 carga.diagnostico(),  # hilos de CPU y memoria libre: un portatil justo se ve aqui (16/11/2026)
+                estado_secretos(),  # secretos guardados en claro porque DPAPI o el Llavero fallaron
                 *fallos.diagnostico(DATA_DIR), *informe.diagnostico(3),
                 "", f"server.log (últimas 30 líneas; lo que no es técnico va como {DIAG_FREE}):",
                 *map(diag_line, lines)]
@@ -175,6 +176,8 @@ class Reuniones:
                           if cloud["has_key"] and getattr(self.jobs, "cloud", None) is not None else None)
         return {"root": ROOT, "root_name": root_name(), "root_names": root_names(), "version": VERSION,
                 "app_name": APP_NAME, "window": WINDOW is not None, "config_rev": self.settings.rev,
+                # textos de la interfaz segun el sistema (app.js, txtPlat): en Mac, ⌘K, «este Mac», Papelera y Finder
+                "plataforma": {"darwin": "mac", "win32": "windows"}.get(sys.platform, "otro"),
                 "acerca": {"licencia": license_name(), "repo": REPO_URL, "datos": DATA_DIR, "donar": DONAR_URL,
                            "tenca": TENCA_URL},
                 "presets": presets, "providers": engines.PROVIDERS, "cloud": cloud,

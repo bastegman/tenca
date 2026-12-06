@@ -71,6 +71,9 @@ MODOS = ("con_salida", "solo_tap")
 # unos cascos Bluetooth en modo llamada dejan la salida a 16 kHz, y un tono agudo no pasaria. El tap lo ve como
 # muestras no nulas (en float, sin redondeo a cero). Se queda en la pista del sistema a -60 dBFS: no se oye.
 TONO_HZ, TONO_DBFS, TONO_S, TONO_FUNDIDO_S = 40.0, -60.0, 0.1, 0.025
+# Lo que llega al tap mientras puede estar llegando el tono y no pasa de aqui (12 dB por encima del tono) es el tono
+# propio: prueba que el tap ve lo que suena, pero no que suene nada mas, y no se graba (FuenteSistema._es_tono)
+TONO_TECHO = 4 * 10 ** (TONO_DBFS / 20)
 
 ESTADOS_MICRO = {0: "sin_decidir", 1: "restringido", 2: "denegado", 3: "autorizado"}  # AVAuthorizationStatus
 
@@ -358,13 +361,20 @@ class Tono:
             from soundcard import coreaudio as ca
             x = senal_tono()
             with ca.default_speaker().player(samplerate=SR, blocksize=FuenteSistema.BLOQUE) as p:
-                p.play(x, wait=False)  # wait=True espera sin tope a que la unidad se lo lleve
+                # inicio antes de play: el tap podria entregar el tono antes de que este hilo vuelva de play(), y quien
+                # lee necesita inicio para reconocerlo como el tono propio
                 self.inicio = time.monotonic()
+                p.play(x, wait=False)  # wait=True espera sin tope a que la unidad se lo lleve
                 time.sleep(TONO_S + 0.2)  # que suene entero antes de parar la unidad
         except Exception as e:
             self.error = f"{e.__class__.__name__}: {e}"[:200]
         finally:
             self.fin = True
+
+    def puede_llegar(self, ahora, margen):
+        """¿Puede estar llegando ahora este tono al tap? Desde que empieza a sonar hasta TONO_S + margen despues (lo
+        que tarde el tap en entregarlo)."""
+        return self.inicio is not None and ahora - self.inicio <= TONO_S + margen
 
 
 def _hay_datos(r):
@@ -418,10 +428,14 @@ class FuenteSistema(recorder.Source):
         self.suena = []      # ultimos procesos con salida abierta vistos (para el log)
         self.canales = 2     # canales del agregado que son el tap (canales_del_tap)
         self.prueba = None   # {"tono": Tono, "motivo": "inicio"/"sospecha"/"atasco", "n": muestras leidas}
+        self.ultimo_tono = None  # el ultimo Tono emitido (su cola sigue llegando al tap despues de resolver la prueba)
+        self.tono_ok_tap = False  # este tap ya ha visto el tono propio: en este tap no hacen falta mas tonos
         self.tonos = []      # (motivo, visto o None si no valio) de cada prueba, para el log y la CI
         self.tono_roto = False
         self.rehecho_por_ceros = False  # una vez por episodio: el tap se rehace antes de concluir «sin permiso»
-        self.atasco_probado = self.atasco_rehecho = False  # con permiso ya visto: tap atascado, una vez por episodio
+        # con permiso ya visto: tap atascado, una vez por episodio. El episodio solo lo cierra el audio de verdad (o un
+        # tap nuevo por cambio de salida), nunca el tono propio
+        self.atasco_probado = self.atasco_rehecho = False
         self.reintento_s, self.proximo_reintento = self.REINTENTO_S, None
         self.sin_datos_s = self.SIN_DATOS_S
 
@@ -542,6 +556,7 @@ class FuenteSistema(recorder.Source):
         checked = ultimo = time.monotonic()
         pico, n = 0.0, 0
         self.prueba = None  # una prueba es de un tap: la de uno anterior (p. ej. sin datos) ya no vale
+        self.tono_ok_tap = False
         if self.permiso is not True and not self.tono_roto:
             self._probar("inicio")
         while not self.stopping:
@@ -552,6 +567,7 @@ class FuenteSistema(recorder.Source):
                 if id_salida() != salida:
                     self.rehechos += 1
                     self.tono_roto = False  # el tono pudo fallar por la salida de antes: con la nueva se reintenta
+                    self.atasco_probado = self.atasco_rehecho = False  # el tap nuevo tambien se puede atascar
                     self.log("audio del sistema: ha cambiado la salida predeterminada, se rehace el tap")
                     return "salida"
             por = self._vigilar(ahora)
@@ -569,8 +585,14 @@ class FuenteSistema(recorder.Source):
             if d.ndim == 1:
                 d = d[:, None]
             d = np.repeat(d, 2, axis=1) if d.shape[1] == 1 else d[:, :2]
-            self.push(d)
             pk = float(np.abs(d).max())
+            if pk > 0.0 and self._es_tono(pk, ahora):
+                # el tono propio: no se graba (el bloque solo lleva el tono y, como mucho, algo por debajo de
+                # TONO_TECHO) y para el detector de ceros cuenta como silencio. Bajo audio de verdad mas fuerte se
+                # queda, tapado: -60 dBFS a 40 Hz
+                d, pk = np.zeros_like(d), 0.0
+                self._tono_visto()
+            self.push(d)
             if self.prueba is not None and self.prueba["tono"].inicio is not None:
                 self.prueba["n"] += len(d)
             if pk > 0.0:
@@ -583,16 +605,33 @@ class FuenteSistema(recorder.Source):
         return None
 
     def _probar(self, motivo):
-        self.prueba = {"tono": Tono(), "motivo": motivo, "n": 0}
+        self.ultimo_tono = Tono()
+        self.prueba = {"tono": self.ultimo_tono, "motivo": motivo, "n": 0}
+
+    def _es_tono(self, pk, ahora):
+        """¿Es el tono propio lo que acaba de llegar? Mientras puede estar llegando y sin pasar de TONO_TECHO."""
+        t = self.ultimo_tono
+        return t is not None and pk <= TONO_TECHO and t.puede_llegar(ahora, self.VENTANA_S)
+
+    def _tono_visto(self):
+        """El tap ve el tono propio: hay permiso y este tap no esta atascado, pero eso no dice que suene nada mas. Asi
+        que no cierra el episodio de ceros: si lo cerrara, cada prueba dejaria lista la siguiente (en una llamada con
+        todos callados, un tono cada DetectorCeros.SEG sin fin). Y en este tap ya no se emiten mas tonos."""
+        self.tono_ok_tap = True
+        self._permiso_visto()
 
     def _hay_audio(self):
-        """Una muestra no nula: hay permiso (y el tap no esta atascado). Resuelve la prueba que hubiera."""
+        """Audio de verdad (una muestra no nula que no es el tono propio): hay permiso y el tap no esta atascado.
+        Resuelve la prueba que hubiera y cierra los episodios de ceros."""
+        self._permiso_visto()
+        self.rehecho_por_ceros = self.atasco_probado = self.atasco_rehecho = False
+
+    def _permiso_visto(self):
         if self.prueba is not None:
             self.tonos.append((self.prueba["motivo"], True))
             self.prueba = None
         antes = self.sin_permiso
         self.permiso, self.sin_permiso = True, False
-        self.rehecho_por_ceros = self.atasco_probado = self.atasco_rehecho = False
         self.reintento_s, self.proximo_reintento = self.REINTENTO_S, None
         if antes:
             self.log("audio del sistema: vuelve a llegar audio (hay permiso)")
@@ -659,8 +698,8 @@ class FuenteSistema(recorder.Source):
         self.detector = DetectorCeros(self.detector.seg)  # se vuelve a contar
         if self.sin_permiso or self.prueba is not None:
             return False
-        if self.permiso is True:  # el permiso ya se vio: solo puede ser un tap atascado (una prueba por episodio)
-            if not self.atasco_probado:
+        if self.permiso is True:  # el permiso ya se vio: solo puede ser un tap atascado (una prueba por episodio, y
+            if not (self.atasco_probado or self.tono_ok_tap):  # ninguna en un tap que ya ha visto el tono propio)
                 self.atasco_probado = True
                 self._probar("atasco")
             return False

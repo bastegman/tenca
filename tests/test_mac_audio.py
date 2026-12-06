@@ -590,16 +590,71 @@ class FuenteSistemaTests(unittest.TestCase):
 
     def test_llamada_callada_con_la_salida_abierta_no_es_sin_permiso(self):
         # todos callados (ceros) con la app de la reunion con la salida abierta: el tono propio si llega, hay permiso.
-        # Ni se rehace el tap ni se avisa, tampoco cuando el detector de ceros sospecha (se comprueba otra vez con tono)
+        # Ni se rehace el tap ni se avisa. Y el detector de ceros, que sigue sospechando (cada 0,2 s aqui, para ir
+        # rapido), no vuelve a probar con tono: el tono propio no cierra el episodio y este tap ya lo ha visto. Antes
+        # salia un tono tras otro sin fin (21 en 10 s de audio)
         f = Falsos(fuente=lambda i: np.zeros((480, 2), np.float32), pausa=0.001,
                    procesos=[(500, 4321, "com.example.reunion", True)])
         s = self.arrancar(f)
-        self.assertTrue(esperar(lambda: ("atasco", True) in s.tonos), s.tonos)
-        self.assertEqual(s.tonos[0], ("inicio", True))
+        s.detector = mac_audio.DetectorCeros(0.2)
+        self.assertTrue(esperar(lambda: f.lecturas >= 1000, tope=90), f.lecturas)  # 10 s de audio
+        self.assertEqual(s.tonos, [("inicio", True)])
+        self.assertEqual(len(f.tonos), 1)
         self.assertIs(s.permiso, True)
         self.assertFalse(s.sin_permiso)
         self.assertEqual(len(f.confs), 1)
         self.assertNotIn("sin_permiso", s.status())
+        self.assertFalse(any(x.startswith("⚠") for x in s.log_lineas), s.log_lineas)
+
+    def test_el_tono_propio_no_se_graba(self):
+        # el tono de prueba llega al tap (con permiso), pero a la linea de tiempo solo van ceros
+        picos = []
+        push = mac_audio.FuenteSistema.push
+
+        def mira(fuente, d, end=None):
+            picos.append(float(np.abs(d).max()))
+            return push(fuente, d, end)
+        f = Falsos(fuente=lambda i: np.zeros((480, 2), np.float32), limite=200, pausa=0.001,
+                   procesos=[(500, 4321, "com.example.reunion", True)])
+        with mock.patch.object(mac_audio.FuenteSistema, "push", mira):
+            s = self.arrancar(f)
+            self.assertTrue(esperar(lambda: f.lecturas >= 200 and s.permiso is True), s.tonos)
+        self.assertEqual(s.tonos, [("inicio", True)])
+        self.assertEqual(max(picos), 0.0)
+
+    def test_audio_de_verdad_por_encima_del_tono_si_se_graba(self):
+        # mas fuerte que TONO_TECHO no es el tono: se graba y cierra el episodio aunque caiga en su ventana
+        picos = []
+        push = mac_audio.FuenteSistema.push
+
+        def mira(fuente, d, end=None):
+            picos.append(float(np.abs(d).max()))
+            return push(fuente, d, end)
+        f = Falsos(fuente=lambda i: np.full((480, 2), 0.01, np.float32), limite=200, pausa=0.001)
+        with mock.patch.object(mac_audio.FuenteSistema, "push", mira):
+            s = self.arrancar(f)
+            self.assertTrue(esperar(lambda: f.lecturas >= 200 and s.permiso is True))
+        self.assertGreater(max(picos), 0.0105)  # el audio con el tono sumado, tal cual
+        self.assertGreater(min(picos), 0.0)     # ningun bloque borrado
+        self.assertFalse(s.tono_ok_tap)
+
+    def test_tap_nuevo_por_cambio_de_salida_se_prueba_una_vez(self):
+        # con permiso visto, se cambia de salida y el tap nuevo da ceros con la reunion abierta y sin ver el tono
+        # (atascado): una prueba «atasco», se rehace el tap una vez y no se avisa ni se vuelve a probar
+        f = Falsos(fuente=lambda i: np.zeros((480, 2), np.float32), pausa=0.001,
+                   procesos=[(500, 4321, "com.example.reunion", True)])
+
+        def cambia(i):
+            if i == 50:
+                f.salida, f.permiso = 11, False
+        f.al_leer = cambia
+        s = self.arrancar(f, check_s=0.0)
+        s.detector = mac_audio.DetectorCeros(0.2)
+        self.assertTrue(esperar(lambda: ("atasco", False) in s.tonos, tope=60), s.tonos)
+        n = f.lecturas
+        self.assertTrue(esperar(lambda: f.lecturas >= n + 600, tope=90))
+        self.assertEqual(s.tonos, [("inicio", True), ("atasco", False)])
+        self.assertEqual(len(f.confs), 3)  # el primero, el del cambio de salida y el que se rehace por el atasco
         self.assertFalse(any(x.startswith("⚠") for x in s.log_lineas), s.log_lineas)
 
     def test_sin_permiso_rehace_el_tap_cada_vez_mas_espaciado_y_se_recupera(self):

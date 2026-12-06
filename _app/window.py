@@ -896,6 +896,10 @@ class Window:
         quien decide si se oculta o, si es Windows quien cierra, se deja cerrar."""
         if self.quitting:
             return True
+        if MAC:  # quien cierra es macOS (cerrar la sesion, reiniciar): apagado limpio y se deja cerrar
+            import mac_ventana
+            if mac_ventana.salir_pedido(self._close_tray):
+                return True
         if not self.native:
             self._start_hide()
         return False

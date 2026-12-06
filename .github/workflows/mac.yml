@@ -68,6 +68,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           "$RUNNER_TEMP/venv-lock/bin/python" -m unittest discover -s tests -t tests -p test_mac_sistema.py -v
+          "$RUNNER_TEMP/venv-lock/bin/python" -m unittest discover -s tests -t tests -p test_mac_secretos.py -v
       - name: Ventana y barra de menus de verdad (interfaz, ocultar, SIGUSR1, Salir y muerte del lanzador)
         if: ${{ !cancelled() }}
         timeout-minutes: 10
@@ -97,6 +98,11 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 30
         run: bash mac/ci_e2e.sh "$RUNNER_TEMP/venv-e2e" "$RUNNER_TEMP/artefactos-e2e"
+      - name: Textos de Mac en la interfaz (Chromium sin ventana)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          "$RUNNER_TEMP/venv-e2e/bin/python" -m unittest discover -s tests -t tests -p test_mac_textos.py -v
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: ${{ !cancelled() }}
         with:

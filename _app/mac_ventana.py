@@ -18,6 +18,9 @@ lanzador Tenca.app (mac/lanzador): reabrir, salir y su muerte.
     con Cmd+Q del Dock o al cerrar la sesion, y espera 10 s) apagan limpio, como el fin de sesion de Windows.
   - Si muere el lanzador (lo matan, o se cae), el proceso pasa a ser hijo de launchd (os.getppid() deja de ser
     TENCA_LANZADOR_PID): apagado limpio. Un solo hilo que sondea cada VIGIA_S s; nunca un proceso por consulta.
+  - Cerrar la sesion, reiniciar o apagar: macOS manda el Apple Event «salir» tambien a este proceso, y pywebview lo
+    pasa a events.closing (applicationShouldTerminate:), donde cerrar = ocultar lo cancelaria y macOS diria que Tenca
+    impide cerrar la sesion. salir_pedido() lo distingue del boton de la ventana, apaga limpio y deja cerrar.
   - Sin TENCA_LANZADOR (lanzado a mano desde una terminal) todo funciona igual, sin el vigilante del lanzador.
   - Nada de esto se importa fuera de macOS: server.py solo importa este modulo en darwin, y AppKit solo se carga al
     crear la barra (ya lo ha cargado pywebview con su backend cocoa).
@@ -41,6 +44,8 @@ ACCESSORY = 1       # NSApplicationActivationPolicyAccessory (por si el modulo n
 VARIABLE = -1.0     # NSVariableStatusItemLength
 IMAGEN_IZQ = 2      # NSImageLeft: con icono y texto (grabando), el icono a la izquierda
 LADO = 18.0         # el icono de la barra de menus, en puntos (el alto util de la barra es 22)
+SALIR_ESPERA_S = 12.0  # macOS pide salir: lo que el hilo principal espera a que el apagado limpio termine el proceso
+AE_SALIR = (0x61657674, 0x71756974)  # 'aevt' 'quit' (kCoreEventClass, kAEQuitApplication)
 
 
 def appkit():
@@ -489,7 +494,44 @@ def vigilar_lanzador(apagar, env=None, getppid=os.getppid, intervalo=VIGIA_S, pa
     return t
 
 
+def pide_salir_macos(ak=None):
+    """¿Esta el hilo principal atendiendo un Apple Event «salir» (aevt/quit)? Lo manda loginwindow al cerrar la sesion,
+    reiniciar o apagar (y NSRunningApplication.terminate o «quit» de AppleScript). El boton de cerrar de la ventana y
+    Cmd+Q no llegan como Apple Event: currentAppleEvent() es nil."""
+    try:
+        ak = ak or appkit()
+        ev = ak.Foundation.NSAppleEventManager.sharedAppleEventManager().currentAppleEvent()
+        return ev is not None and (int(ev.eventClass()), int(ev.eventID())) == AE_SALIR
+    except Exception:
+        log_exc()
+        return False
+
+
+def salir_pedido(cerrar_barra=None, ak=None, espera=None, parar=None):
+    """window._on_closing en Mac (hilo principal, tambien desde applicationShouldTerminate: de pywebview). Si quien
+    cierra es macOS (pide_salir_macos), apaga limpio y devuelve True: hay que dejar cerrar. Cancelarlo (cerrar =
+    ocultar, lo del boton de la ventana) es contestar NO al «salir»: macOS cancela el cierre de sesion o el reinicio y
+    dice que Tenca lo ha impedido. El apagado es el de preparar (una sola vez, aunque el lanzador mande tambien SIGTERM)
+    y termina el proceso el mismo (os._exit): mientras, este hilo espera como mucho `espera` s y, si sigue vivo, deja
+    cerrar a AppKit (que termina el proceso). Contestar YES antes cortaria el apagado a medias (AppKit sale con exit()).
+    La barra se quita antes, aqui: el apagado la quitaria desde otro hilo esperando a este. False si no es macOS."""
+    if not pide_salir_macos(ak):
+        return False
+    log(f"macOS pide salir de {APP_NAME} (cerrar la sesión, reiniciar o apagar): apagado limpio")
+    if cerrar_barra is not None:
+        try:
+            cerrar_barra()
+        except Exception:
+            log_exc()
+    if _APAGAR:
+        threading.Thread(target=_APAGAR[0], args=(f"macOS pide salir de {APP_NAME}",), daemon=True,
+                         name="salir-macos").start()
+        (parar or threading.Event()).wait(SALIR_ESPERA_S if espera is None else espera)
+    return True
+
+
 _SENALES = []  # las de la app (preparar); los tests las desinstalan
+_APAGAR = []   # [apagar una sola vez] de preparar, para salir_pedido
 
 
 def preparar(acciones, estado, apagar, ventana=True, apagando=None, env=None, ak=None):
@@ -509,5 +551,6 @@ def preparar(acciones, estado, apagar, ventana=True, apagando=None, env=None, ak
                  signal.SIGHUP: lambda: apagar_una_vez(f"se cierra la sesión o la terminal de {APP_NAME} (SIGHUP)")})
     if s.instalar():
         _SENALES.append(s)
+    _APAGAR[:] = [apagar_una_vez]
     vigilar_lanzador(apagar_una_vez, env=env)
     return BarraMenus(acciones, estado, ak=ak) if ventana else None

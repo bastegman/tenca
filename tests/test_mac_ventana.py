@@ -376,6 +376,57 @@ class Pywebview:
         self.calls.append("show")
 
 
+class AE:
+    """Un NSAppleEventDescriptor: clase e id del Apple Event que se esta atendiendo."""
+    def __init__(self, clase, ident):
+        self.clase, self.ident = clase, ident
+
+    def eventClass(self):
+        return self.clase
+
+    def eventID(self):
+        return self.ident
+
+
+def ak_con_evento(ev):
+    mgr = types.SimpleNamespace(currentAppleEvent=lambda: ev)
+    return types.SimpleNamespace(Foundation=types.SimpleNamespace(
+        NSAppleEventManager=types.SimpleNamespace(sharedAppleEventManager=lambda: mgr)))
+
+
+class SalirMacosTests(Silencio):
+    """Cerrar la sesion o reiniciar: macOS manda «salir» (aevt/quit) y pywebview lo pasa a events.closing."""
+
+    def test_solo_el_apple_event_salir(self):
+        self.assertTrue(mv.pide_salir_macos(ak_con_evento(AE(*mv.AE_SALIR))))
+        self.assertFalse(mv.pide_salir_macos(ak_con_evento(None)))  # el boton de la ventana o Cmd+Q
+        self.assertFalse(mv.pide_salir_macos(ak_con_evento(AE(0x61657674, 0x6f646f63))))  # aevt/odoc: abrir
+        self.assertFalse(mv.pide_salir_macos(types.SimpleNamespace()))  # si falla la consulta: como siempre
+
+    def test_macos_pide_salir_apaga_limpio_y_deja_cerrar(self):
+        apagados, barra = [], []
+        parar = threading.Event()
+        parar.set()
+        with mock.patch.object(mv, "_APAGAR", [apagados.append]):
+            self.assertTrue(mv.salir_pedido(lambda: barra.append(1), ak=ak_con_evento(AE(*mv.AE_SALIR)),
+                                            parar=parar))
+        self.assertTrue(esperar(lambda: len(apagados) == 1))
+        self.assertIn("macOS pide salir", apagados[0])
+        self.assertEqual(barra, [1])  # la barra se quita antes, en el hilo principal
+
+    def test_espera_al_apagado_con_tope_y_luego_deja_cerrar(self):
+        with mock.patch.object(mv, "_APAGAR", [lambda motivo: None]):
+            t0 = time.monotonic()
+            self.assertTrue(mv.salir_pedido(None, ak=ak_con_evento(AE(*mv.AE_SALIR)), espera=0.2))
+        self.assertGreaterEqual(time.monotonic() - t0, 0.19)
+
+    def test_el_boton_de_la_ventana_no_apaga(self):
+        apagados, barra = [], []
+        with mock.patch.object(mv, "_APAGAR", [apagados.append]):
+            self.assertFalse(mv.salir_pedido(lambda: barra.append(1), ak=ak_con_evento(None)))
+        self.assertEqual((apagados, barra), ([], []))
+
+
 class VentanaMacTests(Silencio):
     def make(self, tray):
         self.data = tempfile.mkdtemp(prefix="tenca-mac-ventana-")
@@ -419,6 +470,22 @@ class VentanaMacTests(Silencio):
         self.assertEqual(nsw.calls, [])
         ak.pump()
         self.assertEqual(nsw.calls, ["makeKeyAndOrderFront", "orderFrontRegardless"])
+
+    def test_si_lo_pide_macos_la_ventana_deja_cerrar(self):
+        # applicationShouldTerminate: -> events.closing: con «salir» de macOS no se cancela (ni se oculta)
+        apagados, tray = [], mock.Mock()
+        w = self.make(tray)
+        with mock.patch.object(window, "MAC", True), mock.patch.object(mv, "SALIR_ESPERA_S", 0.0), \
+                mock.patch.object(mv, "_APAGAR", [apagados.append]), \
+                mock.patch.object(mv, "appkit", return_value=ak_con_evento(AE(*mv.AE_SALIR))):
+            self.assertIs(w._on_closing(), True)
+        self.assertTrue(esperar(lambda: len(apagados) == 1))
+        tray.close.assert_called_once_with()
+        self.assertEqual(w.w.calls, [])
+        with mock.patch.object(window, "MAC", True), mock.patch.object(mv, "_APAGAR", [apagados.append]), \
+                mock.patch.object(mv, "appkit", return_value=ak_con_evento(None)):
+            self.assertIs(w._on_closing(), False)  # el boton de la ventana: cerrar = ocultar, como siempre
+        self.assertEqual(len(apagados), 1)
 
     def test_fuera_de_mac_la_ventana_no_toca_la_barra(self):
         tray = mock.Mock()
@@ -473,12 +540,13 @@ class SenalesTests(Silencio):
             self.assertTrue(esperar(lambda: len(apagados) == 1))
             self.assertIn("SIGTERM", apagados[0])
             os.kill(os.getpid(), signal.SIGHUP)  # ya se esta apagando: no otra vez
-            time.sleep(0.2)
+            self.assertTrue(mv.salir_pedido(None, ak=ak_con_evento(AE(*mv.AE_SALIR)), espera=0.2))  # ni «salir»
             self.assertEqual(len(apagados), 1)
         finally:
             for s in mv._SENALES:
                 s.desinstalar()
             mv._SENALES.clear()
+            mv._APAGAR.clear()
 
     def test_sin_ventana_no_hay_barra_y_si_apagando_no_se_apaga_otra_vez(self):
         apagados = []
@@ -493,6 +561,7 @@ class SenalesTests(Silencio):
             for s in mv._SENALES:
                 s.desinstalar()
             mv._SENALES.clear()
+            mv._APAGAR.clear()
 
 
 class LanzadorTests(Silencio):
@@ -537,12 +606,13 @@ class SoloMacTests(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), "[]")
 
     def test_server_y_window_solo_la_importan_en_mac(self):
-        for nombre, guarda in (("server.py", 'if sys.platform == "darwin":'), ("window.py", "if MAC and ")):
+        for nombre, guarda in (("server.py", 'if sys.platform == "darwin":'), ("window.py", "if MAC")):
             with open(os.path.join(APP, nombre), encoding="utf-8") as f:
                 lineas = f.read().splitlines()
             i = [n for n, x in enumerate(lineas) if x.strip() == "import mac_ventana"]
-            self.assertEqual(len(i), 1, nombre)
-            self.assertIn(guarda, lineas[i[0] - 1], nombre)
+            self.assertTrue(i, nombre)
+            for n in i:  # cada import, justo debajo de la guarda de Mac
+                self.assertTrue(lineas[n - 1].strip().startswith(guarda), (nombre, lineas[n - 1]))
         self.assertEqual(window.MAC, sys.platform == "darwin")
         self.assertEqual(mv.MAC, sys.platform == "darwin")
 

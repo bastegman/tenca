@@ -265,6 +265,7 @@ def local_opener():
 # de Windows en este PC los descifra). Formato en disco: "dpapi:<base64>". En macOS, con una clave del Llavero y
 # AES-GCM (mac_secretos): "keychain:<base64>". En otros sistemas: "plain:<base64>", con aviso en el log (desarrollo).
 _PLAIN_WARNED = []
+EN_CLARO = []  # por que el ultimo secreto se guardo en claro (DPAPI o el Llavero fallaron): para el diagnostico
 
 
 def _blob():
@@ -322,6 +323,7 @@ def protect(data):
             if not _PLAIN_WARNED:
                 _PLAIN_WARNED.append(True)
                 log(f"   DPAPI no disponible ({e}): los secretos se guardan en claro (plain:base64)")
+            EN_CLARO[:] = [f"DPAPI no disponible ({e.__class__.__name__})"]
             return "plain:" + base64.b64encode(data).decode("ascii")
     if MAC and not os.environ.get("LOCALAPPDATA"):  # con LOCALAPPDATA (tests aislados: datos_base), nunca el Llavero
         try:
@@ -331,11 +333,27 @@ def protect(data):
             if not _PLAIN_WARNED:
                 _PLAIN_WARNED.append(True)
                 log(f"   Llavero no disponible ({e}): los secretos se guardan en claro (plain:base64)")
+            EN_CLARO[:] = [f"Llavero no disponible ({e.__class__.__name__})"]
             return "plain:" + base64.b64encode(data).decode("ascii")
     if not _PLAIN_WARNED:
         _PLAIN_WARNED.append(True)
         log("   sin DPAPI fuera de Windows: los secretos se guardan en claro (plain:base64)")
+    EN_CLARO[:] = ["sin DPAPI fuera de Windows"]
     return "plain:" + base64.b64encode(data).decode("ascii")
+
+
+def secreto_no_disponible(e):
+    """True si e es un fallo pasajero del que guarda la clave (el Llavero de macOS bloqueado, un aviso denegado):
+    el secreto esta bien y se podra leer mas tarde, asi que no se aparta ni se pisa. DPAPI no tiene este caso."""
+    m = sys.modules.get("mac_secretos")  # si no se ha importado, no lo ha podido lanzar
+    return m is not None and isinstance(e, m.LlaveroNoDisponible)
+
+
+def estado_secretos():
+    """Linea del diagnostico: si en esta sesion algun secreto se guardo en claro porque DPAPI o el Llavero fallaron
+    (protect sigue guardando, para no perder los ajustes, y lo dice en el log una vez)."""
+    return "Secretos: " + (f"guardados en claro en esta sesión: {EN_CLARO[0]}" if EN_CLARO else
+                           "ninguno guardado en claro en esta sesión")
 
 
 def unprotect(text):

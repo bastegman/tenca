@@ -1,0 +1,171 @@
+# -*- coding: utf-8 -*-
+"""Los textos de la interfaz en Mac: /api/config dice la plataforma y app.js (txtPlat) cambia los atajos, «este PC»,
+la papelera y el Explorador por los del Mac. En Windows todo queda tal cual está escrito en static/.
+
+txtPlat se prueba con node (si está instalado); el observador que lo aplica a lo que se pinta, en Chromium sin
+ventana (si está Playwright), con una página de prueba y sin servidor."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import unittest
+
+from support import APP, STATIC
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # pragma: no cover - sin Playwright esa parte se salta
+    sync_playwright = None
+
+
+def bloque_plataforma():
+    """De app.js, lo de los textos según el sistema: de `let PLATAFORMA` hasta justo antes de setConfig."""
+    with open(os.path.join(STATIC, "app.js"), encoding="utf-8") as f:
+        src = f.read()
+    m = re.search(r"^let PLATAFORMA = .*?(?=^function setConfig\()", src, re.M | re.S)
+    assert m, "app.js: falta el bloque de PLATAFORMA antes de setConfig"
+    return m.group(0)
+
+
+# lo que se ve hoy en Windows (copiado de static/) y lo que debe verse en Mac
+CASOS = [
+    ("Ctrl K", "⌘K"),
+    ("Ctrl P", "⌘P"),
+    ("Buscar en esta transcripción  (Ctrl F)", "Buscar en esta transcripción  (⌘F)"),
+    ("Mostrar u ocultar el lateral (Ctrl+\\ o Ctrl+º)", "Mostrar u ocultar el lateral (⌘\\ o ⌘º)"),
+    ("Parar la grabación (Ctrl+Alt+R)", "Parar la grabación (⌃⌥R)"),
+    ("«/marca» o Ctrl+Shift+M: minuto actual", "«/marca» o ⇧⌘M: minuto actual"),
+    ("Solo en este PC", "Solo en este Mac"),
+    ("Tu PC transcribe las reuniones. No hay resumen con IA y nada sale del PC.",
+     "Tu Mac transcribe las reuniones. No hay resumen con IA y nada sale del Mac."),
+    ("A la papelera de Windows", "A la Papelera"),
+    ("Se manda a la <b>papelera de Windows</b>. Se puede recuperar desde ahí.",
+     "Se manda a la <b>Papelera</b>. Se puede recuperar desde ahí."),
+    ("«x» a la papelera (se puede recuperar)", "«x» a la Papelera (se puede recuperar)"),
+    ("Abrir en el Explorador", "Abrir en el Finder"),
+    ("Elige la carpeta en la ventana de Windows que se acaba de abrir…",
+     "Elige la carpeta en la ventana que se acaba de abrir…"),
+    ("Micrófono predeterminado de Windows", "Micrófono predeterminado del Mac"),
+    ("El de Windows", "El del Mac"),
+    ("Predeterminado de Windows (ahora: Altavoces)", "Predeterminado del Mac (ahora: Altavoces)"),
+    ("Como Windows", "Como el Mac"),
+]
+# verdad también en Mac: no se tocan
+IGUALES = ["Solo en Windows", "Lee el título de la ventana de la reunión de Teams en Windows.",
+           "el atajo global solo existe en Windows", "Copiar ruta", "Ctrl"]
+
+
+@unittest.skipUnless(shutil.which("node"), "node no instalado")
+class TxtPlatTests(unittest.TestCase):
+    def txt(self, plataforma, textos):
+        code = (bloque_plataforma() + f"\nPLATAFORMA = {json.dumps(plataforma)};\n"
+                f"console.log(JSON.stringify({json.dumps(textos)}.map(txtPlat)));")
+        r = subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_en_mac_los_textos_del_mac(self):
+        antes = [a for a, _ in CASOS]
+        self.assertEqual(self.txt("mac", antes), [d for _, d in CASOS])
+        self.assertEqual(self.txt("mac", IGUALES[:-1]), IGUALES[:-1])
+
+    def test_en_windows_nada_cambia(self):
+        textos = [a for a, _ in CASOS] + IGUALES
+        self.assertEqual(self.txt("windows", textos), textos)
+        self.assertEqual(self.txt("otro", textos), textos)  # Linux (pruebas): como Windows
+
+    def test_lo_ya_cambiado_no_cambia_mas(self):
+        # el observador vuelve a pasar por lo que acaba de cambiar: tiene que quedarse igual
+        despues = [d for _, d in CASOS]
+        self.assertEqual(self.txt("mac", despues), despues)
+
+    def test_los_textos_de_static_existen(self):
+        # si alguien reescribe uno de estos textos en static/, el caso de arriba deja de probar algo real
+        todo = ""
+        for n in os.listdir(STATIC):
+            if n.endswith((".js", ".html")):
+                with open(os.path.join(STATIC, n), encoding="utf-8") as f:
+                    todo += f.read()
+        for antes in ("<kbd>Ctrl K</kbd>", "<kbd>Ctrl P</kbd>", "(Ctrl F)", "(Ctrl+\\ o Ctrl+º)", "(Ctrl+Alt+R)",
+                      "Solo en este PC", "papelera de Windows", "Abrir en el Explorador",
+                      "ventana de Windows que se acaba de abrir", "predeterminado de Windows", "'Como Windows'"):
+            self.assertIn(antes, todo)
+
+
+class PlataformaEnConfigTests(unittest.TestCase):
+    def test_config_dice_la_plataforma(self):
+        with open(os.path.join(APP, "app_reuniones.py"), encoding="utf-8") as f:
+            src = f.read()
+        m = re.search(r'"plataforma": (\{[^}]*\}\.get\(sys\.platform, "otro"\))', src)
+        self.assertTrue(m, "config() sin plataforma")
+        expr = m.group(1).replace("sys.platform", "p")
+        for p, esperado in (("darwin", "mac"), ("win32", "windows"), ("linux", "otro")):
+            self.assertEqual(eval(expr, {"p": p}), esperado)
+
+
+PAGINA = """<!doctype html><meta charset="utf-8"><body>
+<header><kbd id="k">Ctrl K</kbd><button id="lat" title="Mostrar u ocultar el lateral (Ctrl+\\ o Ctrl+º)">x</button>
+<input id="tq" placeholder="Buscar en esta transcripción  (Ctrl F)"></header>
+<nav id="tree"><a id="arbol">Notas en este PC</a></nav>
+<main id="main"><div class="tx-body"><p id="dicho">lo tengo en este PC, en la papelera de Windows</p></div>
+<div id="nota" contenteditable="true">Ctrl K en este PC</div><textarea id="ta">en este PC</textarea></main>
+</body>"""
+
+
+@unittest.skipUnless(sync_playwright, "playwright no instalado")
+class ObservadorEnNavegadorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pw = sync_playwright().start()
+        cls.browser = cls.pw.chromium.launch()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+
+    def pagina(self, plataforma):
+        pg = self.browser.new_page()
+        self.addCleanup(pg.close)
+        pg.set_content(PAGINA)
+        pg.add_script_tag(content=bloque_plataforma() + f"\ntxtPlatVigilar({json.dumps(plataforma)});")
+        return pg
+
+    def leer(self, pg):
+        return pg.evaluate("""() => ({k: k.textContent, lat: lat.title, tq: tq.placeholder,
+            arbol: arbol.textContent, dicho: dicho.textContent, nota: nota.textContent, ta: ta.value})""")
+
+    def test_mac_cambia_lo_de_la_app_y_no_lo_del_usuario(self):
+        pg = self.pagina("mac")
+        self.assertEqual(self.leer(pg), {
+            "k": "⌘K", "lat": "Mostrar u ocultar el lateral (⌘\\ o ⌘º)", "tq": "Buscar en esta transcripción  (⌘F)",
+            "arbol": "Notas en este PC", "dicho": "lo tengo en este PC, en la papelera de Windows",
+            "nota": "Ctrl K en este PC", "ta": "en este PC"})
+        # lo que se pinta después (una vista, un aviso, un title que cambia) también, antes de verse
+        out = pg.evaluate("""() => {
+            main.insertAdjacentHTML('beforeend', '<div id="v"><button id="b" title="A la papelera de Windows">'
+              + 'Abrir en el Explorador</button><span id="s"></span></div>');
+            s.textContent = 'Solo en este PC';
+            lat.title = 'Parar la grabación (Ctrl+Alt+R)';
+            return new Promise(r => queueMicrotask(() => r({b: b.textContent, bt: b.title, s: s.textContent,
+                                                            lat: lat.title})));
+        }""")
+        self.assertEqual(out, {"b": "Abrir en el Finder", "bt": "A la Papelera", "s": "Solo en este Mac",
+                               "lat": "Parar la grabación (⌃⌥R)"})
+
+    def test_windows_no_cambia_nada(self):
+        pg = self.pagina("windows")
+        antes = {"k": "Ctrl K", "lat": "Mostrar u ocultar el lateral (Ctrl+\\ o Ctrl+º)",
+                 "tq": "Buscar en esta transcripción  (Ctrl F)", "arbol": "Notas en este PC",
+                 "dicho": "lo tengo en este PC, en la papelera de Windows", "nota": "Ctrl K en este PC",
+                 "ta": "en este PC"}
+        self.assertEqual(self.leer(pg), antes)
+        out = pg.evaluate("""() => { main.insertAdjacentHTML('beforeend', '<b id="n">Solo en este PC</b>');
+            return new Promise(r => queueMicrotask(() => r(n.textContent))); }""")
+        self.assertEqual(out, "Solo en este PC")
+        self.assertFalse(pg.evaluate("() => !!txtObservador"))
+
+
+if __name__ == "__main__":
+    unittest.main()

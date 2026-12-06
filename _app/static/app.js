@@ -2151,7 +2151,8 @@ document.addEventListener('keydown', e => {
   const el = document.activeElement;
   const typing = el && (el.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && el.type !== 'range' && el.type !== 'checkbox'));
   const k = e.key.toLowerCase();
-  if (e.ctrlKey && e.altKey && k === 'r') { e.preventDefault(); toggleRec(); return; }  // si Windows no dejo registrar el atajo global
+  // en Mac, ⌃⌥R: Opción puede cambiar la letra (en muchos teclados, e.key es «®»), así que allí vale la tecla física
+  if (e.ctrlKey && e.altKey && (k === 'r' || (PLATAFORMA === 'mac' && e.code === 'KeyR'))) { e.preventDefault(); toggleRec(); return; }  // si Windows no dejo registrar el atajo global
   if ((e.ctrlKey || e.metaKey) && k === 'p' && !e.altKey) { e.preventDefault(); if ($('#modal').classList.contains('hidden')) openPalette(); return; }  // paleta, como Notion
   if ((e.ctrlKey || e.metaKey) && k === 'k' && !e.altKey) { e.preventDefault(); const g = $('#gq'); if (g && $('#modal').classList.contains('hidden')) { g.focus(); g.select(); } return; }  // la caja de búsqueda de arriba (su kbd dice Ctrl K)
   // Ctrl+\ pliega o abre el lateral. Nunca con Alt/AltGr: en un teclado español «\» se escribe con AltGr (que el
@@ -3288,10 +3289,62 @@ function settingsBrokenHtml(b) {
     ? `Hay una copia tal como estaba, <b>${esc(b.copia)}</b>, en la carpeta de datos (Ajustes → Acerca de → Abrir).`
     : 'No se ha podido hacer una copia, así que en esta sesión los cambios de Ajustes no se guardan en disco.'} ${rec} Revisa Ajustes.`;
 }
+/* Textos según el sistema. La interfaz está escrita para Windows; en Mac (/api/config → plataforma) txtPlat da la
+   versión del Mac: atajos con ⌘ y ⌃⌥, «este Mac», la Papelera y el Finder. Se aplica en un solo sitio: un observador
+   que, solo en Mac, repasa lo que la interfaz pinta (texto, title, placeholder y aria-label) antes de que se vea, sin
+   entrar en lo que es del usuario (transcripción, resumen, notas, árbol de carpetas, lo editable), donde un «este PC»
+   es lo que se dijo o se escribió. En Windows no hay observador y todo queda exactamente como está escrito. */
+let PLATAFORMA = 'windows';
+const TXT_MAC = [
+  [/Ctrl\+Alt\+R/g, '⌃⌥R'], [/Ctrl\+Shift\+M/g, '⇧⌘M'], [/Ctrl\+([A-Zº\\])/g, '⌘$1'], [/Ctrl ([A-Z])\b/g, '⌘$1'],
+  [/^Ctrl$/, '⌃'], [/^Alt$/, '⌥'],  // las teclas sueltas de un <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd>
+  [/papelera de Windows/g, 'Papelera'], [/\bpapelera\b/g, 'Papelera'], [/\bel Explorador\b/g, 'el Finder'],
+  [/la ventana de Windows que/g, 'la ventana que'], [/selector de Windows/g, 'selector de carpetas'],
+  [/([Pp])redeterminad([oa]) de Windows/g, '$1redeterminad$2 del Mac'], [/\b(El|La) de Windows\b/g, '$1 del Mac'],
+  [/Windows no lo ha aplicado/g, 'macOS no lo ha aplicado'], [/Como Windows/g, 'Como el Mac'],
+  [/las apps de Windows/g, 'las apps del Mac'], [/al iniciar Windows/g, 'al iniciar sesión en el Mac'],
+  [/instalada en Windows/g, 'instalada'], [/ o en Windows\?/g, ' o en el Mac?'], [/INSTALAR\.bat/g, 'la instalación'],
+  [/el acceso directo del escritorio/g, 'su icono'], [/con el acceso directo\b/g, 'con su icono'],
+  [/\b(este|del|Tu|tu) PC\b/g, '$1 Mac'],
+];
+const TXT_ATRIBUTOS = ['title', 'placeholder', 'aria-label'];
+// lo que es del usuario: árbol, transcripción, resumen, notas, traducción en directo, resultados de búsqueda y de la
+// paleta, documentos y lo editable
+const TXT_DEL_USUARIO = '#tree, .tx-body, .sum, .nb, .directo-trad, #sRes, #palList, #docBody, [contenteditable], textarea';
+let txtObservador = null;
+function txtPlat(s) {
+  return PLATAFORMA === 'mac' && typeof s === 'string' ? TXT_MAC.reduce((t, [re, por]) => t.replace(re, por), s) : s;
+}
+function txtPlatNodo(n) {
+  const el = n.nodeType === 3 ? n.parentElement : n;
+  if (!el || el.nodeType !== 1 || el.closest(TXT_DEL_USUARIO)) return;
+  if (n.nodeType === 3) { const t = txtPlat(n.data); if (t !== n.data) n.data = t; return; }
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: x => x.nodeType === 1 && x.matches(TXT_DEL_USUARIO) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+  });
+  for (let x = el; x; x = w.nextNode()) {
+    if (x.nodeType === 3) { const t = txtPlat(x.data); if (t !== x.data) x.data = t; } else TXT_ATRIBUTOS.forEach(a => txtPlatAtributo(x, a));
+  }
+}
+function txtPlatAtributo(el, a) {
+  const v = el.getAttribute(a);
+  if (v && !el.closest(TXT_DEL_USUARIO)) { const t = txtPlat(v); if (t !== v) el.setAttribute(a, t); }
+}
+function txtPlatVigilar(plataforma) {
+  PLATAFORMA = plataforma || PLATAFORMA;
+  if (PLATAFORMA !== 'mac' || txtObservador) return;
+  txtPlatNodo(document.body);
+  // cada cambio vuelve a pasar por aquí, también el que hace el propio observador: txtPlat deja igual lo ya cambiado
+  txtObservador = new MutationObserver(ms => ms.forEach(m => (m.type === 'childList' ? m.addedNodes.forEach(txtPlatNodo)
+    : m.type === 'attributes' ? txtPlatAtributo(m.target, m.attributeName) : txtPlatNodo(m.target))));
+  txtObservador.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true,
+                                         attributeFilter: TXT_ATRIBUTOS });
+}
 function setConfig(c) {
   S.config = c;
   if (c.app_name) APP_NAME = c.app_name;
   aplicarTema(c.tema);
+  txtPlatVigilar(c.plataforma);
   S.presetsById = Object.fromEntries(c.presets.map(p => [p.id, p]));
   if (!S.selPreset || !S.presetsById[S.selPreset]) S.selPreset = c.preset in S.presetsById ? c.preset : 'rapido';
   if (S.selLang == null) S.selLang = c.language ?? 'es-en';

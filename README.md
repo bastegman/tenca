@@ -9,6 +9,7 @@ App local de Windows para grabar reuniones, transcribirlas y resumirlas. Funcion
 ventana (WebView2, el motor de Edge que trae Windows), sin instalar nada más que Python y unas librerías. Las
 grabaciones, transcripciones y notas se guardan en la carpeta de Tenca, `%USERPROFILE%\Tenca` (donde la instala
 `INSTALAR.bat`), y en las carpetas que vincules; qué sale del PC, y cuándo, está en «Privacidad».
+También funciona en Mac (macOS 14 o posterior): ver «En Mac».
 
 - **Grabar** el micrófono y el sonido del ordenador (Teams, Zoom, el navegador…) a la vez, con `Ctrl+Alt+R` desde
   cualquier programa.
@@ -181,6 +182,49 @@ que no borra `AudiosApp` salvo con `-BorrarDatos`); registro en `%TEMP%\tenca-de
 librerías se quedan.
 
 El uso diario, pantalla a pantalla, está en «Manual de uso».
+
+## En Mac
+
+macOS 14 o posterior (grabar el audio del sistema pide 14.4), en Apple silicon o en Intel. No pide contraseña de
+administrador ni hace falta instalar Python antes: todo queda dentro de tu carpeta de usuario.
+
+**Instalar y actualizar**, en Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/bastegman/tenca/<sha>/mac/instalar.sh | sh -s -- <sha>
+```
+
+`<sha>` es el commit entero (40 caracteres) de la versión que instalas, el de su Release. Para actualizar, la misma
+línea con el sha nuevo: las reuniones no se tocan. Deja `Tenca.app` en `~/Applications`, el motor (uv, Python 3.12 y
+las librerías) en `~/Library/Application Support/Tenca` y el código en `~/Tenca/_app`. Al acabar, macOS avisa de un
+«ítem de segundo plano» añadido: es Tenca, que arranca oculta al iniciar sesión para estar lista para grabar.
+
+**Permisos.** La primera vez que grabes, macOS pregunta dos cosas, las dos a nombre de Tenca: el micrófono y el audio
+del sistema («Solo audio del sistema»). Di que sí a las dos. Tenca no pide nunca «Grabación de pantalla». Si dijiste
+que no, se cambia en Ajustes del Sistema › Privacidad y seguridad: en «Micrófono» y en «Grabación de pantalla y audio
+del sistema» › «Solo audio del sistema». Para comprobar que han quedado bien (después de la primera grabación y tras
+cada actualización), esta línea solo lee: no graba ni pide nada.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/bastegman/tenca/<sha>/mac/comprobar_permisos.sh | sh
+```
+
+**Dónde quedan las reuniones:** en `~/Tenca`, como en Windows (audios, transcripciones, notas y resúmenes). Ajustes,
+claves y huellas de voz van aparte, en `~/Library/Application Support/Tenca/datos`; lo que va cifrado usa una clave
+guardada en el Llavero.
+
+**Lo que cambia:** los atajos van con ⌘ (⌘K, ⌘P, ⌘F) y grabar o parar es ⌃⌥R con la ventana de Tenca delante, porque
+en Mac no hay atajo global. Lo que se borra va a la Papelera. Lo que depende de Windows (como leer la reunión de
+Teams) sale en Ajustes como «Solo en Windows».
+
+**Desinstalar:**
+
+```sh
+sh ~/Library/"Application Support"/Tenca/desinstalar.sh
+```
+
+Quita la app, el arranque al iniciar sesión, el motor y el código. Las reuniones de `~/Tenca` se quedan, y también
+`datos/` (ajustes, claves y huellas de voz), salvo con `--borrar-datos`.
 
 ## Manual de uso
 

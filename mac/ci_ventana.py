@@ -3,13 +3,16 @@
 (_app/mac_ventana.py), con el servidor real en un puerto libre y datos temporales. Solo en GitHub Actions: fuera sale
 con 2 sin hacer nada (abre una ventana y pone un icono en la barra de menus).
 
-Dos arranques, cada uno en su proceso (el codigo de la app se copia a una carpeta temporal, como ~/Tenca/_app):
+Tres arranques, cada uno en su proceso (el codigo de la app se copia a una carpeta temporal, como ~/Tenca/_app):
   1. «salir», a mano (sin lanzador): el icono en la barra (logo plantilla y el menu de la bandeja), politica Accessory
      (sin Dock), la ventana visible con la interfaz cargada (titulo del documento «Tenca» leido de WKWebView y ningun
      aviso «Algo ha fallado en la interfaz» en la pagina), se oculta, SIGUSR1 desde fuera (lo que manda Tenca.app al
      reabrirla) la vuelve a ensenar, y «Salir de Tenca» del menu apaga limpio (codigo 0, «apagado» en server.log).
   2. «lanzador», como lo arranca Tenca.app (TENCA_LANZADOR y TENCA_LANZADOR_PID, hijo de un lanzador falso) y con
      --oculta: la ventana oculta y el icono puesto; se mata el lanzador con SIGKILL y Tenca se apaga sola.
+  3. «terminar», a mano y con la ventana visible: NSRunningApplication.terminate() sobre ESE proceso manda el Apple
+     Event «salir», el mismo que manda macOS al cerrar la sesion o reiniciar. Tenca no puede cancelarlo (eso pararia el
+     cierre de sesion): sale sola en <=15 s y con el apagado limpio.
 
 Uso: "$RUNNER_TEMP/venv-lock/bin/python" mac/ci_ventana.py   (sale con 0 si todo va bien, 1 si no, 2 fuera de la CI)
 """
@@ -277,6 +280,34 @@ def escenario_lanzador(base, root_app, f):
             print(log_de(datos)[-4000:], flush=True)
 
 
+def escenario_terminar(base, root_app, f):
+    print("== 3. macOS pide salir (como al cerrar la sesión o reiniciar): terminate() a este proceso", flush=True)
+    datos, informe = os.path.join(base, "datos3"), os.path.join(base, "informe3.json")
+    p = subprocess.Popen([sys.executable, "-u", os.path.abspath(__file__), "--hijo", "terminar", root_app,
+                          str(puerto_libre()), datos, informe],
+                         env={k: v for k, v in os.environ.items() if not k.startswith("TENCA_LANZADOR")})
+    try:
+        d = esperar_etapa(informe, ("lista",), p, ARRANQUE_S + PASO_S)
+        comun(f, d)
+        f.mira(d.get("visible") is True, "la ventana se ve")
+        if d.get("etapa") == "lista":
+            import AppKit  # (solo aqui: el padre no necesita AppKit para los otros escenarios)
+            app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(p.pid)
+            f.mira(app is not None, "macOS lo ve como una app (NSRunningApplication)")
+            f.mira(app is not None and bool(app.terminate()), "terminate(): «salir» enviado")
+            try:
+                rc = p.wait(15)
+            except subprocess.TimeoutExpired:
+                rc = None
+            log = log_de(datos)
+            f.mira(rc == 0, f"sale en <=15 s con 0, sin cancelar el «salir» ({rc})")
+            f.mira("macOS pide salir" in log and apagado(log), "y con el apagado limpio en server.log")
+    finally:
+        matar(p)
+        if f:
+            print(log_de(datos)[-4000:], flush=True)
+
+
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true":
         print("ci_ventana.py abre una ventana y pone un icono en la barra de menús: solo en la CI (GITHUB_ACTIONS)")
@@ -285,7 +316,7 @@ def main():
     root_app = os.path.join(base, "Tenca", "_app")
     shutil.copytree(APP, root_app, ignore=shutil.ignore_patterns("__pycache__"))
     total = []
-    for escenario in (escenario_salir, escenario_lanzador):
+    for escenario in (escenario_salir, escenario_lanzador, escenario_terminar):
         f = Fallos()
         try:
             escenario(base, root_app, f)
