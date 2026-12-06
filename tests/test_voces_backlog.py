@@ -361,6 +361,51 @@ class SinSuReunionAppTests(RehacerBase):
         self.assertEqual([x["reunion"] for x in d["Persona Beta"]["rehacer"]], ["2026-11-03 Cliente.wav"])
 
 
+class EsperaPorMemoriaEntreArranquesTests(RehacerBase):
+    """Un PC que vive con 0,8-1 GB libres y sesiones cortas: lo esperado por memoria se suma entre arranques (con
+    REHACER_MEMORIA_MAX_S sumados, se empieza con REHACER_MIN_LIBRE_TRAS), sin acercar el tope de la tanda."""
+
+    def sesion(self, app, base_gb, cierra_s):
+        import app_voces
+        import carga
+        reloj, vivos, lanzados = [0.0], [0], []
+
+        def dormir(seg):
+            reloj[0] += seg
+            if reloj[0] >= cierra_s:
+                app.jobs.closing = True  # se cierra Tenca
+
+        def memoria():
+            return 8 * carga.GB, int((base_gb - 0.26 * vivos[0]) * carga.GB)
+
+        def sv(rel, h, cancel=None, **kw):
+            lanzados.append(rel)
+            return self.speaker_vector(rel, h)
+        app.jobs.speaker_vector, app.jobs.closing = sv, False
+        ocupado, poca = self._carga[0], self._carga[1]
+        with unittest.mock.patch.object(carga, "ocupado", ocupado), \
+                unittest.mock.patch.object(carga, "poca_memoria", poca), \
+                unittest.mock.patch.object(carga, "memoria", memoria), \
+                unittest.mock.patch.object(carga, "cpu", lambda *a, **k: None), \
+                unittest.mock.patch.object(app_voces, "_ahora", lambda: reloj[0]), \
+                unittest.mock.patch.object(app_voces, "_dormir", dormir), \
+                unittest.mock.patch.object(app_voces, "REHACER_PASO_S", 15.0), \
+                unittest.mock.patch.object(app_voces, "log"):
+            app.rehacer_huellas()
+        return lanzados
+
+    def test_dos_sesiones_cortas_suman(self):
+        self.assertEqual(self.sesion(self.app, 0.85, 400), [])  # menos de REHACER_MEMORIA_MAX_S: aun no
+        otra = self.nueva_app()  # el siguiente arranque
+        otra.jobs.speaker_vector = self.speaker_vector
+        self.assertEqual(len(self.sesion(otra, 0.85, 400)), 2)
+
+    def test_con_memoria_de_sobra_no_cambia_nada(self):
+        self.assertEqual(len(self.sesion(self.app, 1.2, 400)), 2)
+        import app_voces
+        self.assertEqual(app_voces.Voces._tanda_nueva()["mem"], 0.0)
+
+
 class CopiaAntesDeMigrarTests(Base):
     """Al migrar un voces.json de otro modelo, el fichero de antes se guarda aparte (el .bak cambia en cada guardado):
     queda una vuelta atrás a mano. Con huellas dentro: se va con «Olvidar», «Olvidar todo» y «Son la misma persona»."""

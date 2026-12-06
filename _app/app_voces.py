@@ -39,6 +39,9 @@ REHACER_CPU_MAX_S = 1200.0  # 20 min esperando a la CPU en la tanda (sumados, au
 REHACER_MIN_LIBRE = 1 * carga.GB
 REHACER_MIN_LIBRE_TRAS = int(0.8 * carga.GB)
 REHACER_MEMORIA_MAX_S = 600.0
+# esos 10 min se suman tambien entre arranques (un PC que vive con poca memoria y sesiones cortas nunca los juntaria en
+# una): lo esperado hasta llegar a ellos se guarda en DATA_DIR. Solo para bajar a 0,8 GB: el tope de 1 h es por tanda
+REHACER_MEMORIA_GUARDADA = "huellas_espera_memoria.json"
 REHACER_MEMORIA_TOPE_S = 3600.0
 REHACER_CORTE_LIBRE = int(0.4 * carga.GB)
 REHACER_CORTE_LECTURAS = 3
@@ -196,8 +199,9 @@ class Voces:
         if not lock.acquire(blocking=False):
             return None
         try:
-            # lo ya esperado en esta tanda (CPU que no baja, memoria que no llega): vale para todas sus huellas
-            self._rehacer_tanda = self._tanda_nueva()
+            # lo ya esperado en esta tanda (CPU que no baja, memoria que no llega): vale para todas sus huellas; y lo
+            # esperado por memoria en arranques anteriores
+            self._rehacer_tanda = dict(self._tanda_nueva(), mem_antes=self._mem_esperada())
             if espera:
                 time.sleep(espera)
             if calma and self.jobs.voices_on() and self.jobs.voices.pendientes():
@@ -351,6 +355,30 @@ class Voces:
         # cpu/mem: segundos esperando por la CPU o por la memoria en la tanda, sumados (aunque vayan y vengan)
         return {"cpu": 0.0, "cpu_vencida": False, "mem": 0.0}
 
+    @staticmethod
+    def _mem_esperada():
+        """Segundos esperando memoria en arranques anteriores (hasta REHACER_MEMORIA_MAX_S)."""
+        try:
+            with open(os.path.join(DATA_DIR, REHACER_MEMORIA_GUARDADA), encoding="utf-8") as f:
+                return min(max(float(json.load(f).get("mem") or 0.0), 0.0), REHACER_MEMORIA_MAX_S)
+        except (OSError, ValueError, TypeError, AttributeError):
+            return 0.0
+
+    @staticmethod
+    def _guardar_mem(t):
+        """Lo esperado por memoria hasta ahora (con lo de arranques anteriores), cada minuto y al llegar a
+        REHACER_MEMORIA_MAX_S; despues ya no hace falta."""
+        total = min(t["mem"] + t.get("mem_antes", 0.0), REHACER_MEMORIA_MAX_S)
+        if total < REHACER_MEMORIA_MAX_S and total - t.get("mem_guardada", t.get("mem_antes", 0.0)) < 60.0:
+            return
+        if t.get("mem_guardada", t.get("mem_antes", 0.0)) >= REHACER_MEMORIA_MAX_S:
+            return
+        t["mem_guardada"] = total
+        try:
+            save_text(os.path.join(DATA_DIR, REHACER_MEMORIA_GUARDADA), json.dumps({"mem": round(total, 1)}), "utf-8")
+        except OSError:
+            pass
+
     def _tanda(self):
         t = getattr(self, "_rehacer_tanda", None)
         if t is None:
@@ -372,6 +400,7 @@ class Voces:
                     t["cpu_vencida"], pc = True, None
             elif pc == "memoria":
                 t["mem"] += dt
+                self._guardar_mem(t)
                 if t["mem"] >= REHACER_MEMORIA_TOPE_S and not t.get("rendida"):
                     t["rendida"], t["rendida_at"] = True, _ahora()
                     log("   huellas por rehacer: el PC lleva 1 h sin memoria libre; se retoman cuando la haya")
@@ -408,10 +437,12 @@ class Voces:
 
     def _rehacer_pc(self):
         """"memoria" (poca libre), "cpu" (todo el PC ocupado) o None: carga.ocupado (fuera de Windows, siempre None).
-        La memoria que hace falta: REHACER_MIN_LIBRE o, tras REHACER_MEMORIA_MAX_S esperandola en la tanda, menos.
+        La memoria que hace falta: REHACER_MIN_LIBRE o, tras REHACER_MEMORIA_MAX_S esperandola (en la tanda y en
+        arranques anteriores), menos.
         Con la CPU ya vencida en la tanda, solo la memoria."""
         t = self._tanda()
-        libre = REHACER_MIN_LIBRE_TRAS if t["mem"] >= REHACER_MEMORIA_MAX_S else REHACER_MIN_LIBRE
+        esperado = t["mem"] + t.get("mem_antes", 0.0)  # (con lo de arranques anteriores)
+        libre = REHACER_MIN_LIBRE_TRAS if esperado >= REHACER_MEMORIA_MAX_S else REHACER_MIN_LIBRE
         try:
             if t["cpu_vencida"]:
                 return "memoria" if carga.poca_memoria(libre) else None
