@@ -537,10 +537,11 @@ class VentanaRealTests(unittest.TestCase):
         except OSError:
             return ""
 
-    def wait_log(self, pattern, timeout=120):
+    def wait_log(self, pattern, timeout=120, desde=0):
+        """desde: posición del log a partir de la que se busca (el log sigue con la sesión anterior al reabrir)."""
         end = time.time() + timeout
         while time.time() < end:
-            m = re.search(pattern, self.read_log())
+            m = re.search(pattern, self.read_log()[desde:])
             if m:
                 return m
             if self.p.poll() is not None:
@@ -819,9 +820,10 @@ class VentanaRealTests(unittest.TestCase):
         self.assertEqual(self.p.wait(30), 0, self.read_log()[-3000:])
         self.out.close()
         self.out = open(os.path.join(self.data, "consola-2.txt"), "wb")
+        inicio = len(self.read_log())  # server.log sigue con la primera sesión: su hwnd ya no existe
         self.start()
-        hwnd = int(self.wait_log(r"ventana abierta \(WebView2; hwnd (\d+)\)").group(1))
-        self.wait_log(r"ventana: \d+×\d+ en .* maximizada \(guardada")
+        hwnd = int(self.wait_log(r"ventana abierta \(WebView2; hwnd (\d+)\)", desde=inicio).group(1))
+        self.wait_log(r"ventana: \d+×\d+ en .* maximizada \(guardada", desde=inicio)
         self.assertTrue(self.esperar(lambda: u.IsZoomed(hwnd)), self.read_log()[-3000:])
 
     def test_cerrar_la_consola_apaga_en_orden(self):
@@ -848,11 +850,28 @@ class VentanaRealTests(unittest.TestCase):
         self.wait_log(r"ventana abierta \(WebView2; hwnd \d+\)")
         time.sleep(2)
         self.assertTrue(os.path.isfile(os.path.join(self.data, "sesion.token")))
-        ctypes.windll.user32.PostMessageW(ctypes.c_void_p(hwnd), 0x0010, 0, 0)  # WM_CLOSE: la X de la consola
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.GetClassNameW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+        u.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        u.GetAncestor.restype = ctypes.c_void_p
+        u.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+        clase = ctypes.create_unicode_buffer(256)
+        u.GetClassNameW(hwnd, clase, 256)
+        destino = hwnd
+        if clase.value != "ConsoleWindowClass":
+            # la consola la aloja un terminal (Windows Terminal como terminal predeterminado): GetConsoleWindow puede
+            # dar una ventana auxiliar que no es la que se cierra; la X es la de la ventana del terminal, su dueña.
+            # Solo en la CI: en un equipo, esa ventana del terminal puede tener otras pestañas (la de las pruebas)
+            destino = u.GetAncestor(hwnd, 3) or hwnd  # GA_ROOTOWNER
+            if destino == hwnd or not os.environ.get("GITHUB_ACTIONS"):
+                self.skipTest(f"la consola no tiene ventana propia que cerrar (clase {clase.value})")
+        detalle = f"consola: clase {clase.value}, hwnd {hwnd}, WM_CLOSE a {destino}"
+        ok = u.PostMessageW(destino, 0x0010, None, None)  # WM_CLOSE: la X de la consola
+        self.assertTrue(ok, f"{detalle}: PostMessage falla ({ctypes.get_last_error()})")
         try:
             rc = self.p.wait(30)
         except subprocess.TimeoutExpired:
-            self.fail("la app no ha terminado al cerrar la consola:\n" + self.read_log()[-3000:])
+            self.fail(f"la app no ha terminado al cerrar la consola ({detalle}):\n" + self.read_log()[-3000:])
         log = self.read_log()
         self.assertIn("se cierra la consola: se apaga como desde Ajustes", log, log[-3000:])
         self.assertIn("apagando (consola cerrada)", log, log[-3000:])
