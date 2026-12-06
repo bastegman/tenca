@@ -598,6 +598,7 @@ def main():
             if oculta and not mostrar_pedido(DATA_DIR):
                 log("no se pudo crear la ventana propia (detalle arriba); arranque con Windows: no se abre nada (el "
                     "acceso directo la abre en Edge)")
+                aviso_en_marcha()
             else:
                 log("no se pudo abrir la ventana propia (detalle arriba): se abre en Edge")
                 open_ui(inicio=True)
@@ -611,6 +612,7 @@ def main():
     _compartir("WINDOW")
     if oculta and not no_browser and not mostrar_pedido(DATA_DIR):
         log("arranque con Windows: sin ventana propia, no se abre Edge (el acceso directo la abre)")
+        aviso_en_marcha()
     elif not no_browser:
         threading.Timer(0.3, open_ui, kwargs={"inicio": True}).start()
     try:
@@ -620,6 +622,13 @@ def main():
     else:
         if apagando():  # el servidor ha parado porque se apaga: lo termina shutdown() (o este hilo, si tarda)
             esperar_salida()
+
+
+def aviso_en_marcha():
+    """Arranque con Windows sin ventana propia (ni icono en la bandeja): no se abre nada, pero un aviso de Tenca dice
+    una vez que esta en marcha; si no, nada lo diria hasta abrirla a mano."""
+    log("   aviso de que está en marcha (sin ventana propia)")
+    notify(f"{APP_NAME} está en marcha", "Ábrela desde el menú Inicio o su acceso directo cuando la necesites.")
 
 
 if __name__ == "__main__":

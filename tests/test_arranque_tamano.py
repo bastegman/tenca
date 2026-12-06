@@ -796,9 +796,14 @@ class ArranqueOcultoE2ETests(unittest.TestCase):
         self.assertTrue(a.esperar(lambda: "sin ventana propia, no se abre Edge" in a.log(), 90), a.log()[-3000:])
         time.sleep(1.5)
         self.assertEqual(a.eventos_de("edge"), [])
+        # pero no invisible: un aviso de Tenca, una vez, dice que está en marcha (fuera de Windows notify va al log)
+        self.assertEqual(a.log().count("aviso de que está en marcha"), 1, a.log()[-3000:])
+        if sys.platform != "win32":
+            self.assertIn("aviso: Tenca está en marcha", a.log())
         b = self.arranques(self.sin_webview)  # control: sin --oculta, Edge como siempre
         b.lanzar()
         self.assertTrue(b.esperar(lambda: b.eventos_de("edge"), 90), b.log()[-3000:])
+        self.assertNotIn("aviso de que está en marcha", b.log())
 
 
 if __name__ == "__main__":
