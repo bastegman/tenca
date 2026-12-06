@@ -203,6 +203,13 @@ class TeamsVentanaTests(unittest.TestCase):
 
 @unittest.skipUnless(WIN, "solo Windows")
 class AvisoTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Python y Tk en frío, una vez y fuera de los tests: el primero de la clase lo pagaba dentro de su tope de 25 s
+        # y en los runners de Windows lo pasaba alguna vez (TimeoutExpired, Windows 3.12, 16/11/2026)
+        subprocess.run([sys.executable, "-c", "import json, tkinter, urllib.request; r = tkinter.Tk(); r.update(); "
+                        "r.destroy()"], capture_output=True, timeout=120)
+
     def setUp(self):
         self.srv = servidor()
         self.port = self.srv.server_address[1]
@@ -238,7 +245,12 @@ class AvisoTests(unittest.TestCase):
     def resultado(self, p, secs=25):
         # 25 s para todos: el primer aviso de la clase arranca Python y Tk en frío y en los runners de Windows pasaba de
         # 12 s alguna vez (test_auto_grabar_con_grabacion_ya_en_marcha_no_para_nada, run 42630015111, 09/11/2026)
-        out, err = p.communicate(timeout=secs)
+        try:
+            out, err = p.communicate(timeout=secs)
+        except subprocess.TimeoutExpired:  # con lo que dijo hasta ahí: un fallo de la CI se puede leer sin repetirlo
+            p.kill()
+            out, err = p.communicate()
+            self.fail(f"aviso.py no terminó en {secs} s\nsalida: {out[-1500:]}\nerrores: {err[-1500:]}")
         self.assertEqual(p.returncode, 0, err)
         lines = [l for l in out.splitlines() if l.strip()]
         self.assertTrue(lines, err)
