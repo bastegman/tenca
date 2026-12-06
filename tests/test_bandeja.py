@@ -200,6 +200,46 @@ class BandejaTests(unittest.TestCase):
         self.assertTrue(self.b.balloon("t", "x"))
         self.assertEqual(self.b.icon.balloons, [("t", "x")])
 
+    def test_globo_que_no_llega_a_salir_no_se_da_por_hecho(self):
+        """Un globo pedido justo antes de cerrarse la ventana (o con su hilo ocupado) no llega a su turno: no se da por
+        hecho (el aviso va por otro lado) y, si el turno llega tarde, ya no sale."""
+        pendientes = []
+        f = Form()
+        f.BeginInvoke = lambda fn: pendientes.append(fn)
+        self.b.create(f)
+        t = time.time()
+        self.assertFalse(self.b.balloon("t", "x", wait=0.2))
+        self.assertLess(time.time() - t, 2)
+        for fn in pendientes:
+            fn()
+        self.assertEqual(self.b.icon.balloons, [])
+        # con la ventana cerrada (icono quitado) antes de su turno: tampoco
+        b2 = bandeja.Bandeja("x.ico", self.b.acciones, lambda: {}, wf=wf())
+        f2 = Form(colgado=True)
+        b2.create(f2)
+        self.addCleanup(b2.close, 0.1)
+        self.assertFalse(b2.balloon("t", "x", wait=0.2))
+        # si el globo lanza en el hilo de la ventana, False al momento
+        b3 = bandeja.Bandeja("x.ico", self.b.acciones, lambda: {}, wf=wf())
+        b3.create(Form())
+        self.addCleanup(b3.close)
+        b3.icon.ShowBalloonTip = mock.Mock(side_effect=RuntimeError("x"))
+        with mock.patch.object(bandeja, "log_exc"):
+            self.assertFalse(b3.balloon("t", "x", wait=5))
+
+    def test_globo_pedido_desde_el_hilo_de_la_ventana_no_espera(self):
+        pendientes = []
+        f = Form()
+        f.InvokeRequired = False
+        f.BeginInvoke = lambda fn: pendientes.append(fn)
+        self.b.create(f)
+        t = time.time()
+        self.assertTrue(self.b.balloon("t", "x", wait=5))  # en cola: sale en cuanto se vuelva al bucle de mensajes
+        self.assertLess(time.time() - t, 1)
+        for fn in pendientes:
+            fn()
+        self.assertEqual(self.b.icon.balloons, [("t", "x")])
+
     def test_close_quita_el_icono_una_vez(self):
         self.b.create(Form())
         icon, menu = self.b.icon, self.b.menu

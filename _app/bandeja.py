@@ -22,6 +22,9 @@ REFRESH_S = 2.0  # cada cuanto se actualiza el texto del icono (grabando, trabaj
 # lo que cabe en el globo (NOTIFYICONDATA de Shell_NotifyIcon: szInfoTitle[64] y szInfo[256], con el NUL final);
 # .NET lanza ArgumentException con el texto vacio, asi que nunca se le manda vacio
 GLOBO_TITULO_MAX, GLOBO_TEXTO_MAX = 63, 255
+# lo que se espera a que el hilo de la ventana saque el globo: uno que no llega a su turno (la ventana se cierra o el
+# hilo esta ocupado) ya no sale, y el aviso va por otro lado (recording.notify)
+GLOBO_ESPERA = 2.0
 # el icono puesto (create() con exito; close() lo quita): los avisos de la app (recording.notify) salen por su globo,
 # con el icono y el nombre de la app, y no por un PowerShell oculto, que firma «Windows PowerShell» (review del 14/11)
 _PUESTO = [None]
@@ -222,15 +225,34 @@ class Bandeja:
         while not self._stop.wait(REFRESH_S):
             self.update()
 
-    def balloon(self, titulo, texto, segundos=8):
+    def balloon(self, titulo, texto, segundos=8, wait=None):
         """El globo del icono (en Windows 11 sale como una notificacion de la app). Titulo y texto, recortados a lo
-        que cabe; sin texto, el titulo (WinForms no admite un globo sin texto)."""
+        que cabe; sin texto, el titulo (WinForms no admite un globo sin texto). True si ha salido: uno que no llega a
+        su turno en el hilo de la ventana en `wait` s (GLOBO_ESPERA) ya no sale y da False, para que quien avisa lo
+        diga por otro lado. Pedido desde el propio hilo de la ventana, no espera (no puede): True si queda en cola."""
         titulo = str(titulo or "")[:GLOBO_TITULO_MAX]
         texto = str(texto or "").strip()[:GLOBO_TEXTO_MAX] or titulo or APP_NAME
+        lk, hecho, st = threading.Lock(), threading.Event(), {"tarde": False, "salido": False}
 
         def show():
-            self.icon.ShowBalloonTip(int(segundos * 1000), titulo, texto, self._wf.ToolTipIcon.Info)
-        return self._invoke(show)
+            try:
+                with lk:
+                    if st["tarde"]:  # ya se ha dado por perdido: ahora no sale (el aviso ya fue por otro lado)
+                        return
+                    self.icon.ShowBalloonTip(int(segundos * 1000), titulo, texto, self._wf.ToolTipIcon.Info)
+                    st["salido"] = True
+            finally:
+                hecho.set()
+        form = self.form
+        if not self._invoke(show):
+            return False
+        if not getattr(form, "InvokeRequired", False):
+            return True
+        if hecho.wait(GLOBO_ESPERA if wait is None else wait):
+            return st["salido"]
+        with lk:
+            st["tarde"] = True
+            return st["salido"]
 
     def close(self, wait=5.0):
         """Quita el icono (Dispose en el hilo de la ventana y lo espera hasta `wait` s; desde el propio hilo, al
