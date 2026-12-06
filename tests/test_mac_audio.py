@@ -26,7 +26,9 @@ if APP not in sys.path:
 import mac_audio  # noqa: E402
 import recorder  # noqa: E402
 
-TOPE = 10.0  # ningun hilo ni espera de estos tests pasa de aqui
+# ningun hilo ni espera de estos tests pasa de aqui; en Windows, time.sleep(0.001) duerme ~15 ms y los dobles van
+# mas despacio
+TOPE = 30.0 if sys.platform == "win32" else 10.0
 
 
 def esperar(cond, tope=TOPE):
@@ -624,7 +626,8 @@ class FuenteSistemaTests(unittest.TestCase):
         f.al_leer = lambda i: visto.append(s.sin_permiso) if i == 990 else None
         s = self.arrancar(f)
         s.REINTENTO_S = s.reintento_s = 30.0  # sin reintentos en medio: vuelve por el audio, no por rehacer el tap
-        self.assertTrue(esperar(lambda: f.lecturas >= 1300))
+        # 1.300 lecturas con pausa de 1 ms: en Windows time.sleep(0.001) duerme ~15 ms (unos 20 s en total)
+        self.assertTrue(esperar(lambda: f.lecturas >= 1300, tope=90))
         self.assertTrue(esperar(lambda: s.permiso is True))
         self.assertEqual(visto, [True])
         self.assertFalse(s.sin_permiso)

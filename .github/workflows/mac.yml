@@ -39,7 +39,7 @@ jobs:
       matrix:
         os: [macos-15, macos-15-intel, macos-26, macos-26-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8  # v5.0.0
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c  # v6.0.0
@@ -93,3 +93,13 @@ jobs:
       - name: Instalador de punta a punta en el HOME del runner y humo del lanzador (abrir, reabrir, salir)
         if: ${{ !cancelled() }}
         run: bash mac/probar_instalar.sh
+      - name: E2E de procesado (say, Whisper medium de verdad, Claude Code y API falsos; falla si se salta)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: bash mac/ci_e2e.sh "$RUNNER_TEMP/venv-e2e" "$RUNNER_TEMP/artefactos-e2e"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-procesado-${{ matrix.os }}
+          path: ${{ runner.temp }}/artefactos-e2e
+          if-no-files-found: warn
