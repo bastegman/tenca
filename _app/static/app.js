@@ -1067,7 +1067,14 @@ async function submitTx(paths, preset, language, resume = false) {
   if (p.engine === 'cloud' && !S.config.cloud.has_key) return openSettings({ sec: 'procesado' });
   // continuar una a medias no sobrescribe nada: solo anade lo que falta
   const existing = paths.filter(x => { const a = S.audios.get(x); return a && (a.txt || a.srt) && !(resume && a.partial); });
-  if (existing.length && !await ask('¿Sobrescribir la transcripción?',
+  // con correcciones en el texto (a mano o aprendidas: el servidor guarda la copia de lo que transcribió Whisper,
+  // `has_backup`), la transcripción nueva las tira: se dice claro antes
+  const corregidas = (await Promise.all(existing.map(x => api('/api/transcript?path=' + enc(x))
+    .then(t => !!t.has_backup, () => false)))).filter(Boolean).length;
+  if (corregidas && !await ask('¿Volver a transcribir?',
+    `${existing.length === 1 ? 'Se perderán las correcciones que hiciste en el texto' : `${corregidas} de estos audios tienen correcciones en el texto. Se perderán`}: el texto se reemplaza entero por la nueva transcripción.`,
+    'Volver a transcribir')) return;
+  if (!corregidas && existing.length && !await ask('¿Sobrescribir la transcripción?',
     `${existing.length === 1 ? 'Este audio ya tiene' : `${existing.length} audios ya tienen`} .txt/.srt. Se reemplazarán por la nueva transcripción.`, 'Sobrescribir')) return;
   if (p.engine === 'cloud' && !localStorage.getItem('cloudOk')) {
     const prov = S.config.providers[S.config.cloud.provider]?.label || 'la nube';
@@ -2386,10 +2393,48 @@ $('#jobsPanel').addEventListener('click', async e => {
 document.addEventListener('click', e => { if (!e.target.closest('#jobsPanel, #btnJobs')) $('#jobsPanel').classList.add('hidden'); });
 
 /* ---------------------------------------------------------------- modales */
+/* Los diálogos anidados van en pila. Uno de otra familia (la primera clase: 'gr' la tarjeta de grabar, subir o del
+   móvil, 'aj' Ajustes, 'wz' el asistente, '' el resto) abierto encima deja el de abajo intacto, con su cleanup sin
+   ejecutar; al cerrarse el de arriba (closeModal) se ejecuta solo el suyo y vuelve el de abajo tal cual estaba. Abrir
+   otra vez uno de la misma familia lo repinta en su sitio, como siempre (la tarjeta tras elegir carpeta, Ajustes al
+   cambiar de sección), y si esa familia está debajo, los de encima se cierran y se repinta ella: es el «volver» de
+   los subdiálogos (grVolver, el `after` del editor de listas, el `volver` del asistente) */
 let modalResolve = null;
+const modalPila = [];
+const modalFamilia = cls => String(cls || '').trim().split(/\s+/)[0] || '';
+function modalCerrarArriba() {  // cierra el de arriba (su cleanup y su promesa) sin tocar el de debajo
+  if (S.modalCleanup) { const f = S.modalCleanup; S.modalCleanup = null; f(); }
+  const r = modalResolve; modalResolve = null;
+  return r;
+}
+function modalRecuperar(capa) {  // vuelve a poner el de debajo, tal cual estaba
+  const m = $('#modal');
+  m.replaceChildren(capa.el);
+  S.modalCleanup = capa.cleanup;
+  modalResolve = capa.resolve;
+  m.dataset.familia = capa.familia;
+  document.body.classList.toggle('aj-abierto', capa.familia === 'aj');
+}
 function openModal(html, onOpen, cls = '') {
   const m = $('#modal');
   cerrarSobre(false);  // una confirmación de encima no se queda sobre otro diálogo (p. ej. Ctrl+Alt+R mientras tanto)
+  const fam = modalFamilia(cls), abierto = !m.classList.contains('hidden') && $('.dialog', m);
+  if (abierto && (m.dataset.familia || '') !== fam) {
+    const i = modalPila.map(c => c.familia).lastIndexOf(fam);
+    if (i >= 0) {  // volver a uno de debajo: los de encima se cierran
+      while (modalPila.length > i) {
+        const r = modalCerrarArriba();
+        r && r(false);
+        modalRecuperar(modalPila.pop());
+      }
+    } else {  // otro encima: el de abajo se guarda entero (sus nodos, su cleanup y su promesa)
+      modalPila.push({ el: abierto, cleanup: S.modalCleanup, resolve: modalResolve, familia: m.dataset.familia || '' });
+      abierto.remove();
+      S.modalCleanup = null;
+      modalResolve = null;
+    }
+  } else if (!abierto) modalPila.length = 0;
+  m.dataset.familia = fam;
   m.innerHTML = `<div class="dialog ${cls}">${html}</div>`;
   m.classList.remove('hidden');
   document.body.classList.toggle('aj-abierto', cls === 'aj');  // los avisos, arriba solo con Ajustes (su pie abajo)
@@ -2400,10 +2445,15 @@ function openModal(html, onOpen, cls = '') {
 }
 function closeModal(v) {
   cerrarSobre(false);
-  if (S.modalCleanup) { const f = S.modalCleanup; S.modalCleanup = null; f(); }
-  $('#modal').classList.add('hidden');
-  $('#modal').innerHTML = '';
-  const r = modalResolve; modalResolve = null;
+  const r = modalCerrarArriba(), m = $('#modal');
+  if (modalPila.length) {  // había otro debajo: vuelve, intacto
+    modalRecuperar(modalPila.pop());
+    ($('.dialog [autofocus]', m) || $('.dialog input, .dialog button.primary', m))?.focus();
+  } else {
+    m.classList.add('hidden');
+    m.innerHTML = '';
+    m.dataset.familia = '';
+  }
   r && r(v);
 }
 $('#modal').addEventListener('mousedown', e => { if (e.target.id === 'modal') closeModal(false); });
