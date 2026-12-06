@@ -147,5 +147,35 @@ class IdiomaDetectadoTests(TempTree):
         self.assertIsNone(engines.idioma_mayor([]))
 
 
+class TarjetaDosPestanasTests(unittest.TestCase):
+    """«Cambiar» del aviso pide la tarjeta de Grabar; si dos pestañas la ven en el mismo sondeo, solo la primera que la
+    atiende (`vista`) recibe abrir: true."""
+
+    def app(self):
+        return types.SimpleNamespace(tarjeta_pedida={"seq": 4, "at": time.time()})
+
+    def test_solo_una_la_abre(self):
+        a = self.app()
+        r1 = server.App.rec_elegir(a, {"vista": 4})
+        r2 = server.App.rec_elegir(a, {"vista": 4})
+        self.assertEqual((r1["abrir"], r2["abrir"]), (True, False))
+        self.assertFalse(server.App.rec_elegir(self.app(), {"vista": 3})["abrir"])  # una petición de antes
+        self.assertFalse(server.App.rec_elegir(types.SimpleNamespace(), {"vista": 1})["abrir"])
+
+    def test_a_la_vez(self):
+        for _ in range(20):
+            a, salida, barrera = self.app(), [], threading.Barrier(4)
+
+            def ver():
+                barrera.wait()
+                salida.append(server.App.rec_elegir(a, {"vista": 4})["abrir"])
+            hilos = [threading.Thread(target=ver) for _ in range(4)]
+            for h in hilos:
+                h.start()
+            for h in hilos:
+                h.join(5)
+            self.assertEqual(sorted(salida), [False, False, False, True])
+
+
 if __name__ == "__main__":
     unittest.main()

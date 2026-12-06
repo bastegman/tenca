@@ -635,7 +635,12 @@ function tarjetaPedida() {
   const t = S.rec.tarjeta;
   if (!t || S.rec.recording || t === S.tarjetaVista || !S.config) return;  // sin config aún: en el siguiente sondeo
   S.tarjetaVista = t;
-  api('/api/rec/elegir', { vista: t }).catch(() => { });  // atendida: otra página (o esta al recargar) no la repite
+  // atendida: otra página (o esta al recargar) no la repite. Si dos pestañas la ven en el mismo sondeo, la abre solo
+  // la primera que llega (el servidor contesta abrir: false a la otra; sin respuesta, se abre como antes)
+  api('/api/rec/elegir', { vista: t }).then(r => { if (!r || r.abrir !== false) tarjetaAbrir(); }, tarjetaAbrir);
+}
+function tarjetaAbrir() {
+  if (S.rec.recording) return;
   if (!$('#modal').classList.contains('hidden')) {
     if (recDialog) return;  // la de Grabar ya está abierta (la de Subir audio también es .gr: esa no vale)
     return toast('Cierra este diálogo y pulsa <b>● Grabar</b> para elegir el proyecto de la reunión');

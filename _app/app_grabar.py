@@ -79,6 +79,9 @@ def llamada_estado(empezo=None):
     return mic, calendario.teams_reuniones, apps
 
 
+TARJETA_LOCK = threading.Lock()  # «vista» de la tarjeta pedida desde el aviso: una sola página la abre
+
+
 class NoSeguir(Exception):
     """«Parar» (o Ctrl+Alt+R) llegó mientras arrancaba la continuación de una grabación cortada: ya no se sigue."""
 
@@ -925,12 +928,16 @@ class Grabar:
         plan de la reunión; para elegir otro proyecto › lista al empezar, pide la tarjeta de Grabar: se trae la ventana
         y la interfaz, al ver `tarjeta` en /api/rec/status (rec_status), la abre con la reunión de ahora. Con una
         grabación en marcha no hay nada que elegir (lo dice `recording`). {vista: N}: la interfaz ya ha atendido la
-        petición N; ninguna otra página (otra ventana, o la misma al recargarse) la vuelve a abrir."""
+        petición N; ninguna otra página (otra ventana, o la misma al recargarse) la vuelve a abrir. Contesta `abrir`:
+        solo la primera página que la atiende la abre (dos pestañas que la ven en el mismo sondeo no la abren dos
+        veces)."""
         if "vista" in b:
-            t = getattr(self, "tarjeta_pedida", None)
-            if t and t["seq"] == b.get("vista"):
-                self.tarjeta_pedida = dict(t, at=0)
-            return {"ok": True}
+            with TARJETA_LOCK:
+                t = getattr(self, "tarjeta_pedida", None)
+                abrir = bool(t and t["seq"] == b.get("vista") and t["at"])
+                if t and t["seq"] == b.get("vista"):
+                    self.tarjeta_pedida = dict(t, at=0)
+            return {"ok": True, "abrir": abrir}
         if self.rec and self.rec.alive():
             return {"ok": False, "recording": True}
         anterior = getattr(self, "tarjeta_pedida", None) or {}

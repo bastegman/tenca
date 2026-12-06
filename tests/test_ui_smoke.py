@@ -1861,6 +1861,38 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         err, red = self.limpiar(errores, [r for r in red if "/api/settings" not in r])
         self.assertEqual(err, [], (err, red))
 
+    def test_tarjeta_pedida_en_dos_pestanas_se_abre_una_vez(self):
+        """«Cambiar» del aviso flotante: dos pestañas que ven la tarjeta pedida en el mismo sondeo; la abre solo la que
+        el servidor deja (abrir: true), la otra no."""
+        dadas, pags = [], []
+
+        def estado(route):
+            resp = route.fetch()
+            body = resp.json()
+            body.update(tarjeta=77, recording=False)
+            route.fulfill(response=resp, json=body)
+
+        def elegir(route):
+            vista = json.loads(route.request.post_data or "{}").get("vista")
+            dadas.append(vista)
+            route.fulfill(json={"ok": True, "abrir": len(dadas) == 1})
+        for _ in range(2):
+            pg, errores, red = self.pagina()
+            pg.route("**/api/rec/status*", estado)
+            pg.route("**/api/rec/elegir", elegir)
+            pags.append(pg)
+        for pg in pags:
+            pg.goto(f"{self.base}/?t={self.token}", wait_until="load")
+        for pg in pags:
+            pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
+            pg.wait_for_function("S.tarjetaVista === 77", timeout=15000)
+        pags[0].wait_for_timeout(1500)
+        abiertas = [pg.evaluate("!!recDialog") for pg in pags]
+        self.assertEqual(dadas, [77, 77])
+        self.assertEqual(sorted(abiertas), [False, True], abiertas)
+        for pg in pags:
+            pg.keyboard.press("Escape")
+
     def test_ajustes_revision_2(self):
         """Revisión 2 de ajustes-uno: un texto que acaba en espacio dice «Guardado ✓», no «Guardado como «todo el
         texto»» (P1-A); quitar una clave guardada justo después de escribir otra la quita (las filas se ponen al día en
