@@ -626,11 +626,13 @@ class DescargaModeloTests(unittest.TestCase):
         import time
         viejo = os.path.join(self.d, os.path.basename(self.m["url"]) + ".part")  # el nombre fijo de antes
         otro = os.path.join(self.d, os.path.basename(self.m["url"]) + ".999999.1.part")  # otro proceso, ahora
-        for p in (viejo, otro):
+        seg = os.path.join(self.d, "segmentation.onnx.1234.5.part")  # lo extraido del tarball, de un corte
+        for p in (viejo, otro, seg):
             with open(p, "wb") as f:
                 f.write(b"a medias")
         hace = time.time() - 2 * 3600
         os.utime(viejo, (hace, hace))
+        os.utime(seg, (hace, hace))
         with unittest.mock.patch("requests.get", lambda url, **kw: _Resp(self.BUENO)):
             voices.ensure_models(self.tmp)
         self.assertEqual(self.restos(), [os.path.basename(otro)])

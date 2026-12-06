@@ -327,14 +327,15 @@ def ensure_models(data_dir, progress=None, cancelled=None):
                 _quitar_part(p)
     for m in MODELS:
         target = os.path.join(d, m["name"])
+        base = os.path.basename(m["url"])
+        for nombre in {base, m["name"]}:  # la descarga y lo extraido del tarball
+            _limpiar_partes(d, nombre)
         if _comprobar_instalado(target, m):
             done += m["size"]
             continue
         if _directo(m) and os.path.isfile(target):  # no se pudo quitar el que no vale: abierto (Windows)
             raise VoicesError(EN_USO.format(n=m["name"]))
         import requests
-        base = os.path.basename(m["url"])
-        _limpiar_partes(d, base)
         part = os.path.join(d, f"{base}.{propio}.part")
         progress(stage=f"Descargando modelo de voces ({m['name']})…", frac=done / total)
         try:
