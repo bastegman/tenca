@@ -270,6 +270,9 @@ def _quitar(target):
             pass
 
 
+# los modelos que la app ya no usa, en un DATA_DIR de antes: el de huellas hasta el 15/11/2026 (TitaNet small, 40 MB;
+# sus huellas se rehacen con el de ahora, Voices._migrar). Nada mas lo abre: se quitan al comprobar los de ahora
+RETIRADOS = ("nemo_en_titanet_small.onnx",)
 PART_VIEJO_S = 3600.0  # un .part sin tocar desde hace esto es de una descarga que se corto (otro proceso ya no baja)
 EN_USO = ("El modelo de voces {n} está en uso y no se puede cambiar ahora (¿«Quién habla en directo» en marcha?): se "
           "volverá a comprobar la próxima vez.")
@@ -318,6 +321,10 @@ def ensure_models(data_dir, progress=None, cancelled=None):
     total = sum(m["size"] for m in MODELS)
     done = 0
     propio = f"{os.getpid()}.{threading.get_ident()}"
+    for n in RETIRADOS:
+        for p in (os.path.join(d, n), os.path.join(d, n + ".part")):
+            if os.path.isfile(p):
+                _quitar_part(p)
     for m in MODELS:
         target = os.path.join(d, m["name"])
         if _comprobar_instalado(target, m):

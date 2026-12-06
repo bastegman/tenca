@@ -415,6 +415,20 @@ class DescargaModeloTests(unittest.TestCase):
             voices.ensure_models(self.tmp)
         self.assertEqual(self.restos(), [os.path.basename(otro)])
 
+    def test_el_modelo_de_antes_se_quita(self):
+        # una instalacion de antes del 15/11/2026: el modelo de huellas de entonces (40 MB) ya no lo usa nada
+        with open(self.emb, "wb") as f:
+            f.write(self.BUENO)
+        viejo = os.path.join(self.d, "nemo_en_titanet_small.onnx")
+        for p in (viejo, viejo + ".part"):
+            with open(p, "wb") as f:
+                f.write(b"titanet")
+        with unittest.mock.patch("requests.get", lambda url, **kw: self.gets.append(url) or _Resp(self.BUENO)):
+            voices.ensure_models(self.tmp)
+        self.assertEqual(self.gets, [])
+        self.assertEqual(sorted(n for n in os.listdir(self.d) if not n.endswith(voices.VERIFICADO_EXT)),
+                         sorted(["segmentation.onnx", self.m["name"]]))
+
 
 if __name__ == "__main__":
     unittest.main()
