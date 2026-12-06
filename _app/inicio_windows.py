@@ -317,3 +317,11 @@ def inicio_windows_al_dia():
             _startup_quitar(antiguos)
     except OSError as e:
         log(f"   arrancar con Windows: {e}")
+
+
+def aviso_en_marcha():
+    """Arranque con Windows sin ventana propia (ni icono en la bandeja): no se abre nada, pero un aviso de Tenca dice
+    una vez que esta en marcha; si no, nada lo diria hasta abrirla a mano (server.main)."""
+    from recording import notify  # aqui, solo en este camino (recording ya lo ha cargado server)
+    log("   aviso de que está en marcha (sin ventana propia)")
+    notify(f"{APP_NAME} está en marcha", "Ábrela desde el menú Inicio o su acceso directo cuando la necesites.")

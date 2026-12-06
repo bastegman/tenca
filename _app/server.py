@@ -43,6 +43,7 @@ from diagnostico import (  # noqa: F401 (fachada: server.X sigue valiendo)
     DIAG_CHECKS, DIAG_CODES, diag_codes, diag_exceptions, DIAG_FREE, _DIAG_HEAD, _DIAG_INNER, diag_line, DIAG_LINES,
     DIAG_MAX, _diag_meeting_app, DIAG_MODELS, _DIAG_RX, _diag_rx, _diag_value, KEY_LIKE, masked, scrub)
 from inicio_windows import arranque_de_windows  # «Arrancar con Windows» sin abrir la ventana (04/12/2026)
+from inicio_windows import aviso_en_marcha  # y, sin ventana propia, un aviso de que esta en marcha
 from inicio_windows import (  # noqa: F401 (fachada: server.X sigue valiendo)
     inicio_windows_al_dia, inicio_windows_leer, inicio_windows_poner, _lnk_apunta_a, _lnk_cadenas, shell_folder,
     _startup_antiguos, STARTUP_APPROVED, _startup_aprobado_copiar, _startup_lnks, _startup_quitar)
@@ -623,13 +624,6 @@ def main():
     else:
         if apagando():  # el servidor ha parado porque se apaga: lo termina shutdown() (o este hilo, si tarda)
             esperar_salida()
-
-
-def aviso_en_marcha():
-    """Arranque con Windows sin ventana propia (ni icono en la bandeja): no se abre nada, pero un aviso de Tenca dice
-    una vez que esta en marcha; si no, nada lo diria hasta abrirla a mano."""
-    log("   aviso de que está en marcha (sin ventana propia)")
-    notify(f"{APP_NAME} está en marcha", "Ábrela desde el menú Inicio o su acceso directo cuando la necesites.")
 
 
 if __name__ == "__main__":
