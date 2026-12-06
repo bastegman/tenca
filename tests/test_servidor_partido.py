@@ -5,6 +5,7 @@ tienen que valer siempre lo mismo."""
 import ast
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -57,6 +58,28 @@ def asignaciones_que_no_ve(arbol, compartidas):
                 continue
             for x in {x.id for d in dianas for x in ast.walk(d) if isinstance(x, ast.Name)} & globales:
                 malos.append((n.lineno, que.format(x)))
+    return malos
+
+
+def copias_de_server(arbol):
+    """[(línea, qué)] de lo que cargaría server.py como un módulo aparte (con otro nombre, o una segunda vez con el
+    suyo): spec_from_file_location/SourceFileLoader/run_path con una ruta que acaba en server.py e import_module de
+    «server» con un nombre que no es el suyo. Esa copia tendría su propia fachada y su _compartir, y escribiría en los
+    mismos módulos de PARTES que el server de verdad (cada uno pisaría lo que fija el otro). Solo mira llamadas de
+    verdad: el código que va en un texto para otro proceso (python -c) no comparte las partes."""
+    malos = []
+    for n in ast.walk(arbol):
+        if not isinstance(n, ast.Call):
+            continue
+        f = n.func
+        nombre = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+        textos = [ast.unparse(a) for a in list(n.args) + [k.value for k in n.keywords]]
+        if nombre in ("spec_from_file_location", "SourceFileLoader", "run_path", "run_module") \
+                and any(re.search(r"(?<![\w.-])server(\.py)?\b['\"]", t) for t in textos):
+            malos.append((n.lineno, nombre))
+        elif nombre == "import_module" and n.args and isinstance(n.args[0], ast.Constant) \
+                and str(n.args[0].value).split(".")[-1] == "server" and n.args[0].value != "server":
+            malos.append((n.lineno, f"import_module({n.args[0].value!r})"))
     return malos
 
 
@@ -353,6 +376,42 @@ class NadaNuevoEnServerTests(unittest.TestCase):
         distintos = [f"{p}: {k} de {m} (server: {de_server[k]})" for p in server.PARTES
                      for k, m in origenes(p).items() if k in de_server and de_server[k] != m]
         self.assertEqual(distintos, [])
+
+    def test_ninguna_copia_de_server_con_otro_nombre(self):
+        """Una copia de server.py cargada con otro nombre (o una segunda con el suyo) escribiría en las mismas partes
+        que server: en la app, en los scripts y en los tests no hay ninguna, y en este proceso solo hay un módulo
+        cargado de server.py, el «server» (el que tienen las partes)."""
+        raiz = os.path.dirname(APP)
+        hallados = []
+        for carpeta in ("_app", "scripts", "tests"):
+            for nombre in sorted(os.listdir(os.path.join(raiz, carpeta))):
+                if nombre.endswith(".py"):
+                    with open(os.path.join(raiz, carpeta, nombre), encoding="utf-8") as f:
+                        arbol = ast.parse(f.read())
+                    hallados += [f"{carpeta}/{nombre}:{n} {q}" for n, q in copias_de_server(arbol)]
+        self.assertEqual(hallados, [])
+        ruta = os.path.join(APP, "server.py")
+        cargados = sorted(k for k, m in list(sys.modules.items()) if isinstance(getattr(m, "__file__", None), str)
+                          and os.path.exists(m.__file__) and os.path.samefile(m.__file__, ruta))
+        self.assertEqual(cargados, ["server"])
+
+    def test_lo_que_cargaria_otra_copia_de_server(self):
+        casos = {
+            "importlib.util.spec_from_file_location('otro', os.path.join(APP, 'server.py'))":
+                "spec_from_file_location",
+            "SourceFileLoader('otro', APP + '/server.py').load_module()": "SourceFileLoader",
+            "runpy.run_path(os.path.join(APP, 'server.py'))": "run_path",
+            "runpy.run_module('server', run_name='otro')": "run_module",
+            "importlib.import_module('_app.server')": "import_module('_app.server')",
+        }
+        for src, que in casos.items():
+            with self.subTest(que):
+                self.assertEqual([q for _, q in copias_de_server(ast.parse(src))], [que])
+        # lo que no carga server.py, o va en un texto para otro proceso, no cuenta
+        self.assertEqual(copias_de_server(ast.parse(
+            "importlib.util.spec_from_file_location('build_zip', 'scripts/build_zip.py')\n"
+            "importlib.import_module('server')\n"
+            "cmd = f\"runpy.run_path({os.path.join(APP, 'server.py')!r}, run_name='__main__')\"\n")), [])
 
     def test_ningun_modulo_importa_server(self):
         """Ejecutado como la app, server es __main__: `import server` cargaria una segunda copia de todo."""
