@@ -584,9 +584,23 @@ def modulos(args):
 
 
 class UiConNavegadorCITests(unittest.TestCase):
-    """Todo tests/test_ui_*.py corre en un job que instala Playwright y su Chromium y que sale en rojo si algo se salta.
-    Sin navegador (tests.yml no lo instala) se salta, y una regresión de la interfaz saldría en verde: le pasó a
-    test_ui_pulido, que no estaba en la lista de ui-smoke."""
+    """Todo tests/test_ui_*.py, y todo test que importe Playwright aunque se llame de otro modo (test_e2e_*…), corre en
+    un job que instala Playwright y su Chromium y que sale en rojo si algo se salta. Sin navegador (tests.yml no lo
+    instala) se salta, y una regresión de la interfaz saldría en verde: le pasó a test_ui_pulido, que no estaba en la
+    lista de ui-smoke."""
+
+    PLAYWRIGHT = re.compile(r"^[ \t]*(?:from|import)[ \t]+playwright\b", re.M)
+
+    @classmethod
+    def con_playwright(cls, carpeta=None):
+        """Los módulos de test que usan el navegador: por el nombre (test_ui_*) o porque importan Playwright."""
+        out = set()
+        for p in glob.glob(os.path.join(carpeta or os.path.join(REPO, "tests"), "test_*.py")):
+            nombre = os.path.splitext(os.path.basename(p))[0]
+            with open(p, encoding="utf-8") as f:
+                if nombre.startswith("test_ui_") or cls.PLAYWRIGHT.search(f.read()):
+                    out.add(nombre)
+        return sorted(out)
 
     @staticmethod
     def con_navegador():
@@ -607,11 +621,22 @@ class UiConNavegadorCITests(unittest.TestCase):
 
     def test_cada_test_ui_corre_con_navegador(self):
         vistos = self.con_navegador()
-        uis = sorted(os.path.splitext(os.path.basename(p))[0]
-                     for p in glob.glob(os.path.join(REPO, "tests", "test_ui_*.py")))
+        uis = self.con_playwright()
         self.assertIn("test_ui_smoke", uis)
+        self.assertIn("test_e2e_procesado", uis)  # por el import, no por el nombre
         self.assertEqual([m for m in uis if m not in vistos], [],
                          "añádelo a la lista de ui-smoke.yml (y al aviso de saltados) o a otro job con Playwright")
+
+    def test_un_test_con_playwright_y_otro_nombre_tambien_cuenta(self):
+        with tempfile.TemporaryDirectory() as d:
+            for nombre, texto in (("test_e2e_nuevo.py", "import os\nfrom playwright.sync_api import sync_playwright\n"),
+                                  ("test_e2e_otro.py", "def f():\n    import playwright\n"),
+                                  ("test_ui_x.py", "from test_ui_hoy import Base\n"),
+                                  ("test_ci_x.py", "RE = r'pip install playwright'  # solo lo nombra\n"),
+                                  ("test_nada.py", "import os\n")):
+                with open(os.path.join(d, nombre), "w", encoding="utf-8") as f:
+                    f.write(texto)
+            self.assertEqual(self.con_playwright(d), ["test_e2e_nuevo", "test_e2e_otro", "test_ui_x"])
 
     def test_el_aviso_de_saltados_de_ui_smoke_nombra_lo_que_lanza(self):
         """El `::error::` de ui-smoke dice qué se ha saltado: los mismos módulos que lanza, ni uno más ni uno menos."""

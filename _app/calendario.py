@@ -1518,8 +1518,9 @@ def decidir_aviso(app, recording, activado, abierto, avisado):
 
 
 # El proyecto › lista del aviso (tema_plan) se calcula fuera del hilo del vigilante: este espera como mucho
-# TEMA_PLAN_TOPE s y sigue; el aviso sale igual, con el mismo texto, cuando el cálculo termina (si en
-# TEMA_PLAN_MAX s no ha terminado, o la llamada acaba o ya se graba, ya no sale).
+# TEMA_PLAN_TOPE s y sigue; el aviso sale igual, con el mismo texto, cuando el cálculo termina. Si en TEMA_PLAN_MAX s
+# no ha terminado, sale entonces con el tema de la sugerencia (el de sin plan); si la llamada acaba o ya se graba
+# antes, no sale.
 TEMA_PLAN_TOPE = 1.5
 TEMA_PLAN_MAX = 30.0
 
@@ -1615,27 +1616,42 @@ class Vigia:
     def _con_tema_plan(self, tema_plan, etiqueta, lanzar):
         """Calcula tema_plan() en otro hilo (si falla, `etiqueta`, la de la sugerencia). Si termina en
         TEMA_PLAN_TOPE s, lanza el aviso ya; si no, el vigilante sigue y el aviso sale al terminar el cálculo, salvo
-        que entretanto se haya cancelado (cerrar_aviso) o hayan pasado TEMA_PLAN_MAX s."""
+        que entretanto se haya cancelado (cerrar_aviso). Si a los TEMA_PLAN_MAX s aún no ha terminado, sale entonces
+        con `etiqueta`: un plan lento (OneDrive, un candado ocupado) no se come el aviso. Sale una vez: el primero que
+        lo saca de `pendiente` (el cálculo o el plazo)."""
         plan = {"tema": etiqueta, "listo": threading.Event(), "tarde": False, "t": time.monotonic()}
+
+        def tomar(calculado):  # True si este lo saca de pendiente (y lo lanza); el otro ya no
+            with self.lock:
+                if calculado:
+                    plan["listo"].set()
+                if plan["tarde"] and self.pendiente is plan:
+                    self.pendiente = None
+                    return True
+            return False
 
         def calcular():
             try:
                 plan["tema"] = tema_plan() or ""
             except Exception:
                 log_exc()
-            with self.lock:
-                plan["listo"].set()
-                tarde = plan["tarde"] and self.pendiente is plan
-                if tarde:
-                    self.pendiente = None
-            if tarde and time.monotonic() - plan["t"] <= TEMA_PLAN_MAX:
+            if tomar(True):
+                plan["plazo"].cancel()
                 lanzar(plan["tema"])
+
+        def vencido():
+            if tomar(False):
+                lanzar(etiqueta)
 
         threading.Thread(target=calcular, daemon=True, name="aviso-tema").start()
         if not plan["listo"].wait(TEMA_PLAN_TOPE):
             with self.lock:
                 if not plan["listo"].is_set():
                     plan["tarde"], self.pendiente, self.tipo = True, plan, "llamada"
+                    plan["plazo"] = threading.Timer(max(0.0, TEMA_PLAN_MAX - (time.monotonic() - plan["t"])),
+                                                    vencido)
+                    plan["plazo"].daemon = True
+                    plan["plazo"].start()
                     return True
         return lanzar(plan["tema"])
 

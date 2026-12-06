@@ -761,6 +761,41 @@ class VigiaTests(unittest.TestCase):
         with unittest.mock.patch.object(calendario, "TEMA_PLAN_MAX", 0.0):
             self.assertFalse(v.abierto())
 
+    def test_un_plan_mas_lento_que_el_plazo_no_se_come_el_aviso(self):
+        """Un plan que tarda más de TEMA_PLAN_MAX s (OneDrive lento, un candado ocupado): el aviso de esa llamada sale
+        al vencer el plazo, con el tema de la sugerencia, y una sola vez (cuando el plan termina, no sale otro)."""
+        suelta = threading.Event()
+        v = calendario.Vigia()
+        with unittest.mock.patch.object(calendario, "TEMA_PLAN_TOPE", 0.05), \
+                unittest.mock.patch.object(calendario, "TEMA_PLAN_MAX", 0.3):
+            self.assertTrue(v.tic("Teams", False, {}, self.lectura, 8765, "/app",
+                                  tema_plan=lambda: suelta.wait(5) and "Beta › General"))
+            self.assertEqual(FakeProc.spawned, [])
+            for _ in range(100):
+                if FakeProc.spawned:
+                    break
+                time.sleep(0.02)
+            self.assertEqual(len(FakeProc.spawned), 1)
+            cmd = FakeProc.spawned[0].cmd
+            self.assertEqual(cmd[cmd.index("--tema") + 1], "Alfa · Migración")
+            self.assertTrue(v.abierto())
+            self.assertFalse(v.tic("Teams", False, {}, self.lectura, 8765, "/app"))  # misma llamada: no se repite
+            suelta.set()
+            time.sleep(0.3)
+            self.assertEqual(len(FakeProc.spawned), 1)
+
+    def test_el_plazo_no_saca_un_aviso_ya_cancelado(self):
+        for app, grabando in (("Teams", True), (None, False)):
+            with self.subTest(app=app, grabando=grabando):
+                FakeProc.spawned = []
+                v = calendario.Vigia()
+                with unittest.mock.patch.object(calendario, "TEMA_PLAN_TOPE", 0.05), \
+                        unittest.mock.patch.object(calendario, "TEMA_PLAN_MAX", 0.2):
+                    v.tic("Teams", False, {}, self.lectura, 8765, "/app", tema_plan=lambda: threading.Event().wait(2))
+                    v.tic(app, grabando, {}, self.lectura, 8765, "/app")
+                    time.sleep(0.5)
+                self.assertEqual(FakeProc.spawned, [])
+
     def test_ajuste_apagado_y_lectura_que_falla(self):
         v = calendario.Vigia()
         self.assertFalse(v.tic("Teams", False, {"rec_aviso": False}, self.lectura, 8765, "/app"))

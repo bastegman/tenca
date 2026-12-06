@@ -424,6 +424,50 @@ class SinSuReunionAppTests(RehacerBase):
         self.assertEqual(len(d["Persona Alfa"]["huellas"]), 1)
         self.assertEqual([x["reunion"] for x in d["Persona Beta"]["rehacer"]], ["2026-11-03 Cliente.wav"])
 
+    def test_con_una_carpeta_que_no_se_puede_leer_no_cuenta(self):
+        """Una carpeta de reuniones conectada que no se puede leer (disco externo, OneDrive sin montar): la reunión que
+        no sale puede estar ahí. Mientras dure, ni se marca ni deja de buscarse, aunque pasen SIN_REUNION_DIAS; cuando
+        vuelve a leerse, la cuenta empieza entonces."""
+        disco = os.path.join(self.tmp, "Disco externo")  # no existe: desconectado
+        server.LINKS["x1"] = {"name": "Disco externo", "path": disco}
+
+        def marcas():
+            d = {p["nombre"]: p for p in voices.Voices(self.voces).personas()}
+            return {(p["nombre"], x["reunion"]): "sin_reunion_desde" in x
+                    for p in d.values() for x in p.get("rehacer") or []}
+        self.app.rehacer_huellas()
+        self.assertEqual(marcas(), {("Persona Alfa", "2026-11-05 Proyecto.m4a"): False,
+                                    ("Persona Beta", "2026-11-03 Cliente.wav"): False})
+        hoy = voices.time.time() + (voices.SIN_REUNION_DIAS + 1) * 86400
+        with unittest.mock.patch.object(voices.time, "time", return_value=hoy):
+            self.app.jobs._voices = None
+            self.app.rehacer_huellas()
+        self.assertIn(("Persona Alfa", "2026-11-05 Proyecto.m4a"), marcas())  # sigue por rehacer
+        os.makedirs(disco)  # vuelve (y la reunión tampoco está ahí): ahora sí se apunta
+        self.app.jobs._voices = None
+        self.app.rehacer_huellas()
+        self.assertTrue(marcas()[("Persona Alfa", "2026-11-05 Proyecto.m4a")])
+
+    def test_una_marca_de_antes_no_vence_con_la_carpeta_sin_leer(self):
+        """Con la marca ya puesta (la dejaba igual el código anterior con el disco desconectado), mientras la carpeta
+        no se puede leer no vence; si la reunión vuelve con ella, la marca se quita."""
+        self.app.rehacer_huellas()  # se apunta la del 5 (Alfa)
+        disco = os.path.join(self.tmp, "Disco externo")
+        server.LINKS["x1"] = {"name": "Disco externo", "path": disco}
+        hoy = voices.time.time() + (voices.SIN_REUNION_DIAS + 1) * 86400
+        with unittest.mock.patch.object(voices.time, "time", return_value=hoy):
+            self.app.jobs._voices = None
+            self.app.rehacer_huellas()
+        d = {p["nombre"]: p for p in voices.Voices(self.voces).personas()}
+        self.assertEqual([x["reunion"] for x in d["Persona Alfa"].get("rehacer") or []], ["2026-11-05 Proyecto.m4a"])
+        os.makedirs(disco)  # vuelve el disco, y la reunión con él
+        self.wav("Proyecto/2026-11-05 Proyecto.m4a", seconds=0.5)
+        self.app.library.at = 0
+        self.app.jobs._voices = None
+        self.app.rehacer_huellas()
+        d = {p["nombre"]: p for p in voices.Voices(self.voces).personas()}
+        self.assertFalse(any("sin_reunion_desde" in x for x in d["Persona Alfa"].get("rehacer") or []))
+
 
 class EsperaPorMemoriaEntreArranquesTests(RehacerBase):
     """Un PC que vive con 0,8-1 GB libres y sesiones cortas: lo esperado por memoria se suma entre arranques (con
