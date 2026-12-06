@@ -241,9 +241,10 @@ function New-InstallerWindow {
         $btnClose.Add_Click({ $script:ui.form.Close() })
         $btnCopy.Add_Click({ try { [System.Windows.Forms.Clipboard]::SetText($script:ui.log.Text) } catch {} })
         $btnOpen.Add_Click({ $script:ui.abrir = $true; $script:ui.form.Close() })
-        $f.Add_FormClosing({ param($s, $e) if (-not $script:ui.done) { $e.Cancel = $true; $script:ui.status.Text = "Espera a que termine la instalación..." } })
+        # cerrar a medias, no; salvo con un paso que tarda mas de lo normal (Invoke-Fondo, $tope): entonces elige el usuario
+        $f.Add_FormClosing({ param($s, $e) if (-not $script:ui.done -and -not $script:ui.tarda) { $e.Cancel = $true; $script:ui.status.Text = "Espera a que termine la instalación..." } })
         $script:ui = @{ form = $f; steps = $steps; log = $log; bar = $bar; status = $status; btnOpen = $btnOpen; btnClose = $btnClose
-                        btnCopy = $btnCopy; current = $null; n = 0; total = 7; done = $false; abrir = $false
+                        btnCopy = $btnCopy; current = $null; n = 0; total = 7; done = $false; abrir = $false; tarda = $false
                         verde = [System.Drawing.Color]::FromArgb(22, 128, 61); rojo = [System.Drawing.Color]::FromArgb(185, 28, 28)
                         azul = [System.Drawing.Color]::FromArgb(37, 99, 235) }
         # latido: un temporizador de la propia ventana apunta el rato mas largo entre dos atenciones (instalar.log)
@@ -343,11 +344,13 @@ function Get-FnText([string[]]$nombres) {
     # parametros: el texto de su ScriptBlock no lleva los que se declaran entre parentesis)
     return (@($nombres | Where-Object { $_ } | ForEach-Object { "function $_ {`n" + (Get-Item "function:$_").ScriptBlock.ToString() + "`n}" }) -join "`n")
 }
-function Invoke-Fondo([string]$codigo, [hashtable]$vars = @{}, [string[]]$funciones = @()) {
+function Invoke-Fondo([string]$codigo, [hashtable]$vars = @{}, [string[]]$funciones = @(), [int]$tope = 600) {
     # $codigo en un runspace aparte del mismo proceso (mismas variables de entorno y los mismos tipos .NET) mientras este
     # hilo sigue atendiendo la ventana. Dentro estan las variables de $vars, las funciones $funciones y Say, que manda
     # cada linea aqui y se dice al llegar (pip, winget). Devuelve lo que devuelva $codigo; si falla, $null (al log).
-    # Sin ventana (consola, CI) hace lo mismo: un solo camino
+    # Sin ventana (consola, CI) hace lo mismo: un solo camino.
+    # $tope (segundos, de sobra para un paso sano): si se pasa, no se mata nada. Se dice en la ventana y en
+    # instalar.log, y la ventana deja de vetar "Cerrar" mientras dure el paso: el usuario elige esperar o cerrar.
     $script:fondoLineas = @()
     Open-Fondo
     $q = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
@@ -358,9 +361,25 @@ function Invoke-Fondo([string]$codigo, [hashtable]$vars = @{}, [string[]]$funcio
     # en un ambito propio ($true): lo que deje una llamada (variables, funciones) no lo ve la siguiente
     $null = $ps.AddScript($pre + (Get-FnText $funciones) + "`n" + $codigo, $true).AddArgument($q).AddArgument($vars)
     $r = $null
+    $avisado = $false
     try {
         $h = $ps.BeginInvoke()
-        while (-not $h.IsCompleted) { Read-Fondo $q; Pump; Start-Sleep -Milliseconds 40 }
+        $t0 = [DateTime]::UtcNow
+        while (-not $h.IsCompleted) {
+            Read-Fondo $q; Pump; Start-Sleep -Milliseconds 40
+            if (-not $avisado -and ([DateTime]::UtcNow - $t0).TotalSeconds -ge $tope) {
+                $avisado = $true
+                $tarda = "Este paso está tardando más de lo normal. Puedes seguir esperando o cerrar la ventana."
+                Log-File ("    (en segundo plano) más de $tope s en «$($script:pasoActual)»: se sigue esperando y la ventana ya se puede cerrar")
+                if ($script:ui) { $script:ui.tarda = $true; $script:ui.status.Text = $tarda; Ui-Log $tarda } else { Write-Host "    $tarda" -ForegroundColor Yellow }
+            }
+            if ($avisado -and $script:ui -and -not $script:ui.form.Visible) {
+                # la ha cerrado el usuario: se sale sin esperar ni parar lo que corre (pip, winget siguen a lo suyo)
+                Log-File "ventana cerrada por el usuario con el paso sin terminar: el instalador sale"
+                [Environment]::Exit($(if ($DesdeSetup) { 1 } else { 0 }))
+            }
+        }
+        if ($avisado -and $script:ui) { $script:ui.tarda = $false; $script:ui.status.Text = $script:pasoActual }
         $r = $ps.EndInvoke($h)
         foreach ($e in @($ps.Streams.Error)) { Log-File "    (en segundo plano) $e" }
     } catch {
@@ -387,6 +406,9 @@ function Read-Fondo($q) {
         Say $t $c
     }
 }
+# el tope (Invoke-Fondo) de pip install y de winget: en la CI, la instalacion entera con pip desde cero ha llegado a
+# unos 20 min (lookfeel-e2e, fase v); un solo paso de mas de 30 min ya no es lento, es raro. Los demas pasos, 10 min.
+$TopePipS = 1800
 # un programa con su salida linea a linea (pip, winget): se dice al llegar; devuelve rc
 $CodigoExe = @'
 $global:LASTEXITCODE = $null
@@ -1067,7 +1089,7 @@ $py = Find-PythonFondo
 if (-not $py) {
     if (Get-Command winget -ErrorAction SilentlyContinue) {
         Say "    No hay Python: lo instalo con winget (solo para tu usuario, unos 2 minutos)..."
-        $null = Invoke-Fondo $CodigoExe @{ exe = "winget"; argv = $WingetPython }
+        $null = Invoke-Fondo $CodigoExe @{ exe = "winget"; argv = $WingetPython } @() $TopePipS
         $py = Find-PythonFondo
     }
     if (-not $py) {
@@ -1097,7 +1119,7 @@ function Pip-Install($extra, $list) {
     if (-not $extra) { $extra = @() }
     if (-not $list) { $list = $packages }
     # en segundo plano: pip pasa ratos largos sin escribir (resolver, descomprimir) y la ventana no debe congelarse
-    $r = Invoke-Fondo $CodigoExe @{ exe = $py; argv = (@("-m", "pip", "install") + @($extra) + @("--disable-pip-version-check", "--no-warn-script-location") + @($list)) }
+    $r = Invoke-Fondo $CodigoExe @{ exe = $py; argv = (@("-m", "pip", "install") + @($extra) + @("--disable-pip-version-check", "--no-warn-script-location") + @($list)) } @() $TopePipS
     $script:pipOut = @($script:fondoLineas)
     return $(if ($r) { $r.rc } else { 1 })
 }
