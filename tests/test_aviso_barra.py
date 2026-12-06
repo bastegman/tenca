@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""El aviso de fin de llamada (aviso.py --fin-llamada) con la barra de 3 px que se vacía con la cuenta atrás (ronda
-del 29/11/2026, petición 2: la maqueta del aviso con la cara de Tenca). Tk de verdad contra un servidor falso que da
+"""El aviso de fin de llamada (aviso.py --fin-llamada) con la barra de 3 px que se vacía con la cuenta atrás (con
+la cara de Tenca). Tk de verdad contra un servidor falso que da
 la cuenta atrás como /api/rec/status. Se salta donde Tk no puede abrir una ventana (Linux sin pantalla)."""
 import json
 import os

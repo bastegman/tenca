@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""El resumen con las personas bien puestas (ronda del 29/11/2026, punto 12):
+"""El resumen con las personas bien puestas:
 - al nombrar o cambiar a alguien, el resumen cambia su etiqueta al momento (sin IA), solo el texto exacto;
 - lo que no se puede cambiar así lo deja marcado para «Regenerar»;
 - con voces que cuentan sin nombre, el resumen automático espera a que se nombren (como mucho 2 h; «Resumir ya» no).

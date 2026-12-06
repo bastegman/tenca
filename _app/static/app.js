@@ -256,7 +256,7 @@ function indexTree(tree) {
     for (const a of n.audios) { a.parent = n; S.audios.set(a.path, a); total++; if ((a.txt || a.srt) && !a.partial) done++; secs += estDuration(a); }
     for (const d of n.docs) { d.parent = n; S.docs.set(d.path, d); }
     n.total = total; n.done = done; n.secs = secs;
-    // una reunión, una línea (punto 7 de la ronda del 29-nov): la carpeta que la app creó para una reunión (mia) se
+    // una reunión, una línea en el panel: la carpeta que la app creó para una reunión (mia) se
     // pinta como la reunión aunque lleve otros archivos (una exportación, un documento): se ven en su página. El
     // servidor solo la marcaba así si no llevaba nada más
     if (n.mia && n.audios.length === 1 && !n.folders.length) n.por_reunion = true;
@@ -827,7 +827,7 @@ $('#tree').addEventListener('click', e => {
 });
 $('#filter').addEventListener('input', renderTree);
 
-/* ---- ordenar y ocultar carpetas en el panel (punto 7 de la ronda del 29-nov). El orden es por carpeta madre: se guarda
+/* ---- ordenar y ocultar carpetas en el panel. El orden es por carpeta madre: se guarda
    el de todas sus hermanas tal como quedan (POST /api/carpetas/orden); lo oculto, carpeta a carpeta
    (/api/carpetas/ocultar). Las dos cosas viven en Ajustes y siguen a la carpeta si se mueve o se renombra */
 // los documentos sueltos (.txt, .md que no son de ninguna reunión) se ven de serie, como siempre; los de una reunión
@@ -1154,7 +1154,7 @@ function avisoResumenLocalVisto(irAlAjuste) {
   if (c) { c.scrollIntoView({ block: 'center' }); c.focus(); }
 }
 
-/* Outlook de serie (punto 14 de la ronda del 29/11/2026): quien ya tenía Tenca con Outlook apagado lo encuentra
+/* Outlook de serie: quien ya tenía Tenca con Outlook apagado lo encuentra
    encendido; se dice una vez, arriba en Inicio, qué lee y que se apaga en Ajustes › Calendario y Teams. Se cierra con
    «Entendido» o yendo al ajuste (POST /api/settings {aviso_outlook_visto}). o: /api/config → outlook_aviso */
 function avisoOutlookHtml() {
@@ -2176,9 +2176,9 @@ function copiarAMano(text, msg) {
   const pre = $('#modalSobre .copiar-a-mano');
   if (pre) { pre.focus(); getSelection().selectAllChildren(pre); }
 }
-/* «Copiar ruta» y «Copiar ruta del resumen» del menú «⋯» (punto 15 de la ronda del 29-nov): la ruta completa en este PC,
+/* «Copiar ruta» y «Copiar ruta del resumen» del menú «⋯»: la ruta completa en este PC,
    entre comillas como el «Copiar como ruta» del Explorador, para que una carpeta con espacios llegue entera.
-   «Copiar ruta» es la del documento final («el doc final con nombres y todo»): la transcripción con
+   «Copiar ruta» es la del documento final, con los nombres: la transcripción con
    los nombres de quién habla, <reunión>.hablantes.txt, rehecha antes con los de ahora (POST /api/ruta; luego el
    servidor la mantiene al día al nombrar a alguien). Si la reunión no tiene quién habla, la del .txt, y el aviso lo dice */
 async function copiarRuta(path, resumen) {
@@ -2618,8 +2618,7 @@ function ajProcesadoHtml(pedido) {
 const lAyuda = api => 'El motor con el que empieza cada directo se elige en Procesado › Motores y se puede cambiar en mitad de la grabación desde la propia pantalla. '
   + (api ? 'En la nube el texto va unos 5–10 s por detrás; en local, unos 20–40 s. El repaso final tarda 1–2 min por hora de reunión (mientras tanto ves el texto del directo), gasta el doble de cupo del proveedor y no se hace si has corregido el texto a mano.'
     : 'En este PC el texto va unos 20–40 s por detrás de lo que se dice.');
-/* Ajustes › Aspecto › Tema (ronda del 29/11/2026: «todos con fondo negro o blanco dependiendo de las
-   preferencias de configuración»): la ventana y los tres avisos flotantes (aviso.py --aspecto, del servidor) siguen el
+/* Ajustes › Aspecto › Tema: la ventana y los tres avisos flotantes (aviso.py --aspecto, del servidor) siguen el
    mismo ajuste `tema`. «Como Windows» es el modo de las apps de Windows (Configuración › Personalización › Colores) */
 const TEMAS = [['windows', 'Como Windows'], ['claro', 'Claro'], ['oscuro', 'Oscuro']];
 function ajAspectoHtml() {

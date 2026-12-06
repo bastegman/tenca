@@ -407,7 +407,7 @@ class FinTests(unittest.TestCase):
 
 
 class LlamadaMicTests(unittest.TestCase):
-    """Ronda del 29/11/2026, petición 1: el fin de la llamada con cualquier app que use el micro."""
+    """El fin de la llamada con cualquier app que use el micro, no solo con Teams."""
     now = 1_800_000_000.0
 
     def ft(self, hace_s):
@@ -1083,10 +1083,10 @@ class ServidorTests(unittest.TestCase):
         for _ in range(12):
             self.tic("libre", dt=1.0)
         self.assertIsNone(self.app.rec_status({})["fin_llamada"]["app"])  # sin saber qué app
-        # el aviso de fin de llamada es SIEMPRE el flotante de Tenca, nunca una notificación de Windows (29/11/2026:
-        # «Era una notificación fea, no formato Tenca»)
+        # el aviso de fin de llamada es SIEMPRE el flotante de Tenca, nunca una notificación de Windows,
+        # que no se reconoce como de Tenca
         self.assertEqual(self.notas, [])
-        # el aviso flotante de Tenca, siempre visible, con la cuenta atrás (petición 1 de la ronda del 29/11/2026)
+        # el aviso flotante de Tenca, siempre visible, con la cuenta atrás
         self.assertEqual(len(self.avisos), 1)
         cmd = self.avisos[0].cmd
         self.assertTrue(cmd[1].endswith("aviso.py") and "--fin-llamada" in cmd, cmd)
@@ -1147,7 +1147,7 @@ class ServidorTests(unittest.TestCase):
         self.assertEqual(rec.stopped, 1)
 
     def test_una_llamada_de_zoom_con_una_ventana_de_teams_abierta(self):
-        # cualquier app que use el micro (petición 1): una de Zoom, con la ventana de otra reunión de Teams abierta
+        # cualquier app que use el micro: una de Zoom, con la ventana de otra reunión de Teams abierta
         zoom = {"C:#Users#u#AppData#Roaming#Zoom#bin#Zoom.exe"}
         rec = self.app.rec
         for _ in range(int(20 * 60 / 8)):

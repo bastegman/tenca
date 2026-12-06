@@ -182,7 +182,7 @@ class AvisosDirectoE2E(unittest.TestCase):
         """El micro de Teams y los títulos de sus ventanas de reunión, como los leería la app."""
         tmp = cls.teams + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            # y qué app tiene el micro (llamada_estado, ronda del 29/11/2026): Teams mientras dura la llamada
+            # y qué app tiene el micro (llamada_estado): Teams mientras dura la llamada
             json.dump({"mic": mic, "ventanas": list(ventanas),
                        "apps": ["MSTeams_8wekyb3d8bbwe"] if mic == "uso" else []}, f)
         os.replace(tmp, cls.teams)

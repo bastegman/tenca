@@ -87,7 +87,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
             f.write("---\nproyecto: Proyecto\nworkstream: General\n---\n")
         cls.datos = os.path.join(cls.tmp, "datos")
         # el recorrido de Ajustes › Calendario empieza con Outlook apagado (lo de serie hasta el 29/11/2026; desde
-        # entonces viene encendido, punto 14 de la ronda): unos ajustes en los que ya se apagó
+        # entonces viene encendido): unos ajustes en los que ya se apagó
         os.makedirs(cls.datos, exist_ok=True)
         with open(os.path.join(cls.datos, "settings.json"), "w", encoding="utf-8") as f:
             json.dump({"outlook_on": False, "outlook_de_serie": True}, f)
@@ -1150,7 +1150,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.click("#pjTabla [data-pj-reintentar]")
         celda = "document.querySelector('#pjTabla tr[data-pj=\"Proyecto\"] td:nth-child(2)')?.innerText || ''"
         pg.wait_for_function(f"({celda}).includes('su carpeta')", timeout=10000)
-        # «Al grabar»: las reglas, en una pantalla (§4.0 del rediseño) a 1500×920. Desde la ronda del 29/11/2026 lleva
+        # «Al grabar»: las reglas, en una pantalla (§4.0 del rediseño) a 1500×920. Desde el 29/11/2026 lleva
         # dos reglas más («Audios», con las reuniones anteriores, y «Al colgar») y ya no cabe entera: el plan se ve
         # entero sin desplazar y el total no pasa de 1,3 pantallas (medido aquí: 824 de 655 px, con el aviso de «No se
         # ha podido leer la lista de micrófonos» que solo sale sin tarjeta de sonido)

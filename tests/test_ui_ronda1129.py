@@ -1,19 +1,19 @@
 # -*- coding: utf-8 -*-
-"""Ronda del 29/11/2026, parte de interfaz, en un navegador real (Playwright + Chromium):
+"""Varias piezas de la interfaz, en un navegador real (Playwright + Chromium):
 
-- 15: «Copiar ruta» y «Copiar ruta del resumen» en el menú «⋯» de la reunión, con la ruta completa entre comillas y el
+- «Copiar ruta» y «Copiar ruta del resumen» en el menú «⋯» de la reunión, con la ruta completa entre comillas y el
   aviso «Ruta copiada».
-- 11: el límite del vocabulario a la vista, en términos (no en tokens), desde que se abre: el editor de listas y el
+- el límite del vocabulario a la vista, en términos (no en tokens), desde que se abre: el editor de listas y el
   vocabulario de las reuniones sin proyecto de Ajustes.
-- 2: «Estado» fuera de la tabla de Reuniones y de Detalles (lo guardado no se toca).
-- 13 (la parte de Ajustes): «Audios» con el valor de serie y, aparte, la confirmación para las reuniones de antes. El
-  motor (audio_defecto, /api/conservar/*) es de la otra rama: aquí se simula con page.route, con su contrato
-  (COORDINACION.md de la ronda).
-- 10: «Quién habla» de la que más habla a la que menos, con minutos y %, y las que hablan poco plegadas y sin nombre.
-- 5: «Oír» una voz no mueve la página (antes bajaba hasta esa frase y se perdía el bloque).
-- 8: Reuniones por días, de lo más antiguo a lo que viene (las citas de Outlook), y se abre en «Hoy».
-- 7 (la parte visual): ordenar carpetas arrastrando (o con ↑ ↓), ocultarlas del panel, y una reunión, una línea.
-- Integración con el motor (rama r1129-integ), sin simular el servidor: el tema de Ajustes › Aspecto en la
+- «Estado» fuera de la tabla de Reuniones y de Detalles (lo guardado no se toca).
+- Ajustes: «Audios» con el valor de serie y, aparte, la confirmación para las reuniones de antes. El
+  motor (audio_defecto, /api/conservar/*) tiene sus propios tests: aquí se simula con page.route, con su
+  contrato.
+- «Quién habla» de la que más habla a la que menos, con minutos y %, y las que hablan poco plegadas y sin nombre.
+- «Oír» una voz no mueve la página (antes bajaba hasta esa frase y se perdía el bloque).
+- Reuniones por días, de lo más antiguo a lo que viene (las citas de Outlook), y se abre en «Hoy».
+- ordenar carpetas arrastrando (o con ↑ ↓), ocultarlas del panel, y una reunión, una línea.
+- Integración con el motor, sin simular el servidor: el tema de Ajustes › Aspecto en la
   ventana, «Parar al colgar», el aviso de Outlook de serie, el `corte` de «Aplicarles también», «N voces sin nombre»
   igual en Hoy y en la reunión, el resumen y la transcripción con nombres que cambian al nombrar, y «Copiar ruta» del
   documento final (con los nombres de quién habla).
@@ -645,9 +645,9 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertEqual([r for r in red if not any(p in r for p in PERMITIDAS)], [])
         self.assertEqual([e for e in errores if "Failed to load resource" not in e], [])
 
-    # ------------------------------------------------------------------ petición 1 (el interruptor de Ajustes)
+    # ------------------------------------------------------------------ parar al colgar (el interruptor de Ajustes)
     def test_parar_al_colgar_en_ajustes(self):
-        """El motor (parar_al_colgar) es de la otra rama: aquí, con /api/config y /api/settings simulados."""
+        """El motor (parar_al_colgar) tiene sus propios tests: aquí, con /api/config y /api/settings simulados."""
         estado = {"parar": True, "mandado": []}
 
         def config(route):
@@ -697,7 +697,7 @@ class Ronda1129Tests(unittest.TestCase):
             self.assertIn("estado: Revisada", f.read())
         self.assertEqual(self.limpio(errores, red), ([], []))
 
-    # ------------------------------------------------------------------ integración con el motor (r1129-integ)
+    # ------------------------------------------------------------------ integración con el motor
     def test_tema_claro_oscuro_y_como_windows(self):
         """Ajustes › Aspecto › Tema: la ventana va con el elegido aunque Windows (prefers-color-scheme) diga otro; el
         servidor lo pone ya en el HTML (sin parpadeo al abrir); «Como Windows» sigue al sistema."""

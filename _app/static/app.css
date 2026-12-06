@@ -21,7 +21,7 @@
   --mono: "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
   color-scheme: light;
 }
-/* el tema de Tenca (Ajustes › Aspecto, ronda del 29/11/2026): «Como Windows» (de serie, sin data-tema o con
+/* el tema de Tenca (Ajustes › Aspecto): «Como Windows» (de serie, sin data-tema o con
    data-tema="windows") sigue a prefers-color-scheme, que en la ventana es el modo de las apps de Windows; «Claro» y
    «Oscuro» (html[data-tema], lo pone el servidor al servir la página y app.js al cambiarlo) mandan sobre él. Los dos
    bloques oscuros tienen que ser iguales (lo comprueba test_ui_ronda1129) */
@@ -113,7 +113,7 @@ body.playing .layout { height: calc(100vh - 56px - 76px); }
 .trow.dragging { opacity: .45; }
 .tsec { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 12px 10px 4px; display: flex; align-items: center; gap: 6px; }
 .tsec svg { width: 12px; height: 12px; }
-/* ordenar y ocultar carpetas (punto 7 de la ronda del 29-nov) */
+/* ordenar y ocultar carpetas */
 .tsec-carp { justify-content: space-between; }
 .tsec-btn { border: 0; background: none; padding: 2px 6px; border-radius: 6px; font: inherit; font-size: 11px; letter-spacing: 0; text-transform: none; font-weight: 500; color: var(--muted); cursor: pointer; }
 .tsec-btn:hover, .tsec-btn.on { color: var(--accent); background: var(--accent-soft); }

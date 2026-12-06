@@ -61,8 +61,8 @@ def teams_estado():
 
 def llamada_estado(empezo=None):
     """(micro de la llamada, títulos de las ventanas de reunión de Teams, apps con el micro abierto) para
-    directo_avisos.FinDeLlamada, con cualquier app que use el micro (ronda del 29/11/2026, petición 1; hasta entonces
-    solo Teams: teams_estado). empezo: cuándo empezó la grabación (epoch): lo que ya tenía el micro abierto desde más
+    directo_avisos.FinDeLlamada, con cualquier app que use el micro (antes, solo
+    Teams: teams_estado). empezo: cuándo empezó la grabación (epoch): lo que ya tenía el micro abierto desde más
     de LLAMADA_ANTES_S antes no es la llamada. CHULETA_PRUEBAS_TEAMS (solo los E2E): el JSON de teams_estado, con
     "apps": [...] opcional (sin ella, None: como antes, solo Teams)."""
     fake = os.environ.get("CHULETA_PRUEBAS_TEAMS")
@@ -582,7 +582,7 @@ class Grabar:
                 if ctx:
                     props["contexto"] = ctx
                 # qué pasa con el audio al terminar (punto 17): lo de la tarjeta o, sin ella (Ctrl+Alt+R, el aviso
-                # flotante), el de Ajustes (punto 13 de la ronda del 29/11/2026): se sella en la reunión, también
+                # flotante), el de serie de Ajustes: se sella en la reunión, también
                 # «No borrar» (escrito: así no cuenta como una de las de antes, a las que se les puede aplicar otra)
                 pol = (conservar.politica(b.get("conservar")) if b.get("conservar")
                        else conservar.de_ajustes(self.settings.get()))

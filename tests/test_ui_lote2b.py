@@ -72,11 +72,11 @@ class ConservarTests(Base):
         pg.wait_for_selector("#modal:not(.hidden) [data-fila='conservar']", timeout=10000)
         fila = pg.inner_text("[data-fila='conservar']")
         self.assertIn("El audio", fila)
-        self.assertIn("A la papelera a los 3 días", fila)  # el de Ajustes, de serie (punto 13, ronda del 29/11)
+        self.assertIn("A la papelera a los 3 días", fila)  # el de Ajustes, de serie
         pg.click("[data-gr-cambiar='conservar']")
         pg.wait_for_selector("[data-panel='conservar'] .gr-conservar", timeout=5000)
         panel = pg.inner_text("[data-panel='conservar']")
-        # ronda del 29/11/2026, punto 13: las que entiende el servidor (audio_politicas: las cinco; uno de antes,
+        # las que entiende el servidor (audio_politicas: las cinco; uno de antes,
         # tres), y debajo la ayuda de la elegida
         textos = {"borrar": "Borrar al terminar", "3-dias": "Borrar a los 3 días", "15-dias": "Borrar a los 15 días",
                   "60-dias": "Borrar a los 60 días", "guardar": "No borrar"}

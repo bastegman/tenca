@@ -316,7 +316,7 @@ class Carpetas:
         ctx = " ".join(str(ctx or "").split())[:engines.ABOUT_CHARS]
         if ctx:
             props["contexto"] = ctx
-        # qué pasa con su audio (punto 17): lo de la tarjeta o el de Ajustes (punto 13 de la ronda del 29/11/2026)
+        # qué pasa con su audio (punto 17): lo de la tarjeta o, si no, el de serie de Ajustes
         pol = conservar.politica(q.get("conservar")) if q.get("conservar") else conservar.de_ajustes(st)
         props[conservar.CLAVE] = pol  # también «No borrar», escrito (ver rec_start)
         if props:

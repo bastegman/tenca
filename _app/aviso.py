@@ -24,8 +24,8 @@ ven los demás al compartir pantalla: aparece justo al empezar una llamada, con 
 /api/rec/siguiente {"grabar": X, "origen": "aviso"}: el servidor graba esa reunión con su plan solo si sigue siendo la
 que propone. --sub cambia la segunda línea.
 
---fin-llamada: «La llamada ha terminado · Paro la grabación en 30 s» con «No terminar» (ronda del 29/11/2026, petición
-1: «que salga un desplegable o algo en mi pantalla»). La cuenta atrás es la del servidor (/api/rec/status →
+--fin-llamada: «La llamada ha terminado · Paro la grabación en 30 s» con «No terminar», siempre
+visible, encima de las demás ventanas. La cuenta atrás es la del servidor (/api/rec/status →
 fin_llamada.quedan_s, leída cada segundo): si se para, dice «Grabación parada» y se cierra; si la llamada sigue (el
 servidor quita su aviso), se cierra sin más. «No terminar» hace POST /api/rec/seguir. La ✕ solo quita el aviso: la
 grabación se para igual a los 30 s, que es lo que pasa si no se hace nada.
@@ -46,7 +46,7 @@ from common import APP_NAME, TOKEN_HEADER, local_opener, read_token
 WINDOWS = sys.platform == "win32"
 # px a 96 ppp; se escala con el monitor. 380 de ancho (antes 340) para que quepan el proyecto y «Cambiar» (16/11/2026)
 ANCHO, ALTO = 380, 64
-CABECERA_ALTO = 20  # la línea «🐦 Tenca · …» de arriba (petición 2)
+CABECERA_ALTO = 20  # la línea «🐦 Tenca · …» de arriba
 ANCHO_FIN = 430  # --fin-llamada: «No terminar» es más ancho que «Grabar» y el título lleva la app
 BOTON_FIN = 110  # lo que ocupa «No terminar» (en «Grabar», 92)
 BARRA_FIN = 10  # --fin-llamada: la barra de 3 px que se vacía con la cuenta atrás, y su margen de abajo (7)
@@ -55,8 +55,8 @@ BARRA_FIN = 10  # --fin-llamada: la barra de 3 px que se vacía con la cuenta at
 C_OSCURO = {"fondo": "#18201c", "texto": "#e8ede9", "suave": "#a2aca5", "boton": "#7cc7a6", "boton_hover": "#a3dcc2",
             "boton_texto": "#0d1a14", "rojo": "#f87171", "ok": "#9fdc5c", "err": "#f87171", "borde": "#2a332e",
             "pista": "#1c3329"}
-# con Windows en claro, como la ventana de la app (ronda del 29/11/2026, petición 2: «algunos que salen ahora parecen
-# de terminal y no reconozco que es tenca»): panel blanco, texto tinta y el botón en Boldo oscuro con texto blanco
+# con Windows en claro, como la ventana de la app (que se vea que es de Tenca y no una
+# ventana de terminal): panel blanco, texto tinta y el botón en Boldo oscuro con texto blanco
 C_CLARO = {"fondo": "#ffffff", "texto": "#18211d", "suave": "#56615a", "boton": "#1e5a46", "boton_hover": "#2b7a5f",
            "boton_texto": "#ffffff", "rojo": "#c9281c", "ok": "#2f7d32", "err": "#c9281c", "borde": "#e2ddd0",
            "pista": "#e3eee8"}
@@ -240,7 +240,7 @@ class Aviso:
         px = int(14 * s)
         panel = tk.Frame(root, bg=C["fondo"])
         panel.pack(fill="both", expand=True, padx=1, pady=1)
-        # la cabecera de marca: el pájaro y «Tenca · qué pasa», para que se sepa de quién es (petición 2)
+        # la cabecera de marca: el pájaro y «Tenca · qué pasa», para que se sepa de quién es
         cab = tk.Frame(panel, bg=C["fondo"], padx=px)
         cab.pack(fill="x", pady=(int(6 * s), 0))
         self.pajaro = None
@@ -256,7 +256,7 @@ class Aviso:
         self.l_cab = tk.Label(cab, text=f"{APP_NAME} · {CABECERA[modo]}", fg=C["suave"], bg=C["fondo"], font=f_cab,
                               anchor="w")
         self.l_cab.pack(side="left")
-        # --fin-llamada: debajo, una barra de 3 px que se vacía con la cuenta atrás (la maqueta de la petición 2). Se
+        # --fin-llamada: debajo, una barra de 3 px que se vacía con la cuenta atrás. Se
         # empaqueta antes que el contenido para que este no le quite el sitio
         self.barra, self.total = None, 1
         if self.fin:

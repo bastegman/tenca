@@ -276,7 +276,7 @@ class AvisoTests(unittest.TestCase):
         return p, est
 
     def test_fin_de_llamada_cuenta_atras_encima_y_no_terminar(self):
-        """Ronda del 29/11/2026, petición 1: al colgar, un aviso de Tenca siempre visible (encima de las demás
+        """Al colgar, un aviso de Tenca siempre visible (encima de las demás
         ventanas, sin quitar el foco) con la cuenta atrás del servidor y «No terminar» (POST /api/rec/seguir)."""
         trabajo = VentanaDeTrabajo()
         self.srv.recording, self.srv.fin = True, {"app": "Zoom", "quedan_s": 25}
@@ -288,7 +288,7 @@ class AvisoTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(png))
         self.assertEqual(e["titulo"], "La llamada de Zoom ha terminado")
         self.assertRegex(e["sub"], r"^Paro la grabación en \d+ s$")
-        # la cara de Tenca (petición 2): la cabecera con el pájaro y el nombre, y el tema de Windows
+        # la cara de Tenca: la cabecera con el pájaro y el nombre, y el tema de Windows
         self.assertEqual((e["cabecera"], e["pajaro"]), ("Tenca · fin de la llamada", True))
         self.assertIn(e["tema"], ("claro", "oscuro"))
         self.assertIn("no_terminar", e["botones"], e)
@@ -311,7 +311,7 @@ class AvisoTests(unittest.TestCase):
             self.resultado(p)
 
     def test_mensaje_con_la_cara_de_tenca_en_vez_del_de_powershell(self):
-        """recording.notify (petición 2): «Grabación parada…» por aviso.py --mensaje, sin botón y sin servidor."""
+        """recording.notify: «Grabación parada…» por aviso.py --mensaje, sin botón y sin servidor."""
         est = os.path.join(ART, "estado-mensaje.json")
         if os.path.exists(est):
             os.remove(est)

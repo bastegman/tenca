@@ -241,8 +241,8 @@ DEFAULT_SETTINGS = {
     "meeting_detect": True,   # avisar si Teams/Zoom/… usa el micro y no se esta grabando
     # que la ventana no salga al compartir pantalla ni en capturas (window.py); se aplica al momento
     "ocultar_al_compartir": True,
-    # leer la cita en curso de Outlook clasico (COM, pywin32, en este PC): nombre, tema y asistentes. De serie desde
-    # la ronda del 29/11/2026 (punto 14: «Todo automático por defecto»); a quien ya tenía Tenca se le enciende una vez
+    # leer la cita en curso de Outlook clasico (COM, pywin32, en este PC): nombre, tema y asistentes. Encendido de
+    # serie, para que funcione sin configurar nada; a quien ya tenía Tenca se le enciende una vez
     # (outlook_de_serie) y la interfaz lo avisa una vez (aviso_outlook)
     "outlook_on": True,
     "outlook_de_serie": None,  # None: aún no se ha aplicado lo de serie a estos ajustes (App._outlook_de_serie)
@@ -252,13 +252,13 @@ DEFAULT_SETTINGS = {
     "outlook_asistentes": "",
     "rec_aviso": True,        # aviso flotante «Grabar / ✕» al detectar una llamada (calendario.py + aviso.py)
     # al colgar la llamada que se graba (cualquier app que use el micro), «paro en 30 s · No terminar» y se para sola
-    # (directo_avisos.FinDeLlamada; ronda del 29/11/2026, petición 1). Hasta entonces dependía de meeting_detect
+    # (directo_avisos.FinDeLlamada). Antes de este ajuste dependía de meeting_detect
     "parar_al_colgar": True,
-    # el tema de Tenca (ronda del 29/11/2026, petición 2: «todos con fondo negro o blanco dependiendo de las
-    # preferencias de configuración»): «windows» (como Windows, de serie), «claro» u «oscuro». Lo siguen la ventana y
+    # el tema de Tenca, el mismo en la ventana y en los avisos, para que todo se vea claro u oscuro a la vez:
+    # «windows» (como Windows, de serie), «claro» u «oscuro». Lo siguen la ventana y
     # los tres avisos flotantes (llamada, fin de llamada y los demás: aviso.py --aspecto, tema_avisos)
     "tema": "windows",
-    # qué pasa con el audio de las reuniones nuevas (conservar.py; ronda del 29/11/2026, punto 13): «borrar» (al
+    # qué pasa con el audio de las reuniones nuevas (conservar.py; se elige una vez, no en cada reunión): «borrar» (al
     # terminar), «3-dias», «15-dias», «60-dias» o «guardar» (no borrar). Se sella en cada reunión al crearla
     "audio_defecto": "3-dias",
     "summary_auto": True,     # resumen con IA al terminar de transcribir una reunion reciente

@@ -88,7 +88,7 @@ class AvisoPorElGloboTests(unittest.TestCase):
         self.popen = []
         p1 = mock.patch.object(recording, "WINDOWS", True)
         p2 = mock.patch.object(recording.subprocess, "Popen", lambda *a, **k: self.popen.append((a, k)))
-        # lo de después del aviso flotante de Tenca (ronda del 29/11/2026, petición 2): sin tkinter, como antes
+        # lo de después del aviso flotante de Tenca: sin tkinter, como antes
         p3 = mock.patch.object(recording, "_TK", [False])
         p1.start()
         p2.start()

@@ -42,8 +42,8 @@ class Conservar:
             ev.clear()
             if despierto:
                 time.sleep(RESPIRO_S)
-            # lo que se dejó para luego: los resúmenes que esperaban a los nombres (punto 12 de la ronda del 29/11) y lo
-            # que se paró por falta de memoria, si ya la hay (punto 6)
+            # lo que se dejó para luego: los resúmenes que esperaban a los nombres (resumen_voces) y lo
+            # que se paró por falta de memoria, si ya la hay
             for f in (getattr(getattr(self, "jobs", None), "resumenes_vencidos", None),
                       getattr(getattr(self, "jobs", None), "reintentar_sin_memoria", None),
                       getattr(self, "rehacer_si_toca", None)):
@@ -139,7 +139,7 @@ class Conservar:
             self.library.at = 0
         return n
 
-    # --- las reuniones de antes del valor de Ajustes (punto 13 de la ronda del 29/11/2026)
+    # --- las reuniones de antes del valor de serie de Ajustes (sin `audio:` en su cabecera)
     def _sin_politica(self, corte=None):
         """Las reuniones con audio y sin `audio:` en su cabecera (las de antes del ajuste, o llegadas de fuera): a
         esas no se les aplica el valor de Ajustes solo; hay que pedirlo (audio_aplicar). No las que se graban, ni las

@@ -148,8 +148,8 @@ def get_display_affinity(hwnd):
     return int(v.value) if _user32().GetWindowDisplayAffinity(hwnd, ctypes.byref(v)) else None
 
 
-# --- la barra de título y el tema de Tenca (ronda del 29/11/2026, petición 2: «todos con fondo negro o blanco
-# dependiendo de las preferencias de configuración»). pywebview (WinForms) pone la barra según el modo de las apps de
+# --- la barra de título y el tema de Tenca (la barra, del mismo color que la
+# página). pywebview (WinForms) pone la barra según el modo de las apps de
 # Windows al crear la ventana y cada vez que cambia una preferencia del sistema (UserPreferenceChanged); con «Claro» u
 # «Oscuro» en Ajustes › Aspecto la página cambiaba y la barra no. DWMWA_USE_IMMERSIVE_DARK_MODE: 20 desde Windows 10
 # 20H1 (build 18985); 19 en los de antes
