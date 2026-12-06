@@ -113,7 +113,7 @@ from app_ajustes import (  # noqa: F401 (fachada: server.X sigue valiendo)
     Ajustes)
 from app_voces import (  # noqa: F401 (fachada: server.X sigue valiendo)
     Voces)
-from app_conservar import Conservar  # punto 17 del review: qué pasa con el audio de cada reunión
+from app_conservar import Conservar  # qué pasa con el audio de cada reunión
 from window import Window, mostrar_pedido, set_app_id
 # fachada: lo que server.py importaba antes de partirse (15/11/2026) y ya no usa aqui sigue siendo server.X (tests y
 # ramas que lo parchean o lo leen)
@@ -152,7 +152,7 @@ from ajustes import tema_avisos  # noqa: E402
 SERVER, WINDOW = None, None  # los pone main(): el servidor HTTP y la ventana propia (None si se abre en Edge)
 
 # ----------------------------------------------------------------------------- server.py como fachada
-# server.py se partio en modulos el 15/11/2026 (punto 23 del review). Regla desde entonces: nada nuevo aqui; cada cosa
+# server.py se partio en modulos el 15/11/2026. Regla desde entonces: nada nuevo aqui; cada cosa
 # en su modulo (y el modulo, en PARTES). server.py reexporta lo que salio (server.X sigue valiendo) y mantiene iguales
 # las copias de cada nombre:
 # - lo que main() fija al arrancar (COMPARTIDAS): main() asigna con `global` y despues llama a _compartir();
@@ -167,7 +167,7 @@ PARTES = ("ajustes", "apagado", "api", "app_ajustes", "app_carpetas", "app_conse
           "listas", "paquete", "rutas", "trabajos", "voces_directo",
           # nuevos, no salieron de server.py (lote 2a del motor, 15/11/2026): informe usa DATA_DIR (_compartir)
           "despierto", "fallos", "informe",
-          # nuevo, no salió de server.py: «Mis pendientes» (punto 28 del review, 15/11/2026)
+          # nuevo, no salió de server.py: «Mis pendientes»
           "pendientes")
 COMPARTIDAS = ("PORT", "URL", "DATA_DIR", "SERVER", "WINDOW", "COMPLETE")  # COMPLETE: lo crea App()
 
@@ -290,22 +290,22 @@ class App(Grabar, Reuniones, Listas, Carpetas, Hoy, Textos, Directo, Ajustes, Vo
         self.rec, self.monitor, self.monitor_seen = None, None, 0.0
         self.rec_lock, self.devices_cache = threading.Lock(), (0.0, None)
         # grabaciones cortadas (la grabadora termino sola) y las que quedaron abiertas: avisos, continuacion y reparar
-        # al arrancar (punto 1 del review del 14/11/2026). rec_body/rec_cadena: con que se grabo, para la continuacion
+        # al arrancar. rec_body/rec_cadena: con que se grabo, para la continuacion
         self._cortes = Cortes(DATA_DIR)
         self.toggle_lock = threading.Lock()
         self.notes_lock, self.meeting, self.meeting_prev = threading.Lock(), None, None
         self.voices_dl = None  # descarga de los modelos de voces en curso (progreso para la interfaz)
         self.vigia = calendario.Vigia()  # reunión en curso (Teams/Outlook): sugerencias y aviso flotante
-        # «La llamada ha terminado: paro en 30 s · No terminar» (B6); parada: la última parada por eso (la interfaz
+        # «La llamada ha terminado: paro en 30 s · No terminar»; parada: la última parada por eso (la interfaz
         # la avisa al ver que ya no se graba)
         self.fin_llamada, self.parada_auto = directo_avisos.FinDeLlamada(), None
-        # «Ya ha empezado «X» · Grabar · Ahora no» al parar una grabación (B7): lo que se grababa (para no
+        # «Ya ha empezado «X» · Grabar · Ahora no» al parar una grabación: lo que se grababa (para no
         # proponerla otra vez) y hasta cuándo se mira (_siguiente)
         self.grabada, self.siguiente, self._siguiente_cache = [], None, (0.0, None)
         # lo que ya se sabe de los asistentes de Outlook (si pregunta, no se le vuelve a preguntar solo al arrancar)
         calendario.ASISTENTES["estado"] = self.settings.get().get("outlook_asistentes") or None
         calendario.al_cambiar = lambda v: self.settings.update(lambda d: d.update(outlook_asistentes=v))
-        # la agenda de Outlook de un mes para Hoy (B7), en segundo plano y en memoria; con CHULETA_PRUEBAS_OUTLOOK
+        # la agenda de Outlook de un mes para Hoy, en segundo plano y en memoria; con CHULETA_PRUEBAS_OUTLOOK
         # (pruebas de la interfaz) sale de un fichero de citas en vez de Outlook
         self.agenda = calendario.Agenda()
         prueba = os.environ.get("CHULETA_PRUEBAS_OUTLOOK")
@@ -355,7 +355,7 @@ class App(Grabar, Reuniones, Listas, Carpetas, Hoy, Textos, Directo, Ajustes, Vo
                 # delante: el aviso de Windows corta lo que no cabe
                 del_plan = "".join(f"{a} · " for a in dict.fromkeys(x["aviso"] for x in p["lineas"] if x.get("aviso")))
                 # con proyecto, el resumen dice el proyecto y no la carpeta: la de la reunión, también (sin tarjeta,
-                # es lo único que dice dónde se guarda; revisión de la fusión de ux-grabar), escrita como en la
+                # es lo único que dice dónde se guarda), escrita como en la
                 # tarjeta y al final: repite el nombre de la reunión y, si el aviso no cabe, es lo que se corta
                 donde = (f" · se guarda en {ruta_txt(r['carpeta'])}"
                          if p["proyecto"].get("vocab") and r.get("carpeta") is not None else "")
@@ -497,7 +497,7 @@ def main():
     DATA_DIR = os.path.abspath(arg("--data", DATA_DIR))
     _compartir("PORT", "URL", "DATA_DIR")
     setup_logging(DATA_DIR)
-    fallos.ganchos()  # lo que se escape de un hilo o del principal, a server.log (punto 33)
+    fallos.ganchos()  # lo que se escape de un hilo o del principal, a server.log
     no_browser = "--no-browser" in sys.argv
     # el acceso directo de la carpeta Inicio (--oculta, o de respaldo el propio .lnk): la app arranca en la bandeja sin
     # abrir la ventana, y si ya corre no la ensena
@@ -527,12 +527,12 @@ def main():
             return
         show_running(no_browser, estado)
         return
-    srv = None if estado == "app" else reserve_port()  # el puerto, antes de App() (P1-13)
+    srv = None if estado == "app" else reserve_port()  # el puerto, antes de App()
     if srv is None:
         if not oculta:
             show_running(no_browser)
         return
-    fallos.instalar(DATA_DIR)  # ya es LA app: faulthandler a fallos-graves.log (punto 33)
+    fallos.instalar(DATA_DIR)  # ya es LA app: faulthandler a fallos-graves.log
     try:
         start_session(DATA_DIR)
     except OSError as e:
@@ -569,7 +569,7 @@ def main():
     # las huellas de voz de un modelo anterior (al actualizar), rehechas con el de ahora desde sus reuniones, en segundo
     # plano y sin grabar a la vez (app_voces.Voces.rehacer_huellas)
     threading.Thread(target=Handler.app.rehacer_huellas_al_arrancar, daemon=True, name="rehacer-huellas").start()
-    # el audio de las reuniones con «Guardar 15 días» o «Borrar al terminar», a la papelera cuando toque (punto 17)
+    # el audio de las reuniones con «Guardar 15 días» o «Borrar al terminar», a la papelera cuando toque
     threading.Thread(target=Handler.app.audio_vigia, daemon=True, name="audio-conservar").start()
     SERVER = srv
     _compartir("SERVER")

@@ -407,7 +407,7 @@ SILENCIO_MAX_S = 2.0  # lo más que se rellena por un paquete que no se puede le
 # dura tanto: AMR 20 ms, AAC ~23-64 ms, MP3 26 ms, Opus hasta 120 ms) se rellenan hasta SILENCIO_LIBRE_S sin más y,
 # después, nunca más que el audio leído. Los de una trama, siempre: son la línea de tiempo de verdad (un AMR con DTX
 # puede ser casi todo tramas que no se leen). No vale la duración de la cabecera: en un .amr crudo FFmpeg la estima por
-# el bitrate y se queda corta (revisión 2: un AMR real x30 perdía 21 s al final, uno de 63 min, 20 min)
+# el bitrate y se queda corta (un AMR real x30 perdía 21 s al final, uno de 63 min, 20 min)
 SILENCIO_LIBRE_S = 1800.0
 TRAMA_MAX_S = 0.125
 PROBAR_TOPE_S = 120.0  # al subir, cuánto audio ilegible se recorre buscando el primer trozo que se lee
@@ -485,7 +485,7 @@ def decode_16k(path, start=0.0, cancelled=lambda: False, destino=None, canal=Non
             escritas += len(a)
 
     # en estereo (dos pistas) se junta ~1 s de fotogramas antes de pasarlos a lo pedido: numpy por cada fotograma, con
-    # la suma y su limitador, hacia leer 1 h un 45-90 % mas lento que la mezcla de swresample (revision 1, P2-3)
+    # la suma y su limitador, hacia leer 1 h un 45-90 % mas lento que la mezcla de swresample
     pend, pend_n = [], 0
 
     def soltar():
@@ -557,7 +557,7 @@ NO_ES_AUDIO = "no parece un audio, o está dañado"
 RANGOS_EXT = (".wav", ".m4a", ".mp4", ".mov", ".flac", ".webm", ".mkv", ".ogg", ".oga", ".opus")
 # los tiempos del archivo y las muestras de decode_16k tienen que acabar en el mismo segundo (con la duracion del
 # sidecar, redondeada a 0,1 s): si no, hay un hueco en los tiempos o algo dañado que el demuxer tira sin avisar, y lo
-# de despues saldria de otro momento (revision de fix-lento: un opus dañado a mitad daba la voz de otro). Un desfase
+# de despues saldria de otro momento (antes, un opus dañado a mitad daba la voz de otro). Un desfase
 # por debajo de esto no cambia una huella de 90 s
 RANGOS_TOLERANCIA_S = 0.15
 
@@ -681,7 +681,7 @@ def probar_audio(path, segundos=3.0):
                 x.type == "video" for x in c.streams) else NO_ES_AUDIO)
         # hasta tener `segundos` leídos o haber recorrido PROBAR_TOPE_S ilegibles: un AMR de un Android antiguo
         # puede empezar con segundos de tramas de silencio (SID y NO_DATA) que FFmpeg no decodifica y que la cola
-        # cambia por silencio (revisión de f40e6b7: se rechazaban por contar 50 paquetes malos)
+        # cambia por silencio (antes se rechazaban por contar 50 paquetes malos)
         leidos, malos, ultimo = 0.0, 0.0, None
         try:
             for fr in _paquetes(c, s, av):
@@ -1661,7 +1661,7 @@ class KeyPool:
 
 # ----------------------------------------------------------------------------- nube
 
-# Repaso en la nube de una reunion que cambia de idioma (review del 14/11/2026, motor 12): Whisper fija el idioma al
+# Repaso en la nube de una reunion que cambia de idioma: Whisper fija el idioma al
 # principio de cada peticion, asi que una parte de 10 min que empieza en ingles y pasa al portugues puede salir entera
 # en ingles. Por eso se corta en los cambios de idioma que apunto el directo (cada tramo con el suyo). Dentro de un
 # tramo las partes son las de siempre (cloud.chunk_minutes), tambien con una mezcla o detectando: hasta el 16/11/2026,
@@ -1872,8 +1872,8 @@ class CloudEngine:
             for _ in range(10):
                 if self.keys.wait_left(key, family, qm) <= 0:
                     break
-                # mas de max_wait (el directo): sale ya, sin quedarse un hueco que no va a usar (revision 2, P3-3:
-                # retrasaba la peticion siguiente de la cola)
+                # mas de max_wait (el directo): sale ya, sin quedarse un hueco que no va a usar
+                # (retrasaba la peticion siguiente de la cola)
                 otra = self.keys.reserve(key, family, qm, per_minute=not daily_quota(cfg), max_wait=max_wait)
                 if otra > max_wait:
                     break
@@ -1998,8 +1998,8 @@ class CloudEngine:
                         if lang:
                             langs.append((i, lang, parts[i][1] - parts[i][0]))
                         hechas[0] += 1
-                        # en pausa, la etapa sigue diciendo «En pausa…» (revision 2, P3-1); bajo el lock, como la
-                        # de _ceder: si no, una parte que entra en pausa justo entonces quedaba pisada (revision 3)
+                        # en pausa, la etapa sigue diciendo «En pausa…»; bajo el lock, como la
+                        # de _ceder: si no, una parte que entra en pausa justo entonces quedaba pisada
                         with comun["lock"]:
                             report(stage=None if comun["n"] > 0
                                    else f"Transcribiendo en la nube ({hechas[0]}/{n} partes)…",
@@ -2024,7 +2024,7 @@ class CloudEngine:
         Devuelve los segundos que ha esperado esta parte. comun: lo que comparten las partes en paralelo (lock, cuantas
         estan en pausa y desde cuando): la ultima en volver dice report(pausa=segundos de pared con alguna en pausa) y
         la etapa de antes (reanudar(), lo que lleve hecho entonces); antes cada una decia su espera y la misma pausa
-        se descontaba tantas veces como partes esperaban (revision 2, P2-1). Es una aproximacion: si otras partes
+        se descontaba tantas veces como partes esperaban. Es una aproximacion: si otras partes
         siguen subiendo durante la pausa, ese rato tambien se descuenta (acotado por la subida mas lenta en vuelo)."""
         comun = comun if comun is not None else {"lock": threading.Lock(), "n": 0, "t0": 0.0}
         dicho, t0 = None, time.monotonic()
@@ -2596,7 +2596,7 @@ class ClaudeCode(AgenteLocal):
 
     @classmethod
     def ext_bins(cls):
-        """Donde busca la propia extension su copia (extension.js 2.1.120, revision del 08/11/2026): primero
+        """Donde busca la propia extension su copia (extension.js 2.1.120): primero
         native-binaries/<plataforma>-<arquitectura>/ (en win32-arm64 tambien la x64), luego native-binary/."""
         exe = cls.ext_bin[-1]
         if _NT:
@@ -2622,7 +2622,7 @@ class ClaudeCode(AgenteLocal):
     # Los textos de aqui en adelante son los de Claude Code 2.1.319 (sus cadenas, leidas en el binario sin ejecutarlo,
     # y code.claude.com/docs/en/errors, 07/11/2026), salvo los que ya habia. Con -p salen otros que en la terminal
     # («Failed to authenticate: OAuth session expired…» en vez de «Login expired · Please run /login»): estan los dos.
-    # Antes que la organizacion (revision del 08/11/2026): no se han podido CARGAR los ajustes que exige la empresa
+    # Antes que la organizacion: no se han podido CARGAR los ajustes que exige la empresa
     # («Your organization requires remote managed settings to load, but they could not be loaded»; «…couldn't load
     # your organization's settings») es la red o un momento, no que la empresa no deje
     TRANSITORIO = ("could not be loaded", "couldn't load", "could not load", "couldn't reach", "could not reach",

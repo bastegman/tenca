@@ -37,7 +37,7 @@ from rutas import APP_DIR, BUILD, DATA_DIR, LINKS, alias_of, in_app_dir, rel_of,
 
 
 # Lo que rec_start espera a que la grabadora cree el WAV con su cabecera antes de escribir la del .md y arrancar el
-# directo. Eran 3 s: con el PC cargado la grabadora tardo mas (medido en la revision de la integracion del 08/11/2026)
+# directo. Eran 3 s: con el PC cargado la grabadora tardo mas (medido)
 # y la reunion se quedaba sin cabecera ni directo («No existe el archivo»). Se sale en cuanto existe.
 REC_ARRANQUE_S = 10.0
 
@@ -152,7 +152,7 @@ class Grabar:
         (rec_folder_origin), su rec_folder_for ya lo decide así y esto no hace nada: una sola regla."""
         fv = full.get(v["id"]) if v else None
         # con las listas ya leídas (full): si no, cada lista de una carpeta conectada las volvía a leer todas
-        # (project_home), y Ajustes › Proyectos las leía una vez por lista (revisión de la fusión de ux-grabar)
+        # (project_home), y Ajustes › Proyectos las leía una vez por lista
         rel = self.rec_folder_for(fv, st, full.values())
         if not fv or callable(globals().get("rec_folder_origin")):
             return rel
@@ -207,7 +207,7 @@ class Grabar:
             motores=self._motores(st), links={k: l["name"] for k, l in LINKS.items()},
             carpeta_reunion=self._carpeta_reunion(st, plantilla, cuando), raiz=root_name())
         # la carpeta de Ajustes (la de las reuniones sin proyecto) guardada que ahora no se encuentra (una vinculada
-        # desconectada): se graba en otra y se dice por qué en su línea (revisión 3 de B2)
+        # desconectada): se graba en otra y se dice por qué en su línea
         fija = perfil_de(st)["folder"]
         car = next((x for x in p["lineas"] if x["clave"] == "carpeta"), None)
         if fija is not None and perfil_folder(st) is None and car and car["origen"] in ("ajustes", "ultima") \
@@ -369,7 +369,7 @@ class Grabar:
             if m and time.time() - self.monitor_seen > 8:
                 self.monitor = None
                 m.stop(timeout=2)
-            # el PC despierto mientras se graba o hay trabajos (punto 30): desde este hilo, que vive lo que la app (la
+            # el PC despierto mientras se graba o hay trabajos: desde este hilo, que vive lo que la app (la
             # peticion a Windows es del hilo que la hace)
             try:
                 self.despierto.al_dia(self._motivo_despierto())
@@ -426,7 +426,7 @@ class Grabar:
             out.update(path=rel_of(r.path), started=r.started, resumen=getattr(self, "rec_resumen", ""), **r.status)
             out["sin_estado_s"] = r.sin_estado_s()  # la grabadora atascada (escritura bloqueada): la franja lo dice
             out["atascada"] = bool(getattr(r, "atascada", False))  # pasados ATASCADA_S (_vigilar_escritura)
-            # avisos de la franja del directo (B6): fuente callada y «paro en 30 s»
+            # avisos de la franja del directo: fuente callada y «paro en 30 s»
             out["callada"] = r.callada.estado(time.monotonic()) if getattr(r, "callada", None) else {}
             quedan = self.fin_llamada.quedan(time.monotonic())
             nombre = getattr(self.fin_llamada, "nombre", lambda: None)()  # «Zoom», «Teams o Chrome»… o None
@@ -493,7 +493,7 @@ class Grabar:
                 por_regla = False
             lt = time.localtime()
             label = clean_name(b["name"]) if b.get("name") else ""
-            name = time.strftime(STEM_FMT, lt) + (f" - {label}" if label else "")  # sin segundos (punto 7)
+            name = time.strftime(STEM_FMT, lt) + (f" - {label}" if label else "")  # sin segundos
             cont = _cont  # la grabacion se corto: se sigue en la misma carpeta (_rec_terminada)
             # una carpeta por reunion, «AAAA-MM-DD Nombre», dentro de la principal; se crea al grabar
             mname = fit_meeting_dir(folder, label, lt, name) if por_reunion(self.settings.get()) and not cont else None
@@ -581,7 +581,7 @@ class Grabar:
                 ctx = " ".join(str(ctx or "").split())[:engines.ABOUT_CHARS]
                 if ctx:
                     props["contexto"] = ctx
-                # qué pasa con el audio al terminar (punto 17): lo de la tarjeta o, sin ella (Ctrl+Alt+R, el aviso
+                # qué pasa con el audio al terminar: lo de la tarjeta o, sin ella (Ctrl+Alt+R, el aviso
                 # flotante), el de serie de Ajustes: se sella en la reunión, también
                 # «No borrar» (escrito: así no cuenta como una de las de antes, a las que se les puede aplicar otra)
                 pol = (conservar.politica(b.get("conservar")) if b.get("conservar")
@@ -608,7 +608,7 @@ class Grabar:
                         d["rec_vocab"] = v["id"] if v else ""
                     # la proxima vez (y con Ctrl+Alt+R) se graba en la misma carpeta. Desde el plan, solo la de una
                     # reunion sin proyecto y si no se eligio «solo esta reunion»: la carpeta de un proyecto no pasa a
-                    # ser «la ultima usada» de las reuniones sin proyecto (revision de B1)
+                    # ser «la ultima usada» de las reuniones sin proyecto
                     if not b.get("plan") or (not v and b.get("recordar_carpeta", True)):
                         d["rec_folder"] = rel_of(folder)
                     # si el proyecto no tiene «la suya» en el arbol (solo tiene listas de una carpeta de vocabulario
@@ -707,7 +707,7 @@ class Grabar:
                     voices.write_micro(voices.sidecar_path(r.path), tl)
             except Exception:
                 log_exc()
-            if os.path.isfile(r.path):  # informe tecnico (punto 32): segundos, audio perdido y eco; antes de moverla
+            if os.path.isfile(r.path):  # informe tecnico: segundos, audio perdido y eco; antes de moverla
                 informe.grabacion(r.path, r.status, secs)
             self.jobs.claimed.discard(rel_of(r.path))
             self.cortes.cerrada(r.path)
@@ -753,7 +753,7 @@ class Grabar:
                 self.notes_save({"path": rel, "props": {"interrumpida": f"{a_las} · {motivo}"}, "_al_grabar": True})
         except Exception:
             log_exc()
-        if os.path.isfile(r.path):  # informe tecnico (punto 32), tambien de la que se corto
+        if os.path.isfile(r.path):  # informe tecnico, tambien de la que se corto
             informe.grabacion(r.path, r.status)
         self.library.at = 0
         log(f"✖ Grabación interrumpida a las {a_las}: {rel} ({motivo})"

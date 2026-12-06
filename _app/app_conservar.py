@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""App, la parte de qué pasa con el audio de cada reunión (punto 17 del review del 14/11/2026, conservar.py): el
+"""App, la parte de qué pasa con el audio de cada reunión (conservar.py): el
 vigilante que, al arrancar y cada pocos minutos, manda a la papelera el audio de las reuniones con «Guardar 15 días»
 (pasado el plazo) o «Borrar al terminar», cuando ya están transcritas enteras y resumidas. Nunca mientras se graba.
 
@@ -71,9 +71,9 @@ class Conservar:
         return any(a.get("recording") for a in list(self.library.flat))
 
     def _voces_por_reintentar(self, rel):
-        """«Quién habla» de esa reunión falló por falta de memoria y espera a reintentarse (trabajos._sin_memoria,
-        punto 6): su audio no se borra hasta entonces, porque sin él ya no se podría identificar (con «Borrar al
-        terminar», el resumen ya estaba y se borraba antes del reintento; revisión de la integración del 29/11/2026)."""
+        """«Quién habla» de esa reunión falló por falta de memoria y espera a reintentarse (trabajos._sin_memoria):
+        su audio no se borra hasta entonces, porque sin él ya no se podría identificar (con «Borrar al
+        terminar», el resumen ya estaba y se borraba antes del reintento)."""
         f = getattr(getattr(self, "jobs", None), "_sin_memoria", None)
         try:
             d = f() if f is not None else None
@@ -110,7 +110,7 @@ class Conservar:
             return False, "voces"
         no = self.library.audio_no.get(a["path"])
         if no in ("sin_papelera", "grande"):  # ya se vio (o Windows preguntó y se le dijo que no): no se repite
-            return False, no  # hasta que se cambie su política o se vuelva a abrir la app (revisión 2, P3)
+            return False, no  # hasta que se cambie su política o se vuelva a abrir la app
         return True, None
 
     def audio_repaso(self):

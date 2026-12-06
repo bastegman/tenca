@@ -44,7 +44,7 @@ class Store:
             else:
                 self.data[k] = v
         # un valor de tipo o de valor raro (escrito a mano, versiones mezcladas): el de por defecto, con su linea en el
-        # log (punto 5 del review del 14/11/2026). `corregidos`: las claves, para el diagnostico
+        # log. `corregidos`: las claves, para el diagnostico
         self.corregidos = normalizar_ajustes(self.data, defaults)
         self.lost = []  # secretos que no se pudieron descifrar (la interfaz pide pegarlos otra vez)
         # config_rev: sube con cada cambio de Ajustes (update(..., rev=True)). Empieza en la hora de arranque, asi
@@ -132,8 +132,7 @@ class Store:
         return saved
 
     # de un settings.json roto, ademas de los SECRETS. Las carpetas principales asignadas (y si la carpeta por reunion
-    # esta apagada, con su marca de migracion) tambien: no hay donde volver a ponerlas en la interfaz (revision de la
-    # integracion del 08/11/2026)
+    # esta apagada, con su marca de migracion) tambien: no hay donde volver a ponerlas en la interfaz
     RESCUE = (("links",), ("vocab_links",), ("perfil", "outputs"), ("project_folders",), ("workstream_folders",),
               ("carpeta_por_reunion",), ("carpetas_v",), ("nombre_v",), ("aprendido",))
 
@@ -314,7 +313,7 @@ NUBE_OFF = ("La transcripción en la nube está desactivada: en Ajustes → Proc
 
 
 # ----------------------------------------------------------------------------- ajustes a prueba de valores raros
-# Punto 5 del review del 14/11/2026: un valor de otro tipo en settings.json (escrito a mano, una version mezclada)
+# Un valor de otro tipo en settings.json (escrito a mano, una version mezclada)
 # dejaba la app sin arrancar o «cargando» (fuzz de 583 casos: 21 sin arrancar y 58 con /api/config, Hoy, el diagnostico
 # o la lista de modelos rotos; el 10/11/2026, un proveedor antiguo la dejo sin transcripcion). Al cargar, cada clave de
 # DEFAULT_SETTINGS se compara con su tipo y, si tiene una lista cerrada o un rango, con ellos; si no cuadra, el valor

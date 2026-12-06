@@ -24,14 +24,14 @@ from common import APP_NAME, fold
 IDIOMAS = {"es-en": "Español + inglés", "": "Detectar el idioma", "auto": "Detectar el idioma", "es": "Solo español",
            "en": "Solo inglés", "pt": "Portugués", "fr": "Francés", "it": "Italiano", "de": "Alemán", "ca": "Catalán",
            "es-pt": "Español + portugués", "en-pt": "Inglés + portugués"}
-# la mezcla de los tres (review del 14/11, punto 54), también en el desplegable de app.js (LANGS; test_plan comprueba
+# la mezcla de los tres, también en el desplegable de app.js (LANGS; test_plan comprueba
 # que IDIOMAS y LANGS son los mismos)
 IDIOMA_TRES = ("es-en-pt", "Español + inglés + portugués")
 IDIOMAS[IDIOMA_TRES[0]] = IDIOMA_TRES[1]
 MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 DIAS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 CLAVES_CAMBIOS = ("carpeta", "idioma", "contexto", "mic", "sys", "live", "preset", "conservar")
-# qué pasa con el audio al terminar (punto 17 del review; conservar.py): de serie, el de Ajustes (audio_defecto),
+# qué pasa con el audio al terminar (conservar.py): de serie, el de Ajustes (audio_defecto),
 # y se puede cambiar para esta reunión. Copiado y no importado, como IDIOMA_RE
 # (test_motor_lote2b: son las mismas políticas, y el de serie el mismo)
 CONSERVAR = {"guardar": "No borrar", "3-dias": "A la papelera a los 3 días",
@@ -226,8 +226,8 @@ def recientes(historial, listas_por_id, limite=40):
 
 
 def unir_participantes(nombres):
-    """Los participantes de la reunión en una línea, como calendario.join_participants (revisión de la integración del
-    08/11/2026): con «; » si algún nombre lleva coma (el directorio de una empresa en Outlook: «Apellido, Nombre») y,
+    """Los participantes de la reunión en una línea, como calendario.join_participants:
+    con «; » si algún nombre lleva coma (el directorio de una empresa en Outlook: «Apellido, Nombre») y,
     si no, con «, ». Con «, », «Navarro, Diego, García, Ana» eran cuatro personas para quien lo lee y para la pista
     de quién habla. Con la rama fix-calendario, la suya (una sola regla); sin ella, la misma aquí (_unir_local)."""
     import calendario  # aquí y no arriba: plan.py sigue sin depender de calendario para lo demás

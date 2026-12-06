@@ -26,7 +26,7 @@ from rutas import DATA_DIR, VERSION
 
 def ui_url(token=None):
     """La direccion con la que se abre la interfaz: con ?t=<token> el servidor entrega la cookie de sesion y redirige a
-    "/" (P1-02). Sin token (el de esta copia si no se pasa otro), la de siempre."""
+    "/". Sin token (el de esta copia si no se pasa otro), la de siempre."""
     token = Handler.token if token is None else token
     return URL + (f"?t={token}" if token else "")
 
@@ -63,7 +63,7 @@ def open_ui(token=None, inicio=False):
 
 
 def _local_request(path, token, data=None, timeout=1.5):
-    """Peticion a la copia que corre en este puerto: sin proxy (P1-13) y con el token de DATA_DIR (P1-02)."""
+    """Peticion a la copia que corre en este puerto: sin proxy y con el token de DATA_DIR."""
     headers = {TOKEN_HEADER: token} if token else {}
     if data is not None:
         headers.update({"X-Audios": "1", "Content-Type": "application/json"})
@@ -417,7 +417,7 @@ PORT_WAIT = 20.0  # s que se espera a otra copia que arranca a la vez (doble cli
 
 
 def reserve_port(wait=None):
-    """P1-13: abre el puerto ANTES de crear App() (y sus hilos: atajo Ctrl+Alt+R, vigilante de reuniones, directo).
+    """Abre el puerto ANTES de crear App() (y sus hilos: atajo Ctrl+Alt+R, vigilante de reuniones, directo).
     Si ya lo tiene otra copia que esta arrancando a la vez, espera a que conteste y devuelve None (la llamada le pide
     su ventana); si lo tiene otro programa, el aviso de siempre y fuera."""
     end = time.time() + (PORT_WAIT if wait is None else wait)
@@ -458,7 +458,7 @@ def remove_token(data_dir, token):
 
 
 def start_session(data_dir):
-    """P1-02: un token nuevo en cada arranque. Lo exige el Handler en /api/* y /media, y lo leen de DATA_DIR el acceso
+    """Un token nuevo en cada arranque. Lo exige el Handler en /api/* y /media, y lo leen de DATA_DIR el acceso
     directo, el aviso flotante, el instalador y las pruebas."""
     token = secrets.token_urlsafe(32)
     write_token(data_dir, token)

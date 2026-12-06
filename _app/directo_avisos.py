@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Avisos de la franja del directo (rediseño B6, puntos 1-3). Tres vigilantes pequeños, sin hilos ni E/S propios: los
+Avisos de la franja del directo. Tres vigilantes pequeños, sin hilos ni E/S propios: los
 alimentan lecturas que la app ya hace (el estado de la grabadora cada 0,25 s, el registro de privacidad del micro cada
 8 s y lo que Whisper ya devuelve de cada trozo). No tocan el audio ni piden nada más a Whisper ni a la nube.
 
@@ -24,7 +24,7 @@ MUERTO_DB = -80.0   # por debajo: silencio digital (ceros). Un micro de verdad e
 #                     (picos de -65 a -45 dBFS): nunca baja de aquí salvo silenciado (tecla del portátil, Windows, el
 #                     permiso del micro) o con el nivel a 0. El audio del ordenador sí da ceros cuando no suena nada
 VOZ_DB = -45.0      # por encima, en el micro: alguien habla (la voz da picos de -35 a -6 dBFS)
-AVISO_S = 60.0      # «más de un minuto» (B6, punto 1)
+AVISO_S = 60.0      # «más de un minuto»
 PUERTA_S = 1.0      # un silencio digital de >= 1 s que se va solo...
 PUERTA_VUELTAS = 2  # ...dos veces: el micro tiene puerta de ruido (da ceros entre frases): sin aviso del micro
 HABLA_S = 5.0       # tras hablar por el micro, 5 s que aún son «hablando» (las pausas entre frases)
@@ -190,7 +190,7 @@ class FinDeLlamada:
     «libre» y ninguna de sus ventanas abierta (si nunca se pudo leer su título: ninguna ventana de reunión), durante
     CONFIRMA_S. Todo lo demás cancela, salvo una cosa: si en la cuenta atrás Teams vuelve a coger el micro con SOLO
     ventanas de otra reunión (la siguiente, empezada en menos de 30 s), la cuenta sigue: es justo lo que no debe acabar
-    en la misma grabación (revisión del 10/11/2026). Con su misma ventana (has vuelto a entrar) o sin poder leerlas,
+    en la misma grabación. Con su misma ventana (has vuelto a entrar) o sin poder leerlas,
     cancela.
 
     Y la llamada tiene que ser la de esta grabación: empezó como mucho VINCULO_S después de empezar a grabar (o hasta
@@ -246,10 +246,10 @@ class FinDeLlamada:
             if mic == "uso" and ahora:
                 # la llamada es la app de más rango que ha tenido el micro (Teams antes que el navegador o Discord):
                 # si ella lo ha soltado, para esta grabación el micro está «libre» aunque otra lo siga teniendo (una
-                # pestaña con el micro concedido, un canal de voz). Revisión de la integración del 29/11/2026. Solo
+                # pestaña con el micro concedido, un canal de voz). Solo
                 # desplaza a otra si lo ha tenido al menos CUBRE_MIN_S (lo mismo que se exige a una llamada): un
                 # toque de Teams de unos segundos en medio de un Meet (una llamada que suena, la vista previa de una
-                # reunión) no es la llamada, y al soltarlo no se propone parar (reverificación, P1)
+                # reunión) no es la llamada, y al soltarlo no se propone parar
                 # Solo con apps ya vistas en esta llamada: una que llega nueva (la siguiente reunión en la cuenta
                 # atrás) la trata la rama «uso» como siempre
                 for a in ahora:

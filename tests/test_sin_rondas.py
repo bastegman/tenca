@@ -3,7 +3,9 @@
 rondas de revisión con su fecha ni a quién revisó qué. Esas referencias no dicen nada a quien lee el repo y envejecen
 mal; el comentario tiene que contar qué caso cubre el código o qué fallaba antes.
 
-Busca en los ficheros de texto de _app/ y tests/ (no en los binarios de prueba)."""
+Busca en los ficheros de texto de _app/ y tests/ (no en los binarios de prueba). En _app/, además, las etiquetas de
+una lista de revisión: «(punto 17)», «(revisión 2, P2-A)», «revision 1, P3», «review del 14/11», «revisión de la
+integración del…»."""
 
 import os
 import re
@@ -18,6 +20,20 @@ SEP = r"[\s#*/]+"
 PATRONES = [
     ("referencia a una ronda con fecha", re.compile(r"ronda" + SEP + r"del" + SEP + r"\d{1,2}\s*[/.-]", re.I)),
     ("jerga de revisión", re.compile("refut" + "ador", re.I)),
+]
+# solo en _app/ (los tests aún las llevan): etiquetas de una lista de revisión. Ninguno casa con código: «P1-3» va
+# entre separadores (no es «x.P1-3a» ni «P1-30px»), y «punto» solo cuenta junto a un paréntesis o al review
+PATRONES_APP = [
+    ("etiqueta de revisión (P1-3, P2-A)", re.compile(r"(?<![\w.$])P[0-3]-(?:\d{1,2}[A-Z]?|[A-Z])(?![\w-])")),
+    ("revisión numerada", re.compile(r"\brevisi[oó]n(?:es)?" + SEP + r"\d", re.I)),
+    ("quién revisó", re.compile(r"\brevisor(?:es|a|as)?\b", re.I)),
+    ("revisión de una integración, fusión o fecha",
+     re.compile(r"\b(?:re)?(?:revisi[oó]n|verificaci[oó]n)" + SEP + r"de(?:l|" + SEP + r"la)" + SEP
+                + r"(?:integraci[oó]n|fusi[oó]n|\d)", re.I)),
+    ("punto de una lista de revisión",
+     re.compile(r"\(punto" + SEP + r"\d+[),;:]|[,;:]" + SEP + r"punto" + SEP + r"\d+\)"
+                + r"|\bpuntos?" + SEP + r"\d+(?:(?:,|" + SEP + r"y)" + SEP + r"\d+)*" + SEP + r"del" + SEP + r"review"
+                + r"|\breview" + SEP + r"del" + SEP + r"\d", re.I)),
 ]
 
 
@@ -41,10 +57,11 @@ class SinRondasTests(unittest.TestCase):
             vistos += 1
             with open(ruta, encoding="utf-8", errors="replace") as f:
                 texto = f.read()
-            for que, pat in PATRONES:
+            patrones = PATRONES + (PATRONES_APP if rel.startswith("_app" + os.sep) else [])
+            for que, pat in patrones:
                 for m in pat.finditer(texto):
                     linea = texto.count("\n", 0, m.start()) + 1
-                    hallados.append(f"{rel}:{linea}: {que}")
+                    hallados.append(f"{rel}:{linea}: {que} ({m.group(0)!r})")
         self.assertGreater(vistos, 50, "no se han encontrado los ficheros de _app/ y tests/")
         self.assertEqual(hallados, [], "\n".join(hallados))
 
@@ -55,6 +72,22 @@ class SinRondasTests(unittest.TestCase):
             self.assertRegex(s, fecha)
         for s in ("las rondas con y sin «Quién habla»", "test_ui_ronda1129", "una ronda de pruebas del motor"):
             self.assertNotRegex(s, fecha)
+
+    def test_los_patrones_de_app_ven_las_etiquetas(self):
+        def casa(s):
+            return any(p.search(s) for _, p in PATRONES_APP)
+        for s in ("cerrado (punto 14)", "(revisión 2, P2-A)", "# revision 1, P3", "(R3-P2-1)", "# P0-1: un cuerpo",
+                  "(fallos.py, punto 33)", "(punto 17, conservar.py)", "(punto 60 del review del 14/11/2026)",
+                  "puntos 5, 30, 33 y 32 del review", "(review del 14/11, punto 36)", "a toda la reunion: revision\n"
+                  "    1).", "(revisiones 1 y 2, P2-6 y P2-2)", "(revisión de la integración del 08/11/2026)",
+                  "(revision del 08/11/2026)", "(revisión de la fusión de ux-grabar)", "(P1-13)",
+                  "(revisor del QR)"):
+            self.assertTrue(casa(s), s)
+        # código y castellano corriente: nada de esto es una etiqueta
+        for s in ("# se migra a $AppName (punto 6 de arriba)", "width: calc(P1-30px)", "x.P1-3", "$P1-2",
+                  "padding: 0 P1-2a", "una revisión del código", "las revisiones de seguridad", "punto de partida",
+                  "el punto 5 de la lista", "P1 y P2", "MP3-128", "AP1-2", "review de GitHub"):
+            self.assertFalse(casa(s), s)
 
 
 if __name__ == "__main__":

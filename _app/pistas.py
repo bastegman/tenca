@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Grabación propia en dos pistas (punto 20 del review del 14/11/2026).
+"""Grabación propia en dos pistas.
 
 El WAV de la grabadora (recorder.py --pistas) tiene el mismo formato y tamaño que antes (48 kHz, estéreo, 16 bits),
 pero los dos canales ya no llevan la misma mezcla:
@@ -27,7 +27,7 @@ OPEN = 0xFFFFFFFF
 MARCA = b"tenca:pistas=micro,sistema"
 # lo que se ve en las propiedades del archivo en Windows («Comentarios»): ASCII, por si lo lee otro programa
 # eco=?: la grabadora lo cambia por 1 en cuanto ve el eco de los altavoces en el micro y, al cerrar, por 0 si no lo
-# vio (cascos); el reproductor solo quita el eco por defecto si lo hubo (revision 1, P2-5: con cascos no hay eco y
+# vio (cascos); el reproductor solo quita el eco por defecto si lo hubo (con cascos no hay eco y
 # quitarlo se comia tu voz al hablar a la vez). «?»: no se sabe (sigue grabando sin eco visto, o se corto).
 ECO = b" eco="
 COMENTARIO = (b"Tenca, dos pistas: izquierda = tu micro, derecha = el audio del PC (los demas). Para oirlo mezclado, "

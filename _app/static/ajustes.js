@@ -122,7 +122,7 @@ function bindAjAlGrabar(d) {
   let seq = 0, t = null, elegido = false;
   const pintar = plan => {
     const tmp = document.createElement('div');
-    // qué pasa con el audio (punto 17) es de cada reunión, sin ajuste fijo: aquí no sale
+    // qué pasa con el audio es de cada reunión, sin ajuste fijo: aquí no sale
     tmp.innerHTML = plan.lineas.filter(l => (l.clave !== 'contexto' || l.valor) && l.clave !== 'conservar').map(l => {
       const ir = { proyecto: 'proyectos', workstream: 'proyectos', procesado: 'procesado' }[l.origen];
       const origen = ir ? `<a href="#" class="gr-origen ag-ir" data-sec-ir="${ir}">${esc(l.origen_txt)}</a>` : `<span class="gr-origen">${esc(l.origen_txt)}</span>`;
@@ -435,8 +435,8 @@ function bindAjProyectos(d) {
   });
 }
 
-/* ---------------------------------------------------------------- Calendario y Teams: el estado en una frase (B3) */
-/* Teams y Outlook, una fila cada uno, y Outlook una sola vez (revisión 2 de B2, P1-5). La casilla de reunion.js se
+/* ---------------------------------------------------------------- Calendario y Teams: el estado en una frase */
+/* Teams y Outlook, una fila cada uno, y Outlook una sola vez. La casilla de reunion.js se
    queda en el DOM pero no se enseña: «Activar» y «Desactivar» van en la fila y guardan al momento. La frase es su
    #rnEstado (GET /api/calendario/estado). */
 function ajCalendarioHtml() {

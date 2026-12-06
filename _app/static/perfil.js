@@ -201,7 +201,7 @@ function perfilListaTxt(id) {
 /* Al grabar: reuniones sin proyecto, idioma por defecto, proyecto si no se elige y contexto. Filas de una línea.
    Una carpeta o una lista guardadas que ahora no salen (una vinculada desconectada, OneDrive sin conexión, las listas
    sin poder leerse) se enseñan tal cual y elegidas: si no, el desplegable enseñaba «Automática» y cualquier «Guardar»
-   las borraba sin avisar (revisión 2 de B2, P1-3). */
+   las borraba sin avisar. */
 function perfilReglasHtml() {
   const c = S.config || {}, p = c.perfil || {};
   const folderSel = p.folder == null ? PERFIL_AUTO : p.folder, vocabSel = p.vocab == null ? PERFIL_AUTO : p.vocab;

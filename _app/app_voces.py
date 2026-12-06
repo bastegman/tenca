@@ -19,7 +19,7 @@ from common import ApiError, log, log_exc, save_text
 from rutas import DATA_DIR, alias_of, rel_of, safe
 
 
-MUESTRA_S = 5.0  # «Oír» una voz (B8): unos segundos de ella sola
+MUESTRA_S = 5.0  # «Oír» una voz: unos segundos de ella sola
 # Rehacer las huellas es trabajo de fondo: nunca debe notarse (incidencia del 16/11/2026, «se pilló el portátil» al
 # actualizar en un portátil modesto). Al arrancar espera un rato y a que el PC lleve un tiempo tranquilo; cada huella va
 # en un proceso en reposo (IDLE_PRIORITY_CLASS) con 1 hilo, una a una y con pausa entre ellas, y se para si el PC va
@@ -33,9 +33,9 @@ REHACER_CPU_MAX_S = 1200.0  # 20 min esperando a la CPU en la tanda (sumados, au
 # tanda ya no la mira (en reposo y con 1 hilo cede sola)
 # memoria libre para empezar una huella: 1 GB; con 10 min esperando memoria en la tanda (sumados: un PC que vive con
 # poca), 0,8 GB; con 1 h sin llegar ni a eso, la tanda se deja para el proximo arranque (sin lanzar nada: con menos,
-# el propio proceso, ~0,26 GB, bajaria la memoria por debajo del corte y se cortaria a si mismo; revision 3). Mientras
+# el propio proceso, ~0,26 GB, bajaria la memoria por debajo del corte y se cortaria a si mismo). Mientras
 # calcula, se corta si quedan menos de 0,4 GB en 3 lecturas seguidas (una cada 0,25 s): con 0,8 GB al empezar, el
-# proceso deja 0,54 (revisiones 1, 2 y 3)
+# proceso deja 0,54 (2 y 3)
 REHACER_MIN_LIBRE = 1 * carga.GB
 REHACER_MIN_LIBRE_TRAS = int(0.8 * carga.GB)
 REHACER_MEMORIA_MAX_S = 600.0
@@ -47,7 +47,7 @@ REHACER_CORTE_LIBRE = int(0.4 * carga.GB)
 REHACER_CORTE_LECTURAS = 3
 _ahora, _dormir = time.monotonic, time.sleep  # (los tests de la espera los cambian por un reloj falso)
 # entre dos lecturas de la espera nunca se cuentan mas de esto (una suspension del portatil no vence los topes de
-# golpe ni da la calma por cumplida; revision 3)
+# golpe ni da la calma por cumplida)
 REHACER_DT_MAX_S = 30.0
 REHACER_PASO_S = 15.0  # mientras se graba (o hay un directo, una llamada o se identifican voces): se mira cada tanto
 # una tanda que se dejó por falta de memoria (rendida) se retoma sola cuando el PC vuelve a tener memoria libre, sin
@@ -146,7 +146,7 @@ class Voces:
             self._download_models()
         if on:  # las huellas de un modelo anterior que hubiera, ya con los modelos (rehacer_huellas espera la descarga)
             threading.Thread(target=self.rehacer_huellas, daemon=True, name="rehacer-huellas").start()
-        else:  # lo de los bloques de «Quién habla» mientras se graba (punto 56) lleva huellas de voz: fuera
+        else:  # lo de los bloques de «Quién habla» mientras se graba lleva huellas de voz: fuera
             voces_directo.purgar(todo=True)
         log(f"🗣 voces {'activadas' if on else 'desactivadas'}")
         return self.voices_state()
@@ -161,13 +161,13 @@ class Voces:
         if not data:
             return {"exists": False, "job": job.public() if job else None, "enabled": self.jobs.voices_on()}
         real = [i for i in data["hablantes"].values() if not i.get("breve")]
-        poca = voices.pocas(data["hablantes"])  # las que hablan poco (puntos 10 y 13), en una copia: data es de cache
+        poca = voices.pocas(data["hablantes"])  # las que hablan poco, en una copia: data es de cache
         hablantes = {h: dict(i, poca=h in poca) if isinstance(i, dict) else i for h, i in data["hablantes"].items()}
         return {"exists": True, "enabled": self.jobs.voices_on(), "job": job.public() if job else None,
                 "umbral_poca": voices.POCA_FRAC,
-                # el proyecto de la reunión: las personas de otro proyecto no se proponen aquí (punto 4)
+                # el proyecto de la reunión: las personas de otro proyecto no se proponen aquí
                 "proyecto": self.jobs.proyecto_de(abs_path) if hasattr(self.jobs, "proyecto_de") else "",
-                # mientras se graba con el directo en la nube (punto 56): identificadas hasta ese segundo
+                # mientras se graba con el directo en la nube: identificadas hasta ese segundo
                 "parcial": (data.get("parcial") or {}).get("hasta") if isinstance(data.get("parcial"), dict) else None,
                 "hablantes": hablantes, "tu": data.get("tu"), "creado": data.get("creado"),
                 "frases": data.get("frases", []), "who": data.get("_who", []),
@@ -175,7 +175,7 @@ class Voces:
                 "personas": self.jobs.voices.public(), "usuario": (self.jobs.voices.user() or {}).get("id")}
 
     def speaker_sample(self, q):
-        """GET /api/hablantes/muestra?path=&h=: {inicio, fin} para «Oír» esa voz en el bloque «Quién habla» (B8), de
+        """GET /api/hablantes/muestra?path=&h=: {inicio, fin} para «Oír» esa voz en el bloque «Quién habla», de
         los tramos de su sidecar (no hace falta el .srt). La interfaz, sin esto, usa la frase mas larga de la
         transcripcion."""
         abs_path = safe(q.get("path"), "reunion")
@@ -248,7 +248,7 @@ class Voces:
         self.library.refresh(max_age=30)
         por_nombre = {}
         for a in list(self.library.flat):
-            # (una reunion cuyo audio ya esta en la papelera, punto 17, no sirve: para la huella hace falta oirla)
+            # (una reunion cuyo audio ya esta en la papelera, no sirve: para la huella hace falta oirla)
             if a.get("cloud") or a.get("recording") or not a.get("_spk") or a.get("sin_audio"):
                 continue
             por_nombre.setdefault(a.get("name") or os.path.basename(a["path"]), []).append(a["_abs"])
@@ -259,7 +259,7 @@ class Voces:
 
         def buscar(nombre):
             # se espera antes de leer el sidecar y elegir el hablante: lo que el usuario corrija mientras (una
-            # grabacion puede durar horas) ya se ve (revision 1, P1-1)
+            # grabacion puede durar horas) ya se ve
             self._rehacer_esperar(cancelled)
             return list(por_nombre.get(nombre) or [])
 
@@ -330,8 +330,8 @@ class Voces:
         if any(j.kind == "voces" for j in vivos):
             return "identificando_voces"
         # una transcripcion (Whisper en el PC) y lo que encadena al acabar (las voces aun no estan en cola): tambien
-        # ocupan el PC (revision 1, P2-2). Un resumen no (en la nube o el agente del PC: poco), aunque su hilo tambien
-        # retenga la reunion (held) mientras corre y mientras escribe sus destinos (revision 2, P2-A): se descuentan
+        # ocupan el PC. Un resumen no (en la nube o el agente del PC: poco), aunque su hilo tambien
+        # retenga la reunion (held) mientras corre y mientras escribe sus destinos: se descuentan
         # sus retenciones (held_resumen), no la reunion entera (lo que encadena su transcripcion a la vez, si cuenta)
         if any(j.kind != "summary" for j in vivos) or any(n > de_resumen.get(r, 0) for r, n in held.items()):
             return "transcribiendo"
@@ -499,9 +499,9 @@ class Voces:
     def _voices_lock(self):
         """Quien corrige los hablantes de una reunion desde la interfaz coge el candado de las notas: mientras la
         reunion se mueve (B1c, _move_now) espera y, al soltarlo, alias_of ya da su ruta nueva. Sin el, la correccion
-        se escribia en la ruta vieja y se perdia (revision de la integracion del 08/11/2026). Y el del sidecar
-        (voices.SIDECAR_LOCK): lo identificado por bloques mientras se graba (punto 56) no lo pisa entre leerlo y
-        escribirlo (revision 1 de motor-lote2b, P2)."""
+        se escribia en la ruta vieja y se perdia. Y el del sidecar
+        (voices.SIDECAR_LOCK): lo identificado por bloques mientras se graba no lo pisa entre leerlo y
+        escribirlo."""
         stack = contextlib.ExitStack()
         lock = getattr(self, "notes_lock", None)
         if lock is not None:
@@ -585,8 +585,8 @@ class Voces:
                 raise ApiError("Para guardar la huella hace falta marcar la casilla de consentimiento.")
             if not (path and h):
                 raise ApiError("Falta de qué reunión y hablante tomar la huella.")
-            # identificada solo en parte (por bloques mientras se grababa, punto 56): «h2» puede ser otra voz cuando
-            # se identifique entera; antes de poner el nombre, no después (revisión 2, P3)
+            # identificada solo en parte (por bloques mientras se grababa): «h2» puede ser otra voz cuando
+            # se identifique entera; antes de poner el nombre, no después
             if (voices.read_sidecar(voices.sidecar_path(safe(alias_of(path), "reunion"))) or {}).get("parcial"):
                 raise ApiError("Las voces de esta reunión están identificadas solo en parte: ponle nombre sin "
                                "«Recordar» y guarda su huella cuando estén enteras.", 409)
@@ -614,7 +614,7 @@ class Voces:
             pid = v.create(nombre or "Yo", bool(b.get("es_usuario")), when)["id"]
         else:  # Ajustes › Voces: nombre, «Soy yo» y de qué proyecto es una persona por su id
             renamed = False
-            if "proyecto" in b:  # "" o None: general; si no, solo en las reuniones de ese proyecto (punto 4)
+            if "proyecto" in b:  # "" o None: general; si no, solo en las reuniones de ese proyecto
                 v.set_proyecto(pid, b.get("proyecto"))
             if nombre and nombre != v.find(pid)["nombre"]:
                 v.rename(pid, nombre)
@@ -629,7 +629,7 @@ class Voces:
             rel = alias_of(rel_of(abs_path))  # la ruta de ahora: la reunion puede haberse movido entretanto
             if (self.jobs.voice_vectors.get(rel) or {}).get(h):  # ya calculada (la identificación de esta sesión)
                 remembered = self._recordar(pid, rel, h)
-            else:  # en un subproceso (segundos o más en un portátil): en segundo plano, sin esperar (punto 3)
+            else:  # en un subproceso (segundos o más en un portátil): en segundo plano, sin esperar
                 self._recordar_en_fondo(pid, rel, h)
                 remembered, guardando = len((v.find(pid) or {}).get("huellas") or []), True
         return {"id": pid, "huellas": remembered, "guardando": guardando, "personas": v.public()}
@@ -696,8 +696,7 @@ class Voces:
         """«Fusionar» dos personas (keep se queda, other desaparece). Primero se reescriben los sidecars que citan a
         other y solo despues se borra: si una reunion no se puede escribir (OneDrive o el antivirus con el fichero
         abierto), other sigue existiendo, se dice cuantas faltan y «Fusionar» se puede repetir (antes la persona se
-        borraba primero y esas reuniones se quedaban con un id que ya no existe; revision de la integracion del
-        08/11/2026)."""
+        borraba primero y esas reuniones se quedaban con un id que ya no existe)."""
         v = self.jobs.voices
         keep, other = b.get("id_a"), b.get("id_b")
         a_, b_ = v.find(keep), v.find(other)
@@ -762,7 +761,7 @@ class Voces:
                 aviso += (f" {sin_deshacer} {'reunión se ha' if sin_deshacer == 1 else 'reuniones se han'} quedado con "
                           "la persona elegida (¿abiertas en otro programa?).")
             raise ApiError(aviso)
-        for rel, _ in hechas:  # sus resúmenes, con el nombre que queda (punto 12)
+        for rel, _ in hechas:  # sus resúmenes, con el nombre que queda
             self._resumen_nombres(rel)
         log(f"🗣 personas fusionadas ({n} reuniones actualizadas)")
         return {"id": keep, "reuniones": n, "personas": v.public()}

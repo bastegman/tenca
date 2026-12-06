@@ -26,7 +26,7 @@ GLOBO_TITULO_MAX, GLOBO_TEXTO_MAX = 63, 255
 # hilo esta ocupado) ya no sale, y el aviso va por otro lado (recording.notify)
 GLOBO_ESPERA = 2.0
 # el icono puesto (create() con exito; close() lo quita): los avisos de la app (recording.notify) salen por su globo,
-# con el icono y el nombre de la app, y no por un PowerShell oculto, que firma «Windows PowerShell» (review del 14/11)
+# con el icono y el nombre de la app, y no por un PowerShell oculto, que firma «Windows PowerShell»
 _PUESTO = [None]
 
 

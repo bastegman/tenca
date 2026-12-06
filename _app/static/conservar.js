@@ -75,7 +75,7 @@ function audioDestinoTxt(a) {
     const falta = { sin_texto: 'la transcripción', a_medias: 'la transcripción entera', huecos: 'la transcripción entera', sin_resumen: 'resumen', voces: 'quién habla en toda la reunión' }[esp];
     return `El audio irá a la papelera el ${audioFecha(a.audio_hasta)}, ${dias} días después de grabarla${falta ? ` (si para entonces ya tiene ${falta})` : ''}. Los textos se quedan.`;
   }
-  // «al terminar» esperando los nombres (punto 13): hasta las 2 h después de terminar (audio_hasta), luego se borra igual
+  // «al terminar» esperando los nombres: hasta las 2 h después de terminar (audio_hasta), luego se borra igual
   if (esp === 'nombres' && hasta && hasta > new Date()) return `El audio irá a la papelera cuando pongas nombre a quién habla, o a las ${audioHora(a.audio_hasta)} aunque no lo hagas. Los textos se quedan.`;
   return `El audio irá a la papelera ${(esp && AUDIO_ESPERA[esp]) || 'en unos minutos'}. Los textos se quedan.`;
 }
@@ -126,7 +126,7 @@ main.addEventListener('click', e => {
   if (sel) { sel.scrollIntoView({ block: 'center' }); sel.focus(); }
 });
 
-/* ---------------------------------------------------------------- Ajustes › Al grabar › Audios (punto 13) */
+/* ---------------------------------------------------------------- Ajustes › Al grabar › Audios */
 const AUDIO_AJ_NOTA = 'Cada reunión se puede cambiar en la tarjeta de grabar o en su página.';
 function conservarReglaHtml() {
   const c = S.config || {};

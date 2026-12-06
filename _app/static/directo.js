@@ -363,7 +363,7 @@ function bindDirectoSettings(d) {
   if (prov) prov.addEventListener('change', () => { stash(); cur = prov.value; draw(); sync(); });
   // rehacer: las filas con lo guardado (tras guardar, las claves nuevas vuelven enmascaradas). Si cuadran con lo
   // guardado (lo normal: el servidor las devuelve en el mismo orden), en su sitio, sin rehacer los nodos: un clic o el
-  // foco en ellas no se pierde (revisión 2, P1-B y P2-1). Si no, se rehacen; las vacías recién añadidas se quedan
+  // foco en ellas no se pierde. Si no, se rehacen; las vacías recién añadidas se quedan
   const rehacer = () => {
     const g0 = S.config?.cloud || {}, guardadas = (g0.extra_keys_by || { [g0.provider || 'groq']: g0.extra_keys || [] })[cur] || [];
     const llenas = $$('[data-xkey]', rows).filter(i => i.dataset.mask || i.value.trim());
@@ -573,7 +573,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDestino(); });
 
-/* ---------------------------------------------------------------- avisos de la franja del directo (B6) */
+/* ---------------------------------------------------------------- avisos de la franja del directo */
 /* Tres avisos, en la cabecera del directo y con lo que ya llega en los sondeos (sin peticiones nuevas):
    - fuente callada (/api/rec/status → callada {mic, sys} en segundos; el criterio, en directo_avisos.Callada);
    - «La llamada ha terminado: paro en 30 s · No terminar» (/api/rec/status → fin_llamada; FinDeLlamada);

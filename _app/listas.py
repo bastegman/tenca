@@ -487,7 +487,7 @@ def check_perfil(b, known=None, actual=None):
     de salida ya guardados (se aceptan aunque ahora no esten disponibles; los nuevos tienen que existir). `actual`: el
     perfil guardado; su carpeta y su lista, sin cambiar, se aceptan aunque ahora no se encuentren (una vinculada
     desconectada, OneDrive sin conexion): Ajustes las devuelve tal cual con cualquier «Guardar» y no deben perderse ni
-    impedir guardar lo demas (revision 2 de B2, P1-3)."""
+    impedir guardar lo demas."""
     out, actual = {}, actual or {}
     if "folder" in b:
         rel = b["folder"]
@@ -577,7 +577,7 @@ def ajustes_previstos(st, a):
         try:
             claves = ("folder", "vocab", "context")
             # con el perfil guardado como referencia: su carpeta o su lista, aunque ahora no se encuentren, no tiran el
-            # resto de lo escrito (el contexto) como «no vale» (revisión 3 de B2)
+            # resto de lo escrito (el contexto) como «no vale»
             update_perfil(st, check_perfil({k: x for k, x in a["perfil"].items() if k in claves}, actual=perfil_de(st)))
         except ApiError:
             pass

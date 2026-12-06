@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""«Mis pendientes» (review del 14/11/2026, punto 28): las tareas sin hacer de todas las reuniones, en Hoy.
+"""«Mis pendientes»: las tareas sin hacer de todas las reuniones, en Hoy.
 
 La fuente de verdad es el propio <audio>.resumen.md: una tarea es una línea «- [ ] Responsable: tarea — fecha
 [mm:ss]» (el formato que pide engines al resumir; también «* [ ]», «+ [ ]» y «1. [ ]») y hacerla es cambiar esa línea a
@@ -30,7 +30,7 @@ ESCRIBIR_INTENTOS = 3  # marcar: si el resumen está abierto en otro programa (O
 # estar vacío. Las mismas líneas abiertas que cuenta plan.tareas_abiertas (test_pendientes lo comprueba).
 _TAREA = re.compile(r"^([ \t]*(?:[-*+]|\d+[.)])[ \t]+\[)([ xX])\][ \t]*(\S.*)$")  # el final, rstrip (lineal)
 # un minuto de la transcripción entre corchetes: [12:34], [1:02:10], [105:20], [12:34–13:10], [1:12, 3:40]
-_MINUTOS = re.compile(r"\[\s*(?:\d+:)?\d{1,3}:\d{2}(?:[^\]\n]{0,60})\]")  # acotada: lineal (revisión 2, P3)
+_MINUTOS = re.compile(r"\[\s*(?:\d+:)?\d{1,3}:\d{2}(?:[^\]\n]{0,60})\]")  # acotada: lineal
 _PRIMER_MINUTO = re.compile(r"\[\s*(?:(\d+):)?(\d{1,3}):(\d{2})")
 _CABECERA = re.compile(r"^[ \t]*#{1,6}[ \t]+(.*?)[ \t#]*$")
 CABECERAS_PASOS = ("proximos pasos", "next steps")  # normalizadas (engines.SUMMARY_HEADINGS["next"])
@@ -41,7 +41,7 @@ CABECERAS_EN = ("summary", "key points", "decisions", "next steps", "participant
 YO = ("yo", "tu")
 _PARTES_RESPONSABLE = re.compile(r"\s*(?:,|/|&|\+|;|\by\b|\be\b|\band\b)\s*")
 # en un resumen en inglés, «Yo» sale como «Me» o «I»: cuentan solo como responsable entero o separado por comas, «/»,
-# «and»… (y «+» o «&» con espacios), nunca dentro de «I+D» (revisión 1: partida por «+», «I+D» era tuya)
+# «and»… (y «+» o «&» con espacios), nunca dentro de «I+D» (partida por «+», «I» contaba como «Yo»)
 YO_EN = ("me", "i")
 _PARTES_EN = re.compile(r"\s*(?:,|/|;|\by\b|\be\b|\band\b|\s&\s|\s\+\s)\s*")
 
@@ -150,9 +150,9 @@ def marcar(texto, i, tarea, hecha):
 def marcar_fichero(path, i, tarea, hecha):
     """(línea, cambiado): marcar en el fichero, cambiando solo el carácter de la casilla. Se lee en UTF-8 estricto y se
     conservan el BOM y los saltos de línea (\\r\\n): read_text los normaliza y, con errors="replace", reescribir con lo
-    leído estropeaba todas las tildes de un fichero guardado a mano en otra codificación (revisión 1, P1). Así, un
+    leído estropeaba todas las tildes de un fichero guardado a mano en otra codificación. Así, un
     fichero que no es UTF-8 no se toca (NoSeToca); tampoco uno con un «\\r» suelto, que read_text (y con él Hoy y la
-    vista del resumen) cuenta como salto de línea y aquí no: la línea `i` sería otra (revisión 2). Se llama con
+    vista del resumen) cuenta como salto de línea y aquí no: la línea `i` sería otra. Se llama con
     LOCK."""
     with open(path, "rb") as f:
         datos = f.read()
@@ -168,7 +168,7 @@ def marcar_fichero(path, i, tarea, hecha):
     nuevo, linea, cambiado = marcar(texto, i, tarea, hecha)
     if cambiado:
         datos = (codecs.BOM_UTF8 if bom else b"") + nuevo.encode("utf-8")
-        for intento in range(ESCRIBIR_INTENTOS):  # pocos: se tienen cogidos los candados (revisión 1, P2)
+        for intento in range(ESCRIBIR_INTENTOS):  # pocos: se tienen cogidos los candados
             try:
                 with open(path, "r+b") as f:  # en su sitio, como write_bytes (OneDrive y el Explorador no lo ven irse)
                     f.write(datos)
@@ -206,7 +206,7 @@ def _cerca(segundo):
 def _emparejar(hechas, tareas):
     """Las tareas sin hacer de `tareas` que hay que marcar: por cada clave, tantas como hechas del viejo con esa clave
     (menos las que el nuevo ya trae hechas), y de las repetidas, las del minuto más cercano al de cada hecha (una
-    hecha a las 10:00 y otra abierta a las 50:00 siguen así aunque el nuevo las traiga en otro orden; revisión 2)."""
+    hecha a las 10:00 y otra abierta a las 50:00 siguen así aunque el nuevo las traiga en otro orden)."""
     marcar = []
     for clave, viejas in _por_clave(hechas).items():
         segundos = [t["segundo"] for t in viejas]
@@ -226,7 +226,7 @@ def _emparejar(hechas, tareas):
 
 def _misma_tarea(vieja, tareas, usadas, claves_viejas=(), minuto_s=60):
     """La tarea del resumen nuevo que es `vieja` con otro responsable, o None (ver conservar_hechas). Nunca una que ya
-    estaba tal cual en el resumen viejo (otra tarea, abierta, de otra persona: revisión 2, P2)."""
+    estaba tal cual en el resumen viejo (otra tarea, abierta, de otra persona)."""
     k = normalizar(vieja["tarea"])
     if len(k.split()) < 3:
         return None
@@ -266,7 +266,7 @@ def conservar_hechas(viejo, nuevo):
         if t["clave"] not in en_el_nuevo:
             en_el_nuevo.add(t["clave"])  # (una vez aunque el viejo la tuviera repetida)
             # la misma tarea con otro responsable: «Persona 2: enviar el acta» y, tras poner nombre a esa voz y
-            # regenerar, «Ana: enviar el acta» (revisión 1 de motor-lote2b, P1). Solo si la tarea, sin el responsable,
+            # regenerar, «Ana: enviar el acta». Solo si la tarea, sin el responsable,
             # es la misma, tiene al menos tres palabras y una sola del nuevo encaja (y en el mismo minuto, si los dos
             # citan uno): nunca por parecido
             otra = _misma_tarea(t, tareas, usadas, claves_viejas)

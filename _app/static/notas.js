@@ -33,7 +33,7 @@ const CONSENT_TEXT = 'Aviso: voy a grabar y transcribir esta reunión para tomar
   + 'Aviso: vou gravar e transcrever esta reunião para tomar notas. Se alguém preferir que não, digam-me.';
 
 const titleOf = a => nfc((a && a.props && a.props.titulo) || '');
-// el icono viene del .md (que puede estar en una carpeta compartida) y se pinta como HTML: siempre escapado (P0-2)
+// el icono viene del .md (que puede estar en una carpeta compartida) y se pinta como HTML: siempre escapado
 const iconOf = a => esc((a && a.props && a.props.icono) || '');
 const pageTitle = a => titleOf(a) || longTitle(a);
 const fIcon = f => (S.config && S.config.folder_icons && S.config.folder_icons[f.path]) || (f.linked ? '🔗' : '');
@@ -187,7 +187,7 @@ function vocabOf(a) {
 }
 /* la lista es del proyecto que dice la cabecera de la reunión: se llama así o es de la raíz y la cabecera lleva uno de
    sus nombres (el de su carpeta, el de la app o uno anterior: config.root_names), como _of_project en server.py. Una
-   reunión de la raíz grabada con «Tenca» en una carpeta que se llama «Chuleta» sigue con su lista (revisión de b7b9bea) */
+   reunión de la raíz grabada con «Tenca» en una carpeta que se llama «Chuleta» sigue con su lista */
 function deProyecto(v, proyecto) {
   const p = fold(proyecto || '');
   return fold(v.project) === p || (v.folder === '' && !v.conectada && (S.config?.root_names || []).some(n => fold(n) === p));
@@ -263,7 +263,7 @@ function openVocabEditor(v, after = openSettings, project = '') {
         await loadVocab(S.config.language ?? 'es-en');
         await refreshTree(true);
         // renombrar o borrar una lista cambia lo guardado que la nombra («Proyecto al grabar», sus idiomas): quien abre
-        // después (Ajustes) lo pinta con lo de ahora (revisión 11: «(no se encuentra)» y «Guardar» con un 400)
+        // después (Ajustes) lo pinta con lo de ahora («(no se encuentra)» y «Guardar» con un 400)
         setConfig(await api('/api/config'));
         after();
       } catch (err) { toast(esc(err.message), 'err'); }
@@ -380,7 +380,7 @@ main.addEventListener('focusout', e => {
 
 /* ---------------------------------------------------------------- pestanas Resumen / Transcripcion / Notas */
 const defaultTab = a => S.tab || (isLive(a) ? 'tx' : a.has_summary ? 'sum' : (a.txt || a.srt) ? 'tx' : 'notes');
-/* resumen y transcripción lado a lado cuando hay ancho (B5, punto 22 del review): con resumen y texto, en la página de
+/* resumen y transcripción lado a lado cuando hay ancho: con resumen y texto, en la página de
    una reunión que no está en directo. Notas sigue en su pestaña */
 const DUAL_MQ = matchMedia('(min-width: 1360px)');
 const dosCol = a => S.viewMode === 'normal' && DUAL_MQ.matches && !!a.has_summary && !!(a.txt || a.srt) && !isLive(a);
@@ -423,7 +423,7 @@ function linkStamps(html) {  // [12:34] -> enlace que salta a ese minuto del aud
   return html.replace(/\[((?:\d+:)?\d{1,2}:\d{2})\]/g, (m, t) => `<a class="tsl" data-ts="${t}" title="Escuchar desde aquí">${m}</a>`);
 }
 const stampSecs = t => t.split(':').reduce((acc, x) => acc * 60 + +x, 0);
-/* Las tareas del resumen («- [ ] Responsable: tarea», «1. [x] …») se pueden marcar (review del 14/11/2026, punto 28):
+/* Las tareas del resumen («- [ ] Responsable: tarea», «1. [x] …») se pueden marcar:
    la casilla manda la línea del .resumen.md (la del cuerpo + S.sum.desde) y su texto a POST /api/pendientes/hecha, como
    «Mis pendientes» en Hoy. Cada línea de tarea lleva una marca (\uE000n\uE001, n = su línea en el cuerpo) que md()
    deja pasar tal cual: así la casilla es la de esa línea y no la n-ésima de la lista (una tarea que md() no pinta como
@@ -931,7 +931,7 @@ function dbTabs(kind) {
   return `<div class="db-tabs"><a href="#/r/" class="${kind === 'r' ? 'on' : ''}">${I.table}Tabla</a><a href="#/c/" class="${kind === 'c' ? 'on' : ''}">${I.calendar}Calendario</a></div>`;
 }
 function allTags() { const s = new Set(); allAudios().forEach(a => ((a.props || {}).etiquetas || []).forEach(t => s.add(t))); return [...s].sort((x, y) => fold(x).localeCompare(fold(y))); }
-/* el proyecto de una reunión en la tabla (punto 43 del review): el de su cabecera, como en Hoy («Proyecto › Workstream»);
+/* el proyecto de una reunión en la tabla: el de su cabecera, como en Hoy («Proyecto › Workstream»);
    el nombre del proyecto, de su lista si se encuentra (una lista de la raíz lleva en la cabecera el nombre de la carpeta).
    '' = sin proyecto */
 function tblProy(a) {
@@ -945,7 +945,7 @@ function tblProyCalc(a) {
   if (!p.workstream) return '';
   const v = (S.vocab || []).length ? vocabOf(a) : null;
   // el de la lista solo si es del proyecto de la cabecera (vocabOf se queda con la única lista de ese nombre aunque sea
-  // de otro proyecto; find_vocab en server.py no): si no, lo que dice la cabecera, como Hoy (revisión 1, P1-1)
+  // de otro proyecto; find_vocab en server.py no): si no, lo que dice la cabecera, como Hoy
   return (v && deProyecto(v, p.proyecto) && v.project) || p.proyecto || '';
 }
 function tblProyTxt(a) { const pr = tblProy(a), ws = (a.props || {}).workstream; return pr && ws ? `${pr} › ${ws}` : pr || ws || ''; }
@@ -1037,7 +1037,7 @@ function tblCitas() {
   const q = fold(t.q.trim());
   return hoyCitasProximas().filter(c => !q || fold(c.subject || '').includes(q)).map(c => ({ cita: c }));
 }
-/* los desplegables con su nombre (punto 43 del review: los lectores de pantalla decían «cuadro combinado» a secas) */
+/* los desplegables con su nombre (los lectores de pantalla decían «cuadro combinado» a secas) */
 const TBL_NOMBRES = { folder: 'Carpeta', proy: 'Proyecto', tag: 'Etiqueta', estado: 'Estado', tx: 'Transcripción', group: 'Agrupar', sort: 'Orden' };
 /* durante un repintado de la tabla, el proyecto de cada reunión se calcula una vez y las listas se buscan por nombre en
    un índice: antes cada fila recorría todas las listas varias veces (con 2.000 reuniones y 200 listas, ~0,9 s por
@@ -1071,7 +1071,7 @@ function viewTablePintar(opts) {
     }
   }
   // agrupado por proyecto, carpeta o estado: cada grupo junto, en el orden de su reunión más reciente (ordenadas solo
-  // por fecha, un grupo se abría cada vez que cambiaba: «Alfa, Beta, Alfa»; revisión 1, P1-2)
+  // por fecha, un grupo se abría cada vez que cambiaba: «Alfa, Beta, Alfa»)
   if (['proy', 'folder', 'estado'].includes(t.group) || (t.sort === 'dur' && t.group !== 'none')) {
     const g = new Map();
     list.forEach(a => { const k = groupKey(a); if (!g.has(k)) g.set(k, []); g.get(k).push(a); });
@@ -1277,7 +1277,7 @@ async function importFiles(files, folder) {
       const x = await fetch(`/api/import?folder=${enc(folder)}&name=${enc(f.name)}`, { method: 'POST', headers: { 'X-Audios': '1' }, body: f })
         .catch(() => { throw new Error(`${APP_NAME} no responde`); });
       const r = await x.json().catch(() => ({ error: x.statusText }));
-      if (x.status >= 500) throw errorInterno(x.status, r, x.statusText);  // sin el texto de Python (punto 11)
+      if (x.status >= 500) throw errorInterno(x.status, r, x.statusText);  // sin el texto de Python
       if (r.error) throw new Error(r.error);
       last = r.path;
     } catch (err) { toast(`${esc(f.name)}: ${esc(err.message)}`, 'err'); }

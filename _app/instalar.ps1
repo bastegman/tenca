@@ -148,7 +148,7 @@ function Finish-Ui($ok, $text) {
     }
 }
 function Fail($text) {
-    # desde Setup.exe no hay un INSTALAR.bat a mano: lo que se vuelve a abrir es el Setup (revision del Setup.exe)
+    # desde Setup.exe no hay un INSTALAR.bat a mano: lo que se vuelve a abrir es el Setup
     if ($DesdeSetup) { $text = "$text" -replace "vuelve a abrir INSTALAR\.bat", "vuelve a abrir el Setup de $AppName" }
     Write-Host ""
     Write-Host "  X  $text" -ForegroundColor Red

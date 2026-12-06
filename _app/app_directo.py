@@ -60,7 +60,7 @@ class Directo:
         return job.public()
 
     def live_propuesta(self, b):
-        """«Lo último suena a … · No» (B6): {id, rechazar: "pt"}. Ese idioma no se vuelve a proponer en esta grabación.
+        """«Lo último suena a … · No»: {id, rechazar: "pt"}. Ese idioma no se vuelve a proponer en esta grabación.
         («Cambiar» no pasa por aquí: es el cambio de idioma de siempre, POST /api/notes.)"""
         job = self.jobs._live_job(b.get("id"))
         idioma = str(b.get("rechazar") or "")
