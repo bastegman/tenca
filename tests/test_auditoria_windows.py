@@ -23,7 +23,7 @@ import unittest
 from datetime import datetime
 from unittest import mock
 
-from support import APP, TempTree, server, srt_text
+from support import APP, REPO, TempTree, server, srt_text
 import calendario  # noqa: E402
 import recording  # noqa: E402
 import window  # noqa: E402
@@ -886,6 +886,84 @@ class VentanaRealTests(unittest.TestCase):
 
     def test_doble_apertura_con_la_ventana_sin_ensenar(self):
         self.doble_apertura("start", CHULETA_LENTO_INIT="0", CHULETA_LENTO_START="9")
+
+
+# ----------------------------------------------------------------------------- ABRIR TENCA.bat sin consola
+
+class AbrirTencaBatTests(unittest.TestCase):
+    """ABRIR TENCA.bat abre Tenca con pythonw.exe, sin la consola «Tenca - servidor…» todo el rato (lo que «parece de
+    terminal»); sin pythonw.exe, como antes (_app\\Tenca.bat, que es el modo con mensajes)."""
+
+    def leer(self, *rel):
+        with open(os.path.join(REPO, *rel), "rb") as f:
+            return f.read()
+
+    def test_usa_pythonw_y_si_no_lo_de_antes(self):
+        bat = self.leer("ABRIR TENCA.bat")
+        self.assertEqual(bat, self.leer("_app", "export", "ABRIR TENCA.bat"))
+        bat.decode("ascii")  # cmd lee el .bat con la página de códigos de la consola: nada fuera de ASCII
+        self.assertNotIn(b"\n", bat.replace(b"\r\n", b""))
+        lineas = bat.decode("ascii").split("\r\n")
+        arranque = [i for i, l in enumerate(lineas) if 'start "" /d "%~dp0_app" "%PYW%"' in l]
+        respaldo = [i for i, l in enumerate(lineas) if l == 'call "%~dp0_app\\Tenca.bat" %*']
+        self.assertEqual(len(arranque), 1, lineas)
+        self.assertEqual(len(respaldo), 1, lineas)
+        self.assertLess(arranque[0], respaldo[0])
+        self.assertIn("pythonw.exe", bat.decode("ascii"))
+        self.assertIn('"%~dp0_app\\server.py" %*', lineas[arranque[0]])
+
+    @unittest.skipUnless(WIN, "solo Windows (cmd.exe)")
+    def test_de_verdad_abre_con_pythonw_y_cmd_no_se_queda(self):
+        pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        if not os.path.isfile(pyw):
+            self.skipTest("este Python no tiene pythonw.exe")
+        tmp = tempfile.mkdtemp(prefix="tenca-abrir-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        raiz = os.path.join(tmp, "Tenca (prueba)")
+        shutil.copytree(APP, os.path.join(raiz, "_app"), ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copyfile(os.path.join(REPO, "ABRIR TENCA.bat"), os.path.join(raiz, "ABRIR TENCA.bat"))
+        with open(os.path.join(raiz, "_app", "python.txt"), "w", encoding="ascii") as f:
+            f.write(sys.executable)
+        datos, port = os.path.join(tmp, "datos"), free_port()
+        os.makedirs(datos)
+        t0 = time.time()
+        r = subprocess.run(f'"ABRIR TENCA.bat" --no-browser --port {port} --data "{datos}"', shell=True, cwd=raiz,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout[-2000:])
+        self.assertLess(time.time() - t0, 30)  # cmd no espera a la app: su ventana se va
+        log_path, pid = os.path.join(datos, "server.log"), None
+        fin = time.time() + 90
+        while time.time() < fin and pid is None:
+            try:
+                with open(log_path, encoding="utf-8", errors="replace") as f:
+                    m = re.search(r"arranque · .* pid (\d+)", f.read())
+                pid = int(m.group(1)) if m else None
+            except OSError:
+                pass
+            time.sleep(0.5)
+        self.assertIsNotNone(pid, "la app no ha arrancado")
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = wintypes.HANDLE
+        h = k.OpenProcess(0x1000 | 0x00100000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE
+        self.assertTrue(h)
+        try:
+            buf, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+            self.assertTrue(k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)))
+            self.assertEqual(os.path.basename(buf.value).lower(), "pythonw.exe", buf.value)
+            import urllib.request
+            with open(os.path.join(datos, "sesion.token"), encoding="utf-8") as f:
+                token = f.read().strip()
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/apagar", data=b"{}", method="POST",
+                                         headers={"X-Chuleta-Token": token, "X-Audios": "1",
+                                                  "Content-Type": "application/json"})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10) as resp:
+                self.assertTrue(json.load(resp).get("ok"))
+            self.assertEqual(k.WaitForSingleObject(h, 30000), 0)  # WAIT_OBJECT_0: ha terminado
+        finally:
+            if k.WaitForSingleObject(h, 0) != 0:
+                k.TerminateProcess(h, 1)
+            k.CloseHandle(h)
 
 
 # ----------------------------------------------------------------------------- P1-12 · correcciones de la transcripción
