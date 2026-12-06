@@ -129,6 +129,9 @@ class Conservar:
             if not a.get("sin_audio") and os.path.isfile(conservar.marca_de(abs_audio)):
                 self._audio_marca_vieja(a, abs_audio)
                 continue
+            if self.library.audio_no.get(a["path"]) == "marca_ajena":  # ya no está el de otro programa
+                self.library.audio_no.pop(a["path"], None)
+                self.library.at = 0
             if not self.audio_estado(a)[0]:
                 continue
             n += self._audio_borrar(a["path"])
@@ -216,6 +219,13 @@ class Conservar:
                     log(f"🔊 {a['path']}: el audio ha vuelto de la papelera; se guarda")
             elif fase and conservar.quitar_marca(abs_audio):
                 log(f"   {a['path']}: el borrado del audio no terminó; se vuelve a mirar")
+            elif (not fase and conservar.politica_de(a.get("props")) != conservar.POR_DEFECTO
+                  and conservar.marca_ajena(abs_audio)):
+                # un «.audio.json» de otro programa: no se toca y el audio no se borra mientras esté; se dice en su
+                # página (antes se quedaba sin borrar para siempre sin decir por qué)
+                if self.library.audio_no.get(a["path"]) != "marca_ajena":
+                    log(f"   {a['path']}: junto al audio hay un .audio.json de otro programa; el audio no se borra")
+                self.library.audio_no[a["path"]] = "marca_ajena"
         self.library.at = 0
 
     def _audio_de_disco(self, a, abs_audio):

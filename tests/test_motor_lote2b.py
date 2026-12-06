@@ -645,6 +645,32 @@ class Revision2ConservarTests(Base):
         self.assertTrue(os.path.isfile(ajena))
         self.assertTrue(os.path.isfile(p))
 
+    def test_un_audio_json_ajeno_se_dice_en_su_pagina(self):
+        """P3: ese audio se quedaba sin borrar para siempre sin decir por qué: ahora su página lo dice (audio_no
+        «marca_ajena»), y al quitar el fichero ajeno se borra como cualquier otro. Con «No borrar» no se dice nada."""
+        rel, p = self.reunion("Alfa/a.wav", pol="borrar")
+        rel2, p2 = self.reunion("Alfa/b.wav", pol="guardar")
+        for x in (p, p2):
+            with open(conservar.marca_de(x), "w", encoding="utf-8") as f:
+                json.dump({"formato": "de otro programa"}, f)
+        self.assertFalse(conservar.marca_ajena(os.path.join(self.root, "Alfa", "c.wav")))  # sin fichero
+        self.assertTrue(conservar.marca_ajena(p))
+        self.assertEqual(self.a.audio_repaso(), 0)
+        self.assertEqual(self.entrada(rel).get("audio_no"), "marca_ajena")
+        self.assertIsNone(self.entrada(rel2).get("audio_no"))
+        os.remove(conservar.marca_de(p))  # el usuario lo quita: se borra como cualquier otro
+        self.a.library.at = 0
+        self.assertEqual(self.a.audio_repaso(), 1)
+        self.assertFalse(os.path.exists(p))
+        self.assertIsNone(self.entrada(rel).get("audio_no"))
+        self.assertTrue(os.path.isfile(p2))
+
+    def test_una_marca_de_la_app_no_es_ajena(self):
+        rel, p = self.reunion(pol="borrar")
+        with open(conservar.marca_de(p), "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "fase": "borrando"}, f)
+        self.assertFalse(conservar.marca_ajena(p))
+
     def test_un_no_de_windows_no_se_vuelve_a_preguntar(self):
         """P3: sin papelera (o Windows preguntó por borrar en firme y se le dijo que no): no se repite en cada repaso;
         cambiar la política lo vuelve a mirar."""
