@@ -118,7 +118,8 @@ class RehacerAlArrancarTests(RehacerBase):
 
     def test_se_rehacen_sin_perder_nombres_soy_yo_ni_consentimiento(self):
         res = self.app.rehacer_huellas()
-        self.assertEqual(res, {"rehechas": 2, "sin_audio": 2, "fallidas": 0})
+        # la del 5 ya no esta; la del 3 si, pero Beta solo estaba propuesta por la app (no a mano): «corregidas»
+        self.assertEqual(res, {"rehechas": 2, "sin_audio": 1, "fallidas": 0, "corregidas": 1})
         self.assertEqual(self.calculadas, [("2026-11-01 Semanal.wav", "h1"),
                                            ("Proyecto/2026-11-02 Proyecto.wav", "h2")])
         ahora = {p["id"]: p for p in leer_voces(self.voces)["personas"]}  # lo escrito en disco
@@ -568,6 +569,10 @@ class DiagnosticoVocesTests(unittest.TestCase):
         ("   huellas por rehacer: sin los modelos de voces (HTTP 403: Omega); se intentará la próxima vez",
          "   huellas por rehacer: sin los modelos de voces (<texto> (HTTP 403)); se intentará la próxima vez"),
         ("🗣 huellas de voz con el modelo nuevo: 2 rehechas, 1 sin su reunión, 0 por reintentar", None),
+        ("   huellas rehechas con el modelo nuevo: {'rehechas': 2, 'sin_audio': 1, 'fallidas': 0, 'corregidas': 1}",
+         None),
+        ("🗣 huellas de voz con el modelo nuevo: 2 rehechas, 1 sin su reunión, 1 con el hablante corregido, 0 por "
+         "reintentar", None),
         ("   voces.json no está; se recupera de voces.json.bak", None),
         ("   idioma: es-en-pt (80%)", None),
         ("   directo: idioma es-en-pt desde el siguiente trozo", None),

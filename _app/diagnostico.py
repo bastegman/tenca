@@ -155,6 +155,7 @@ DIAG_LINES = (
     "   huella por rehacer ({t}, {t}): {c}",
     "   huellas por rehacer: no se pudo escribir voces.json ({c})",
     "   huellas rehechas con el modelo nuevo: {'rehechas': {n}, 'sin_audio': {n}, 'fallidas': {n}}",
+    "   huellas rehechas con el modelo nuevo: {'rehechas': {n}, 'sin_audio': {n}, 'fallidas': {n}, 'corregidas': {n}}",
     "🗣 {n} huella⟦s⟧ de voz por rehacer con el modelo nuevo: se rehacen en segundo plano",
     "   huellas por rehacer: se espera a que termine lo que está en marcha ({k})",
     "   huellas por rehacer: el PC va justo ({k}); se espera",
@@ -165,6 +166,8 @@ DIAG_LINES = (
     "   huellas por rehacer: sin los modelos de voces ({e}); se intentará la próxima vez",
     "   huellas por rehacer: la librería de voces no carga en este PC ({e})",
     "🗣 huellas de voz con el modelo nuevo: {n} rehecha⟦s⟧, {n} sin su reunión, {n} por reintentar",
+    "🗣 huellas de voz con el modelo nuevo: {n} rehecha⟦s⟧, {n} sin su reunión, {n} con el hablante corregido, {n} por "
+    "reintentar",
     # arranque, ajustes, grabadora, llamadas y apagado
     "arranque · {u} · carpeta {t} · datos {t} · Python {v}⟦ · pid {n}⟧",
     "=" * 64,  # el recuadro de main() con la URL, la carpeta y como apagar

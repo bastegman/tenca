@@ -261,6 +261,9 @@ class Voces:
             self._rehacer_esperar(cancelled)
             if cancelled() or not self.jobs.voices_on():  # apagando, o «Voces» desactivado entretanto: ni una mas
                 return None, None
+            quien = ((side or {}).get("hablantes") or {}).get(h)
+            if not isinstance(quien, dict) or v.find(quien.get("persona")) is None:  # olvidada mientras se esperaba
+                return None, None
             rel = rel_of(audio)
             # se volvio a identificar, se esta identificando o el usuario ha corregido ese hablante: esta vez no
             if not self._rehacer_mismo(audio, h, side) or self.jobs.active_for(rel, kinds=("voces",)):
@@ -281,7 +284,7 @@ class Voces:
                 return None, None
             return vec, secs
 
-        res = {"rehechas": 0, "sin_audio": 0, "fallidas": 0}
+        res = {"rehechas": 0, "sin_audio": 0, "fallidas": 0, "corregidas": 0}
         for _ in range(3):  # lo que se corto por una grabacion, otra vez al terminarla (una vuelta mas, como mucho dos)
             del cortadas[:]
             r = voices.rehacer_huellas(v, buscar, calcular, cancelled)
@@ -289,7 +292,8 @@ class Voces:
             if not cortadas or cancelled():
                 break
         log(f"🗣 huellas de voz con el modelo nuevo: {res['rehechas']} rehecha{'s' if res['rehechas'] != 1 else ''}, "
-            f"{res['sin_audio']} sin su reunión, {res['fallidas']} por reintentar")
+            f"{res['sin_audio']} sin su reunión, {res.get('corregidas', 0)} con el hablante corregido, "
+            f"{res['fallidas']} por reintentar")
         return res
 
     @staticmethod
