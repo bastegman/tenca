@@ -1427,8 +1427,9 @@ INVALID_KEY_S = 3600       # una clave que responde 401/403 no se vuelve a usar 
 RPM_MAX_SPACING = 30.0     # con un limite por minuto declarado, el hueco entre dos peticiones no pasa de 30 s
 # Ritmo que se adapta: un 429 corto suele ser otro consumidor con la misma clave (otro PC, otro programa). Cada uno
 # alarga el hueco entre peticiones de esa clave (x PACE_UP, hasta PACE_MAX veces el de siempre y nunca mas de
-# RPM_MAX_SPACING) y cada respuesta buena lo vuelve a acortar (x PACE_DOWN). Los 429 que llegan mientras dura el plazo
-# del anterior (peticiones que ya iban de camino) no lo alargan otra vez. Sin 429 en PACE_FORGET s, el de siempre.
+# RPM_MAX_SPACING) y cada respuesta buena lo vuelve a acortar (x PACE_DOWN). Los 429 de peticiones que ya iban de
+# camino (mandadas antes del ultimo ajuste, o que llegan mientras dura el plazo del anterior) no lo alargan otra vez,
+# aunque vuelvan pasado el Retry-After (una subida lenta). Sin 429 en PACE_FORGET s, el de siempre.
 PACE_UP = 1.25
 PACE_DOWN = 0.97
 PACE_MAX = 2.0
@@ -1576,9 +1577,10 @@ class KeyPool:
             return spacing
         return min(spacing * st["pace"], max(spacing, RPM_MAX_SPACING))
 
-    def note(self, key, family, status, headers, model=None):
+    def note(self, key, family, status, headers, model=None, sent=None):
         """Aprende de la respuesta: cabeceras x-ratelimit-*, retry-after y si la clave es valida. Devuelve una copia
-        del estado."""
+        del estado. sent: cuando se mando la peticion (self.clock()); un 429 de una mandada antes del ultimo ajuste
+        del ritmo ya iba de camino y no lo alarga otra vez (sin sent, solo cuenta el plazo del anterior)."""
         h = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
         rl = {k: v for k, v in h.items() if k.startswith("x-ratelimit-")}
         # y las de tiempos, si las hay (openai-processing-ms…): dicen cuanto de la latencia es inferencia
@@ -1612,7 +1614,8 @@ class KeyPool:
                 else:  # 429 corto: la siguiente peticion con esta clave, no antes de lo que pide; sin decirlo, un
                     # respiro de RETRY_SIN_PLAZO para todas (las que van en paralelo tambien)
                     st["not_before"] = max(st["not_before"], now + (ra or RETRY_SIN_PLAZO))
-                    if now >= st["pace_hold"]:  # y las siguientes, mas espaciadas (ver PACE_UP)
+                    if now >= st["pace_hold"] and (sent is None or sent >= st["pace_at"]):  # y las siguientes,
+                        # mas espaciadas (ver PACE_UP)
                         base = RATE_SPACING.get(family, 0.0)
                         if st["limit"]:
                             base = max(base, min(RPM_MAX_SPACING, 60.0 / st["limit"]))
@@ -1912,7 +1915,7 @@ class CloudEngine:
             try:
                 with open(chunk, "rb") as fh:
                     mime = "audio/wav" if chunk.lower().endswith(".wav") else "audio/flac"
-                    t0 = perf_counter()
+                    t0, sent = perf_counter(), self.keys.clock()
                     r = HTTP.post(url, timeout, headers=headers, data=data,
                                   files={"file": (os.path.basename(chunk), fh, mime)})
                     tm["net"] = perf_counter() - t0
@@ -1920,7 +1923,7 @@ class CloudEngine:
                 last = connection_error(e, url_host(url), "la conexión")
                 wait = 2 ** attempt
             else:
-                self.keys.note(key, family, r.status_code, r.headers, qm)
+                self.keys.note(key, family, r.status_code, r.headers, qm, sent=sent)
                 if r.status_code == 200:
                     tm["infer"] = processing_s(r.headers)
                     return json_body(r)
@@ -3004,6 +3007,7 @@ class Summarizer:
                 connect = min(CONNECT_TIMEOUT, left / 3)
                 read = min(timeout, left - connect)
             try:
+                sent = self.keys.clock()
                 r = HTTP.post(url, read, connect_timeout=connect, json=body, headers={"Authorization": f"Bearer {key}"})
             except requests.RequestException as e:
                 last = f"sin conexión con {provider} ({e.__class__.__name__})"
@@ -3012,7 +3016,7 @@ class Summarizer:
                     if not pause(3 * 2 ** attempt):
                         break
                 continue
-            self.keys.note(key, family, r.status_code, r.headers, model)
+            self.keys.note(key, family, r.status_code, r.headers, model, sent=sent)
             if "x-ratelimit-remaining-tokens" in r.headers:
                 try:
                     self.remaining = int(r.headers["x-ratelimit-remaining-tokens"])

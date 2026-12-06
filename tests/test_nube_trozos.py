@@ -234,6 +234,49 @@ class RitmoTras429Tests(TempTree):
             pool.note(self.K, "whisper", 429, {"retry-after": "2"})
         self.assertAlmostEqual(self.hueco(pool, reloj), engines.RATE_SPACING["whisper"] * engines.PACE_UP)
 
+    def test_los_de_camino_que_vuelven_tras_el_plazo_tampoco(self):
+        """Cuatro partes mandadas a la vez, con subidas lentas: sus 429 vuelven pasado el Retry-After del primero.
+        Ya iban de camino (mandadas antes del ajuste): no lo alargan otra vez. Una mandada despues, si."""
+        pool, reloj = self.pool()
+        enviada = reloj[0]
+        for t in (8.0, 8.5, 11.0, 11.5):
+            reloj[0] = enviada + t
+            pool.note(self.K, "whisper", 429, {"retry-after": "2"}, sent=enviada)
+        self.assertAlmostEqual(self.hueco(pool, reloj), engines.RATE_SPACING["whisper"] * engines.PACE_UP)
+        nueva = reloj[0]
+        reloj[0] += 1.0
+        pool.note(self.K, "whisper", 429, {"retry-after": "2"}, sent=nueva)
+        self.assertAlmostEqual(self.hueco(pool, reloj), engines.RATE_SPACING["whisper"] * engines.PACE_UP ** 2)
+
+    def test_en_la_transcripcion_por_partes_los_de_camino_no_lo_alargan(self):
+        """Lo mismo con CloudEngine._post de verdad: dos partes salen a la vez; el 429 de la segunda vuelve pasado el
+        Retry-After del de la primera (su subida tarda mas). El ritmo sube una vez, no dos."""
+        cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
+        n, lock = [0], threading.Lock()
+
+        def post(url, timeout, headers=None, data=None, files=None):
+            with lock:
+                n[0] += 1
+                i = n[0]
+            time.sleep(0.5 if i == 1 else 2.0)  # la primera vuelve antes; la segunda, pasado el Retry-After (1 s)
+            return Resp(429, {"retry-after": "1"})
+
+        def parte():
+            try:
+                cloud._post(self.CFG, self.parte, "es", "", lambda **kw: None, lambda: False, attempts=1)
+            except engines.EngineError:
+                pass
+        with mock.patch.object(engines.HTTP, "post", post), \
+                mock.patch.dict(engines.RATE_SPACING, {"whisper": 0.05}), \
+                mock.patch.object(cloud, "endpoint", lambda cfg, key=None, model=None: ("http://x", {}, "m")):
+            hilos = [threading.Thread(target=parte) for _ in range(2)]
+            for h in hilos:
+                h.start()
+            for h in hilos:
+                h.join(15)
+        self.assertEqual(n[0], 2)
+        self.assertAlmostEqual(cloud.keys._st(self.K, "whisper", "m")["pace"], engines.PACE_UP)
+
     def test_las_buenas_lo_devuelven_al_de_siempre_y_tiene_tope(self):
         pool, reloj = self.pool()
         base = engines.RATE_SPACING["whisper"]
