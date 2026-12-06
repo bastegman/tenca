@@ -270,51 +270,95 @@ def _quitar(target):
             pass
 
 
+PART_VIEJO_S = 3600.0  # un .part sin tocar desde hace esto es de una descarga que se corto (otro proceso ya no baja)
+EN_USO = ("El modelo de voces {n} está en uso y no se puede cambiar ahora (¿«Quién habla en directo» en marcha?): se "
+          "volverá a comprobar la próxima vez.")
+
+
+def _limpiar_partes(d, base):
+    """Los .part de descargas cortadas de ese fichero (el de nombre fijo de antes y los de cada proceso): los que nadie
+    ha tocado en PART_VIEJO_S. Los de una descarga en marcha (de otro proceso) se dejan."""
+    import glob
+    for p in [os.path.join(d, base + ".part")] + glob.glob(os.path.join(glob.escape(d), glob.escape(base) + ".*.part")):
+        try:
+            if time.time() - os.path.getmtime(p) > PART_VIEJO_S:
+                os.remove(p)
+        except OSError:
+            pass
+
+
+def _poner(src, target, m):
+    """src en su sitio como target. Si no se puede (en Windows, target abierto), vale si otro proceso ya lo ha puesto
+    bien entretanto; si no, error claro. src nunca se queda."""
+    try:
+        os.replace(src, target)
+        return
+    except OSError:
+        if _comprobar_instalado(target, m):  # otro proceso lo ha bajado a la vez y ya lo esta usando
+            return
+        raise VoicesError(EN_USO.format(n=m["name"])) from None
+    finally:
+        _quitar_part(src)
+
+
+def _quitar_part(p):
+    try:
+        os.remove(p)
+    except OSError:
+        pass
+
+
 def ensure_models(data_dir, progress=None, cancelled=None):
-    """Descarga (una vez) los dos modelos a DATA_DIR/models/voces/ comprobando el sha256 anclado arriba."""
+    """Descarga (una vez) los dos modelos a DATA_DIR/models/voces/ comprobando el sha256 anclado arriba. Cada descarga
+    con su propio .part (el servidor y el subproceso de voces pueden bajar a la vez: ninguno pisa el del otro)."""
     progress = progress or (lambda **k: None)
     cancelled = cancelled or (lambda: False)
     d = models_dir(data_dir)
     os.makedirs(d, exist_ok=True)
     total = sum(m["size"] for m in MODELS)
     done = 0
+    propio = f"{os.getpid()}.{threading.get_ident()}"
     for m in MODELS:
         target = os.path.join(d, m["name"])
         if _comprobar_instalado(target, m):
             done += m["size"]
             continue
+        if _directo(m) and os.path.isfile(target):  # no se pudo quitar el que no vale: abierto (Windows)
+            raise VoicesError(EN_USO.format(n=m["name"]))
         import requests
-        part = os.path.join(d, os.path.basename(m["url"]) + ".part")
+        base = os.path.basename(m["url"])
+        _limpiar_partes(d, base)
+        part = os.path.join(d, f"{base}.{propio}.part")
         progress(stage=f"Descargando modelo de voces ({m['name']})…", frac=done / total)
-        with requests.get(m["url"], stream=True, timeout=60) as r:
-            if r.status_code != 200:
-                raise VoicesError(f"No se pudo descargar {m['url']} (HTTP {r.status_code})")
-            got = 0
-            with open(part, "wb") as f:
-                for chunk in r.iter_content(1 << 16):
-                    if cancelled():
-                        f.close()
-                        os.remove(part)
-                        raise VoicesError("cancelado")
-                    f.write(chunk)
-                    got += len(chunk)
-                    progress(frac=(done + min(got, m["size"])) / total)
-        digest = _sha256(part)
-        if digest != m["sha256"]:
-            os.remove(part)
-            raise VoicesError(f"El modelo descargado no coincide con el esperado (sha256 {digest[:12]}…): "
-                              "no se usa. Prueba otra vez mas tarde.")
-        if m.get("member"):  # tarball: solo el model.onnx fp32 (el int8 anade clusteres espurios)
-            with tarfile.open(part, "r:bz2") as t:
-                member = t.getmember(m["member"])
-                with t.extractfile(member) as src, open(target + ".part", "wb") as dst:
-                    for chunk in iter(lambda: src.read(1 << 20), b""):
-                        dst.write(chunk)
-            os.replace(target + ".part", target)
-            os.remove(part)
-        else:
-            os.replace(part, target)
-            _marcar(target, m)
+        try:
+            with requests.get(m["url"], stream=True, timeout=60) as r:
+                if r.status_code != 200:
+                    raise VoicesError(f"No se pudo descargar {m['url']} (HTTP {r.status_code})")
+                got = 0
+                with open(part, "wb") as f:
+                    for chunk in r.iter_content(1 << 16):
+                        if cancelled():
+                            raise VoicesError("cancelado")
+                        f.write(chunk)
+                        got += len(chunk)
+                        progress(frac=(done + min(got, m["size"])) / total)
+            digest = _sha256(part)
+            if digest != m["sha256"]:
+                raise VoicesError(f"El modelo descargado no coincide con el esperado (sha256 {digest[:12]}…): "
+                                  "no se usa. Prueba otra vez mas tarde.")
+            if m.get("member"):  # tarball: solo el model.onnx fp32 (el int8 anade clusteres espurios)
+                extraido = f"{target}.{propio}.part"
+                with tarfile.open(part, "r:bz2") as t:
+                    member = t.getmember(m["member"])
+                    with t.extractfile(member) as src, open(extraido, "wb") as dst:
+                        for chunk in iter(lambda: src.read(1 << 20), b""):
+                            dst.write(chunk)
+                _poner(extraido, target, m)
+            else:
+                _poner(part, target, m)
+                _marcar(target, m)
+        finally:  # cancelada, error, o ya en su sitio: ningun .part propio se queda
+            _quitar_part(part)
         done += m["size"]
         progress(frac=done / total)
     progress(stage="Modelos de voces listos", frac=1.0)

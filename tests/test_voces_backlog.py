@@ -23,6 +23,7 @@ import numpy as np
 
 from support import HERE, server  # noqa: F401  (pone _app en sys.path)
 from test_enganches import RehacerBase
+from test_voces_modelo import _Resp
 import voices  # noqa: E402
 
 VIEJO = os.path.join(HERE, "voces_titanet", "voces.json")
@@ -287,6 +288,132 @@ class RetencionResumenTests(RehacerBase):
             return [self.app._rehacer_ocupado()]
         self.assertEqual(self.correr(job, mientras), [None])
         self.assertEqual(getattr(self.app.jobs, "held_resumen", {}), {})
+
+
+class DescargaModeloTests(unittest.TestCase):
+    """La descarga del modelo de huellas: dos procesos (o dos hilos) a la vez no comparten el .part, y un modelo que no
+    se puede quitar ni sustituir (en Windows, abierto por «Quién habla en directo») da un error claro sin dejar nada."""
+
+    BUENO = b"modelo de huellas bueno " * 4000
+
+    def setUp(self):
+        import hashlib
+        self.tmp = tempfile.mkdtemp(prefix="tenca-voces-descarga-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.d = voices.models_dir(self.tmp)
+        os.makedirs(self.d)
+        seg = dict(voices.MODELS[0])
+        self.m = dict(voices.MODELS[1], size=len(self.BUENO), sha256=hashlib.sha256(self.BUENO).hexdigest())
+        p = unittest.mock.patch.object(voices, "MODELS", (seg, self.m))
+        p.start()
+        self.addCleanup(p.stop)
+        with open(os.path.join(self.d, seg["name"]), "wb") as f:
+            f.write(b"seg")
+        self.emb = os.path.join(self.d, self.m["name"])
+        self.gets = []
+
+    def restos(self):
+        return sorted(n for n in os.listdir(self.d) if n.endswith(".part"))
+
+    def test_dos_descargas_a_la_vez(self):
+        juntos = threading.Barrier(2)
+
+        class Lenta(_Resp):
+            def iter_content(self, n):
+                for i, trozo in enumerate(super().iter_content(n)):
+                    if i == 1:
+                        juntos.wait(5)  # las dos van por la mitad a la vez
+                    yield trozo
+        errores = []
+
+        def bajar():
+            try:
+                voices.ensure_models(self.tmp)
+            except Exception as e:
+                errores.append(repr(e))
+        with unittest.mock.patch("requests.get", lambda url, **kw: self.gets.append(url) or Lenta(self.BUENO)):
+            hilos = [threading.Thread(target=bajar) for _ in range(2)]
+            for h in hilos:
+                h.start()
+            for h in hilos:
+                h.join(20)
+        self.assertEqual(errores, [])
+        with open(self.emb, "rb") as f:
+            self.assertEqual(f.read(), self.BUENO)
+        self.assertEqual(self.restos(), [])
+
+    def test_otro_proceso_lo_instala_mientras(self):
+        # el otro ya lo ha puesto y lo tiene abierto: sustituirlo fallaria en Windows; el suyo ya vale
+        reales = os.replace
+
+        class Otro(_Resp):
+            def iter_content(inner, n):
+                for i, trozo in enumerate(_Resp.iter_content(inner, n)):
+                    if i == 1:
+                        with open(self.emb, "wb") as f:
+                            f.write(self.BUENO)
+                    yield trozo
+
+        def replace(a, b):
+            if os.path.normcase(b) == os.path.normcase(self.emb):
+                raise PermissionError(13, "en uso", b)
+            return reales(a, b)
+        with unittest.mock.patch("requests.get", lambda url, **kw: Otro(self.BUENO)), \
+                unittest.mock.patch.object(voices.os, "replace", replace):
+            voices.ensure_models(self.tmp)
+        self.assertEqual(self.restos(), [])
+        self.assertTrue(voices.models_ready(self.tmp))
+
+    def test_abierto_y_estropeado_no_se_baja_en_balde(self):
+        malo = bytearray(self.BUENO)
+        malo[3] ^= 1
+        with open(self.emb, "wb") as f:
+            f.write(bytes(malo))
+        reales_remove, reales_replace = os.remove, os.replace
+
+        def remove(p):  # Windows: un fichero abierto no se puede borrar
+            if os.path.normcase(p) == os.path.normcase(self.emb):
+                raise PermissionError(13, "en uso", p)
+            return reales_remove(p)
+
+        def replace(a, b):
+            if os.path.normcase(b) == os.path.normcase(self.emb):
+                raise PermissionError(13, "en uso", b)
+            return reales_replace(a, b)
+        with unittest.mock.patch("requests.get", lambda url, **kw: self.gets.append(url) or _Resp(self.BUENO)), \
+                unittest.mock.patch.object(voices.os, "remove", remove), \
+                unittest.mock.patch.object(voices.os, "replace", replace):
+            with self.assertRaises(voices.VoicesError) as e:
+                voices.ensure_models(self.tmp)
+        self.assertIn("en uso", str(e.exception))
+        self.assertEqual(self.gets, [])
+        self.assertEqual(self.restos(), [])
+
+    def test_no_se_puede_sustituir_error_claro_y_sin_restos(self):
+        reales = os.replace
+
+        def replace(a, b):
+            if os.path.normcase(b) == os.path.normcase(self.emb):
+                raise PermissionError(13, "en uso", b)
+            return reales(a, b)
+        with unittest.mock.patch("requests.get", lambda url, **kw: _Resp(self.BUENO)), \
+                unittest.mock.patch.object(voices.os, "replace", replace):
+            with self.assertRaises(voices.VoicesError):
+                voices.ensure_models(self.tmp)
+        self.assertEqual(self.restos(), [])
+
+    def test_un_part_viejo_se_limpia_y_uno_de_ahora_no(self):
+        import time
+        viejo = os.path.join(self.d, os.path.basename(self.m["url"]) + ".part")  # el nombre fijo de antes
+        otro = os.path.join(self.d, os.path.basename(self.m["url"]) + ".999999.1.part")  # otro proceso, ahora
+        for p in (viejo, otro):
+            with open(p, "wb") as f:
+                f.write(b"a medias")
+        hace = time.time() - 2 * 3600
+        os.utime(viejo, (hace, hace))
+        with unittest.mock.patch("requests.get", lambda url, **kw: _Resp(self.BUENO)):
+            voices.ensure_models(self.tmp)
+        self.assertEqual(self.restos(), [os.path.basename(otro)])
 
 
 if __name__ == "__main__":
