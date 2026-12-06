@@ -1458,11 +1458,13 @@ class Voices:
         with self.lock:
             return [(p["id"], dict(x)) for p in self.data["personas"] for x in _por_rehacer(p)]
 
-    def rehecha(self, pid, reunion, vector=None, segundos=None):
+    def rehecha(self, pid, reunion, vector=None, segundos=None, item=None):
         """La huella de `reunion` ya rehecha (vector) o que no se puede rehacer (vector None: la reunion o su audio
-        ya no estan, o era la misma reunion otra vez): sale de «rehacer». Con vector, entra con su fecha de entonces,
-        sin pedir de nuevo el consentimiento (se dio al guardarla). Devuelve cuantas huellas tiene, o None si la
-        persona ya no existe."""
+        ya no estan, o era la misma voz otra vez): sale de «rehacer». Con vector, entra con su fecha de entonces,
+        sin pedir de nuevo el consentimiento (se dio al guardarla). item: esa pendiente en concreto (la de
+        pendientes()): solo sale ella (otra de la misma reunion puede ser otro hablante, u otra reunion con el mismo
+        nombre); sin item, la primera de esa reunion y, con vector, todas las de esa reunion. Devuelve cuantas huellas
+        tiene, o None si la persona ya no existe."""
         if vector is not None:  # antes de tocar nada: una huella que no vale no quita la pendiente
             vector = [round(float(x), 5) for x in vector]
             if len(vector) != DIM:
@@ -1472,7 +1474,11 @@ class Voices:
             if not p:
                 return None
             pend = p.get("rehacer") if isinstance(p.get("rehacer"), list) else []
-            item = next((x for x in pend if isinstance(x, dict) and x.get("reunion") == reunion), None)
+            cual = item
+            item = next((x for x in pend if isinstance(x, dict) and x.get("reunion") == reunion and (
+                cual is None or all(x.get(k) == cual.get(k) for k in ("fecha", "segundos")))), None)
+            if item is None and cual is not None:  # (no deberia: la de esa reunion que haya)
+                item = next((x for x in pend if isinstance(x, dict) and x.get("reunion") == reunion), None)
             if item is None:
                 return len(p.get("huellas") or [])
             if vector is not None:  # la huella, antes de quitar nada (unos segundos o una fecha raros no la tumban)
@@ -1483,8 +1489,8 @@ class Voices:
                                                                 _num(item.get("segundos") or 0), 1),
                           "modelo": MODEL_ID}
             pend.remove(item)
-            if vector is not None:  # con su huella, las demas de esa misma reunion sobran: daria la misma voz otra vez
-                pend[:] = [x for x in pend if not (isinstance(x, dict) and x.get("reunion") == reunion)]  # (un corte)
+            if vector is not None and cual is None:  # sin decir cual: las demas de esa reunion darian la misma voz
+                pend[:] = [x for x in pend if not (isinstance(x, dict) and x.get("reunion") == reunion)]
             if not pend:
                 p.pop("rehacer", None)
             if vector is not None:
@@ -1802,17 +1808,18 @@ def rehacer_huellas(v, buscar, calcular, cancelled=None, existe=None):
     volvio a identificar, h ya es otra voz) y devolver (None, None).
     El hablante es el que su sidecar asigna a mano a esa persona (hablante_de). Una que no se encuentra se queda por
     rehacer (no se pierde nada: se vuelve a buscar la proxima vez); una que falla al calcular, tambien. La misma reunion
-    dos veces da una sola huella. Una persona olvidada entretanto ya no se calcula. Con varias reuniones con ese nombre
-    (en otras carpetas), la que tiene a la persona puesta a mano; si solo hay sidecars de antes del 07/11/2026 y mas de
-    uno casa por los segundos, no se sabe cual es: ninguna. Devuelve {"rehechas", "sin_audio", "fallidas",
-    "corregidas"} (corregidas: su reunion esta, pero el hablante ya no es de esa persona a mano: se corrigio, se volvio
-    a identificar o la app solo lo propuso); no lanza.
+    dos veces con el mismo hablante da una sola huella; con dos hablantes de esa persona (dos «Recordar»), o en dos
+    reuniones con el mismo nombre, dos. Una persona olvidada entretanto ya no se calcula. Con varias reuniones con ese
+    nombre (en otras carpetas), la que tiene a la persona puesta a mano; si solo hay sidecars de antes del 07/11/2026
+    y mas de uno casa por los segundos, no se sabe cual es: ninguna. Devuelve {"rehechas", "sin_audio", "fallidas",
+    "corregidas"} (corregidas: su reunion esta, pero el hablante ya no es de esa persona a mano: se corrigio, se
+    volvio a identificar o la app solo lo propuso); no lanza.
     existe(reunion): True si una reunion con ese nombre esta en la biblioteca de algun modo (tambien en la nube o con el
     audio en la papelera). Una que no esta deja de buscarse pasados SIN_REUNION_DIAS (Voices.sin_su_reunion); sin
     existe (None: no se sabe), se busca siempre."""
     cancelled = cancelled or (lambda: False)
     out = {"rehechas": 0, "sin_audio": 0, "fallidas": 0, "corregidas": 0}
-    hechas = set()
+    tomados = {}  # (pid, reunion) -> {(audio, hablante)} ya calculados (o intentados) en esta vuelta
     try:
         for pid, item in v.pendientes():
             if cancelled():
@@ -1820,9 +1827,6 @@ def rehacer_huellas(v, buscar, calcular, cancelled=None, existe=None):
             if v.find(pid) is None:  # olvidada (o unida a otra) a mitad: ni se busca ni se calcula
                 continue
             reunion = item.get("reunion") or ""
-            if (pid, reunion) in hechas:  # la misma reunion otra vez: ya tiene esa huella
-                v.rehecha(pid, reunion, None)
-                continue
             estado = "sin_audio"
             elegidos = []  # (audio, sidecar, hablante, puesto a mano)
             for audio in (buscar(reunion) if reunion else []) or []:
@@ -1835,7 +1839,13 @@ def rehacer_huellas(v, buscar, calcular, cancelled=None, existe=None):
                 elegidos = [e for e in elegidos if e[3]]
             elif len(elegidos) > 1:  # sidecars de antes, homonimos en otras carpetas: se quedaria con uno a ciegas
                 elegidos = []
-            for audio, data, h, _ in elegidos:
+            ya = tomados.setdefault((pid, reunion), set())
+            libres = [e for e in elegidos if (os.path.normcase(os.path.abspath(e[0])), e[2]) not in ya]
+            if elegidos and not libres:  # la misma voz otra vez (dos huellas de antes de ese hablante): con una basta
+                v.rehecha(pid, reunion, None, item=item)
+                continue
+            for audio, data, h, _ in libres:
+                ya.add((os.path.normcase(os.path.abspath(audio)), h))
                 if v.find(pid) is None:  # buscar() puede esperar mucho rato: olvidada mientras
                     estado = "corregidas"
                     break
@@ -1850,9 +1860,8 @@ def rehacer_huellas(v, buscar, calcular, cancelled=None, existe=None):
                     log(f"   huella por rehacer ({reunion}, {h}): {e.__class__.__name__}")
                     estado = "fallidas"
                     break
-                if vec is not None and v.rehecha(pid, reunion, vec, secs) is not None:  # OSError: fuera
+                if vec is not None and v.rehecha(pid, reunion, vec, secs, item=item) is not None:  # OSError: fuera
                     estado = "rehechas"
-                    hechas.add((pid, reunion))
                     break
             out[estado] += 1
             if existe is not None and estado != "rehechas":

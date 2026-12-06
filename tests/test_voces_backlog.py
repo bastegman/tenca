@@ -290,6 +290,70 @@ class RetencionResumenTests(RehacerBase):
         self.assertEqual(getattr(self.app.jobs, "held_resumen", {}), {})
 
 
+class UnaHuellaPorHablanteTests(Base):
+    """Dos «Recordar» de la misma persona en dos hablantes de la misma reunión, o en dos reuniones con el mismo nombre
+    de fichero, son dos huellas (antes, una). La misma voz dos veces sigue siendo una, también tras un corte."""
+
+    def dos_de_yo(self, segundos=(95.0, 300.0)):
+        d = leer(self.path)
+        yo = d["personas"][0]
+        yo["huellas"] = [dict(yo["huellas"][0], segundos=s, fecha=f"2026-11-0{i + 1}T10:00:00")
+                         for i, s in enumerate(segundos)]
+        escribir(self.path, d)
+        return voices.Voices(self.path), self.ids["Yo"]
+
+    def test_dos_hablantes_de_la_misma_reunion(self):
+        v, yo = self.dos_de_yo()
+        m = {"persona": yo, "origen": "manual", "provisional": False}
+        a = self.audio("2026-11-01 Semanal.wav", {"h1": dict(m, segundos=95.0), "h3": dict(m, segundos=300.0)})
+        calculadas = []
+        out = voices.rehacer_huellas(v, self.buscar_en(a), lambda au, h, s: calculadas.append(h) or (vec(len(
+            calculadas)), 1.0))
+        self.assertEqual(sorted(calculadas), ["h1", "h3"])
+        self.assertEqual(out["rehechas"], 2)
+        p = v.find(yo)
+        self.assertEqual(len(p["huellas"]), 2)
+        self.assertNotIn("rehacer", p)
+
+    def test_dos_reuniones_con_el_mismo_nombre(self):
+        v, yo = self.dos_de_yo((95.0, 95.0))
+        m = {"persona": yo, "origen": "manual", "provisional": False}
+        a1 = self.audio("A/2026-11-01 Semanal.wav", {"h1": dict(m, segundos=95.0)})
+        a2 = self.audio("B/2026-11-01 Semanal.wav", {"h2": dict(m, segundos=95.0)})
+        calculadas = []
+        voices.rehacer_huellas(v, self.buscar_en(a1, a2), lambda au, h, s: calculadas.append(
+            (os.path.basename(os.path.dirname(au)), h)) or (vec(len(calculadas)), 1.0))
+        self.assertEqual(calculadas, [("A", "h1"), ("B", "h2")])
+        self.assertEqual(len(v.find(yo)["huellas"]), 2)
+
+    def test_la_misma_voz_dos_veces_es_una(self):
+        v, yo = self.dos_de_yo((95.0, 95.0))
+        a = self.audio("2026-11-01 Semanal.wav", {"h1": {"persona": yo, "origen": "manual", "segundos": 95.0}})
+        calculadas = []
+        voices.rehacer_huellas(v, self.buscar_en(a), lambda au, h, s: calculadas.append(h) or (vec(1), 1.0))
+        self.assertEqual(calculadas, ["h1"])
+        self.assertEqual(len(v.find(yo)["huellas"]), 1)
+        self.assertNotIn("rehacer", v.find(yo))
+
+    def test_cortada_la_primera_cada_una_con_su_fecha(self):
+        v, yo = self.dos_de_yo()
+        m = {"persona": yo, "origen": "manual", "provisional": False}
+        a = self.audio("2026-11-01 Semanal.wav", {"h1": dict(m, segundos=95.0), "h3": dict(m, segundos=300.0)})
+        n = [0]
+
+        def calcular(au, h, s):
+            n[0] += 1
+            if n[0] == 1:
+                raise MemoryError("cortada")
+            return vec(n[0]), {"h1": 90.0, "h3": 290.0}[h]
+        voices.rehacer_huellas(v, self.buscar_en(a), calcular)
+        voices.rehacer_huellas(v, self.buscar_en(a), calcular)  # la vuelta siguiente
+        p = v.find(yo)
+        self.assertNotIn("rehacer", p)
+        self.assertEqual(sorted((h["fecha"], h["segundos"]) for h in p["huellas"]),
+                         [("2026-11-01T10:00:00", 90.0), ("2026-11-02T10:00:00", 290.0)])
+
+
 class SinSuReunionTests(Base):
     """Una huella por rehacer cuya reunión ya no está en la biblioteca (ni en la nube, ni con el audio en la papelera,
     ni movida a otra carpeta) deja de buscarse pasados SIN_REUNION_DIAS desde que se vio que faltaba. Sin saber si
