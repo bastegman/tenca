@@ -13,7 +13,7 @@ import unicodedata
 import calendario
 import engines
 import salidas
-from ajustes import DEFAULT_SETTINGS, PROCESADOS
+from ajustes import DEFAULT_SETTINGS
 from biblioteca import IDIOMA_RE, VOCAB_FOLDER, parse_notes, temas
 from common import APP_NAME, ApiError, clean_name, fold, log, log_exc, natural_key, read_text
 from rutas import (APP_DIR, AUDIO_EXT, CLOUD_ONLY, LINKS, ROOT, VLINK, VOCAB_LINKS, _inside, in_app_dir, link_id,
@@ -564,8 +564,7 @@ def ajustes_previstos(st, a):
         st["live_preset"] = a["live_preset"]
     if a.get("preset") in engines.PRESETS_BY_ID:  # Procesado › Motores: el de después («Solo grabar»)
         st["preset"] = a["preset"]
-    if a.get("procesado") in PROCESADOS:  # la opción marcada en Procesado, aplicada o no: «Guardar» también la aplica
-        st["procesado"] = a["procesado"]
+    # «procesado» no: se elige y se aplica en el asistente («Cambiar…»), no en Ajustes; el plan enseña el guardado
     s = a.get("summary") if isinstance(a.get("summary"), dict) else {}
     for k, clave in (("auto", "summary_auto"), ("local", "summary_auto_local")):
         if k in s:

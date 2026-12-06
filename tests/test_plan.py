@@ -567,15 +567,16 @@ class ServidorPlanTests(TempTree):
         p = a.grabar_plan_api({"vocab": "", "ajustes": {"language": "xx-yy-zz", "perfil": {"folder": "No/Existe"}}})
         self.assertEqual(lineas(p)["idioma"]["code"], "es")  # lo que no vale se ignora
 
-    def test_el_modo_marcado_en_procesado_aunque_no_se_haya_aplicado(self):
-        """Revisión 2 de B2, P1-2: «Guardar» aplica la opción marcada en «Dónde se procesan»; el plan la enseña ya."""
+    def test_el_modo_de_procesado_no_viene_de_ajustes(self):
+        """«Dónde se procesan» se elige y se aplica en el asistente, no en Ajustes: lo que no está guardado no cambia el
+        plan aunque llegue en los ajustes previstos (una página de antes lo mandaba)."""
         a = self.app(procesado="local", summary_auto=True)
 
         def resume(aj):
             return lineas(a.grabar_plan_api({"nombre": "", "vocab": "", "ajustes": aj}))["resume"]["valor"]
         self.assertEqual(resume({}), "No se resume: todo se queda en este PC")
-        self.assertEqual(resume({"procesado": "agente"}), "Claude con tu cuenta, al terminar")
-        self.assertEqual(resume({"procesado": "nada"}), "No se resume: todo se queda en este PC")  # no vale: se ignora
+        self.assertEqual(resume({"procesado": "agente"}), "No se resume: todo se queda en este PC")
+        self.assertEqual(resume({"procesado": "nada"}), "No se resume: todo se queda en este PC")
         self.assertEqual(a.settings.get()["procesado"], "local")
 
     def test_carpetas_que_no_se_encuentran_o_que_faltan_se_dicen(self):
