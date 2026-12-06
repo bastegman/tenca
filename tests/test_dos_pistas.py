@@ -698,6 +698,49 @@ class LecturaTests(Tmp):
         self.assertEqual(os.path.getsize(self.p("dest.pcm")), n * 4)
 
     @unittest.skipUnless(HAY_AV, "sin PyAV")
+    def test_decode_16k_con_paquetes_ilegibles(self):
+        """Un paquete que no se puede decodificar en dos pistas: su silencio va en su sitio (tras el audio que estaba
+        juntándose para la suma), los dos canales siguen alineados y la duración no cambia."""
+        d, _ = self.wavs()
+        ref = engines.decode_16k(d, canal="ambos")
+        original = engines._paquetes
+        hueco = {}
+
+        def con_ilegibles(c, s, av_):  # el fotograma que empieza pasado 1,3 s se pierde, como un paquete dañado
+            t, perdido = 0.0, False
+            for fr in original(c, s, av_):
+                dur = fr.samples / fr.sample_rate
+                if not perdido and t >= 1.3:
+                    perdido = True
+                    hueco.update(ini=t, fin=t + dur)
+                    yield dur
+                else:
+                    yield fr
+                t += dur
+        with mock.patch.object(engines, "_paquetes", con_ilegibles):
+            ambos = engines.decode_16k(d, canal="ambos")
+            canales = [engines.decode_16k(d, canal=k) for k in (0, 1, None)]
+        self.assertTrue(hueco)
+        self.assertEqual(ambos.shape, ref.shape)
+        a, b = int(hueco["ini"] * 16000), int(hueco["fin"] * 16000)
+        self.assertGreater(b - a, 0)
+        margen = 64  # el remuestreo arrastra unas muestras de antes y de después del hueco
+        self.assertLessEqual(int(np.abs(ambos[:a - margen].astype(int) - ref[:a - margen].astype(int)).max()), 2)
+        self.assertEqual(int(np.abs(ambos[a + margen:b - margen]).max()), 0)  # el silencio, en su sitio
+        # después, el mismo audio en el mismo sitio: el tono de la derecha casa con el de antes sin desfase (salvo la
+        # fracción de muestra que redondea el silencio: 4096 muestras a 48 kHz son 1365,3 a 16 kHz)
+        tras = slice(b + margen, len(ref))
+        desfases = {k: float(np.abs(np.roll(ambos[:, 1], -k)[tras].astype(int) - ref[tras, 1].astype(int)).mean())
+                    for k in range(-20, 21)}
+        self.assertEqual(min(desfases, key=desfases.get), 0, desfases)
+        self.assertLess(int(np.abs(ambos[tras, 1].astype(int) - ref[tras, 1].astype(int)).max()), 400)
+        izq, der, suma = canales
+        np.testing.assert_array_equal(izq, ambos[:, 0])
+        np.testing.assert_array_equal(der, ambos[:, 1])
+        self.assertEqual(len(suma), len(ambos))
+        self.assertLessEqual(int(np.abs(izq.astype(int) + der.astype(int) - suma.astype(int)).max()), 2)
+
+    @unittest.skipUnless(HAY_AV, "sin PyAV")
     def test_decode_rangos(self):
         d, _ = self.wavs()
         dur = len(engines.decode_16k(d)) / 16000
