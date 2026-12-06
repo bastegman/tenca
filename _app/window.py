@@ -360,6 +360,41 @@ def dpi_de(hwnd):
         return 96
 
 
+def restaura_maximizada(hwnd):
+    """¿Una ventana minimizada vuelve maximizada al restaurarla? (GetWindowPlacement: WPF_RESTORETOMAXIMIZED). None si
+    no se sabe (fuera de Windows o sin la ventana). Solo lee: vale desde cualquier hilo, tambien en el apagado."""
+    if not (WINDOWS and hwnd):
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class WINDOWPLACEMENT(ctypes.Structure):
+            _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                        ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT),
+                        ("rcNormalPosition", wintypes.RECT)]
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.GetWindowPlacement.argtypes = [wintypes.HWND, ctypes.POINTER(WINDOWPLACEMENT)]
+        wp = WINDOWPLACEMENT()
+        wp.length = ctypes.sizeof(WINDOWPLACEMENT)
+        if not u.GetWindowPlacement(hwnd, ctypes.byref(wp)):
+            return None
+        return bool(wp.flags & 0x0002)  # WPF_RESTORETOMAXIMIZED
+    except Exception:
+        log_exc()
+        return None
+
+
+def monitor_de(r, areas):
+    """El indice del area (x, y, ancho, alto) que contiene el centro del rectangulo r, o None (fuera de todas: una
+    ventana minimizada, o un monitor que ya no esta)."""
+    cx, cy = r[0] + r[2] // 2, r[1] + r[3] // 2
+    for i, a in enumerate(areas or ()):
+        if a[0] <= cx < a[0] + a[2] and a[1] <= cy < a[1] + a[3]:
+            return i
+    return None
+
+
 def _estado_form(v):
     """WindowState de WinForms tal como llegue de pythonnet (enum, «FormWindowState.X» o numero): Normal, Minimized o
     Maximized."""
@@ -699,8 +734,22 @@ class Window:
             r = [int(b.X), int(b.Y), int(b.Width), int(b.Height)]
             if r[2] <= 0 or r[3] <= 0 or r[0] <= -30000 or r[1] <= -30000:  # minimizada sin sitio normal: nada
                 return False
-            d = {"x": r[0], "y": r[1], "ancho": r[2], "alto": r[3], "dpi": dpi_de(self._form_hwnd(form)),
-                 "max": estado == "Maximized"}
+            dpi = dpi_de(self._form_hwnd(form))
+            maxi = estado == "Maximized"
+            if estado == "Minimized":  # maximizada y luego minimizada: vuelve maximizada (lo sabe Windows)
+                maxi = bool(restaura_maximizada(self._form_hwnd(form)))
+            elif maxi:
+                # maximizada y llevada a otro monitor (Win+Mayus+flecha): el tamano normal que guarda WinForms es el
+                # del monitor de antes. Se guarda el de la primera vez en el monitor donde esta, para abrirla ahi
+                areas, _ = monitores()
+                i = monitor_de((int(form.Bounds.X), int(form.Bounds.Y), int(form.Bounds.Width),
+                                int(form.Bounds.Height)), areas)
+                if i is not None and monitor_de(r, areas) != i:
+                    g = geometria(areas, dpi, None, i)
+                    log(f"ventana: maximizada en otro monitor que su tamaño normal ({r[2]}×{r[3]} en ({r[0]}, "
+                        f"{r[1]})); se guarda {g['ancho']}×{g['alto']} en ({g['x']}, {g['y']}), en el de ahora")
+                    r = [g["x"], g["y"], g["ancho"], g["alto"]]
+            d = {"x": r[0], "y": r[1], "ancho": r[2], "alto": r[3], "dpi": dpi, "max": maxi}
             if d == leer_geometria(self.data_dir):
                 return True
             return guardar_geometria(self.data_dir, d)

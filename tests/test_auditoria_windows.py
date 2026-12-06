@@ -782,6 +782,40 @@ class VentanaRealTests(unittest.TestCase):
         (l2, t2, r2, b2), _, _ = self.rect_y_area(hwnd)
         self.assertEqual((l2, t2, r2 - l2, b2 - t2), normal, self.read_log()[-2000:])
 
+    def test_maximizada_y_minimizada_vuelve_maximizada(self):
+        """Maximizada y luego minimizada a la barra de tareas, y cerrada así con la X: ventana.json dice «maximizada»
+        (GetWindowPlacement) con el tamaño normal de antes de maximizar, y el siguiente arranque la abre maximizada."""
+        ctypes.windll.user32.SetProcessDPIAware()  # como la app: mismos px para comparar
+        self.start()
+        hwnd = int(self.wait_log(r"ventana abierta \(WebView2; hwnd (\d+)\)").group(1))
+        u = ctypes.WinDLL("user32")
+        for fn in (u.IsWindowVisible, u.IsZoomed, u.IsIconic):
+            fn.argtypes = [ctypes.c_void_p]
+        self.assertTrue(self.esperar(lambda: u.IsWindowVisible(hwnd)), self.read_log()[-3000:])
+        time.sleep(3)  # que la página termine de cargar
+        (l, t, r, b), _, _ = self.rect_y_area(hwnd)
+        normal = (l, t, r - l, b - t)
+        self.send(hwnd, 0x0112, 0xF030, 0)  # SC_MAXIMIZE
+        self.assertTrue(self.esperar(lambda: u.IsZoomed(hwnd)), self.read_log()[-3000:])
+        self.send(hwnd, 0x0112, 0xF020, 0)  # SC_MINIMIZE
+        self.assertTrue(self.esperar(lambda: u.IsIconic(hwnd)), self.read_log()[-3000:])
+        ok, _ = self.send(hwnd, 0x0112, 0xF060, 0)  # la X (desde la barra de tareas): oculta y guarda
+        self.assertTrue(ok)
+        json_path = os.path.join(self.data, "ventana.json")
+        self.assertTrue(self.esperar(lambda: os.path.isfile(json_path)), self.read_log()[-3000:])
+        with open(json_path, encoding="utf-8") as f:
+            guardada = json.load(f)
+        self.assertEqual((guardada["x"], guardada["y"], guardada["ancho"], guardada["alto"], guardada["max"]),
+                         normal + (True,), guardada)
+        self.assertEqual(self.http("/api/apagar", b"{}").get("ok"), True)
+        self.assertEqual(self.p.wait(30), 0, self.read_log()[-3000:])
+        self.out.close()
+        self.out = open(os.path.join(self.data, "consola-2.txt"), "wb")
+        self.start()
+        hwnd = int(self.wait_log(r"ventana abierta \(WebView2; hwnd (\d+)\)").group(1))
+        self.wait_log(r"ventana: \d+×\d+ en .* maximizada \(guardada")
+        self.assertTrue(self.esperar(lambda: u.IsZoomed(hwnd)), self.read_log()[-3000:])
+
     def test_bandeja_la_x_oculta_y_el_icono_la_vuelve_a_abrir(self):
         """Ítem 2: con la ventana propia, la app tiene icono en la bandeja. La X la oculta sin el aviso de
         la página (la primera vez, un globo en el icono) y la app sigue; un clic en el icono la vuelve a enseñar; al
