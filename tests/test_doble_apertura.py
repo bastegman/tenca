@@ -10,6 +10,7 @@ no abre Edge: lo anota. En windows-real, lo mismo con la ventana de verdad (test
 """
 import contextlib
 import os
+import random
 import shutil
 import socket
 import subprocess
@@ -163,12 +164,33 @@ server.main()
 '''
 
 
+# El puerto de un escenario (lo comparten sus dos lanzamientos) no sale de bind(0): ese es el rango efímero, del que el
+# sistema saca también el puerto local de cada conexión saliente (los sondeos de los otros escenarios, que corren a la
+# vez), y en los segundos que la primera copia tarda en servir (importar pywebview, el arranque lento) una de esas
+# conexiones se lo podía quedar: «puerto … ocupado (otro)» [WinError 10048] y ninguna ventana (CI de Windows, 30/11 y
+# 04/12/2026). Por debajo de los rangos efímeros (Windows y macOS: 49152-65535; Linux: 32768-60999) solo lo ocupa quien
+# escuche en él, y eso se comprueba al elegirlo; los que ya se han dado no se repiten.
+PUERTOS_FUERA_DE_EFIMEROS = (20000, 32000)
+_puertos_dados = set()
+_puertos_lock = threading.Lock()
+
+
 def puerto_libre():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    p = s.getsockname()[1]
-    s.close()
-    return p
+    with _puertos_lock:
+        for _ in range(500):
+            p = random.randint(*PUERTOS_FUERA_DE_EFIMEROS)
+            if p in _puertos_dados:
+                continue
+            s = socket.socket()
+            try:
+                s.bind(("127.0.0.1", p))
+            except OSError:  # alguien escucha ahí (o Windows lo tiene reservado)
+                continue
+            finally:
+                s.close()
+            _puertos_dados.add(p)
+            return p
+    raise RuntimeError("no hay un puerto libre fuera del rango efímero")
 
 
 class Arranques:
@@ -347,6 +369,26 @@ class DobleAperturaTests(unittest.TestCase):
                     self.assertEqual(r.get("ocultar"), {"ok": True})
                     self.assertEqual(len(r["hide"]), 1)
                     self.assertIn("ya estaba abierta", r["log"])
+
+
+class PuertoDeEscenarioTests(unittest.TestCase):
+    def test_fuera_del_rango_efimero_y_sin_repetir(self):
+        """El puerto de un escenario no puede ser uno que el sistema dé a una conexión saliente mientras la primera
+        copia arranca (con bind(0) salía de ese rango: «puerto ocupado (otro)» en la CI de Windows)."""
+        dados = [puerto_libre() for _ in range(50)]
+        self.assertEqual(len(set(dados)), len(dados))
+        for p in dados:
+            self.assertTrue(PUERTOS_FUERA_DE_EFIMEROS[0] <= p <= PUERTOS_FUERA_DE_EFIMEROS[1] < 32768, p)
+
+    def test_salta_el_que_ya_escucha(self):
+        ocupado = socket.socket()
+        self.addCleanup(ocupado.close)
+        ocupado.bind(("127.0.0.1", 0))
+        ocupado.listen()
+        port = ocupado.getsockname()[1]
+        with mock.patch("random.randint", side_effect=[port, port, 21234]):
+            _puertos_dados.discard(21234)
+            self.assertEqual(puerto_libre(), 21234)
 
 
 # ----------------------------------------------------------------------------- la ventana «en camino» (window.py)
