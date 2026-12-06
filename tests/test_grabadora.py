@@ -28,6 +28,7 @@ import numpy as np
 
 from support import APP, REPO, TempTree, server, wav_bytes
 
+import app_grabar  # noqa: E402
 import live  # noqa: E402
 import recorder  # noqa: E402
 import recording  # noqa: E402
@@ -487,6 +488,22 @@ class CorteServidorTests(TempTree):
             self.assertTrue(esperar(lambda: any("vuelve a contestar" in t for t, _ in self.avisos), 5), self.avisos)
             self.assertFalse(self.a.rec_status({}).get("atascada"))
             self.a.rec_stop({})
+
+    def test_grabadora_sin_estado_no_se_vigila(self):
+        # una grabadora que no sabe decir cuánto lleva sin estado (los dobles de otros tests, otra implementación):
+        # el vigía sale enseguida en vez de dejar un error por segundo en el registro
+        class SinEstado:
+            def alive(self):
+                return True
+        r = SinEstado()
+        self.a.rec = r
+        self.addCleanup(setattr, self.a, "rec", None)
+        with mock.patch.object(app_grabar, "log_exc") as log_exc:
+            hilo = threading.Thread(target=self.a._vigilar_escritura, args=(r,), daemon=True)
+            hilo.start()
+            hilo.join(2)
+        self.assertFalse(hilo.is_alive())
+        log_exc.assert_not_called()
 
     def test_parar_justo_al_morir_no_sigue(self):
         # revision 2, P3: «Parar» cuando el proceso ya no esta pero el corte aun no se ha apuntado

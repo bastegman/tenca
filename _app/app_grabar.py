@@ -785,7 +785,11 @@ class Grabar:
     def _vigilar_escritura(self, r):
         """La escritura del WAV bloqueada (un disco de red colgado) no falla: la grabadora deja de mandar su estado y
         solo lo decía la franja del directo. Si sigue así ATASCADA_S, un aviso de Windows y un sonido, una vez, y
-        «atascada» en rec_status; al volver, otro aviso. Hasta que la grabación termine o sea otra."""
+        «atascada» en rec_status; al volver, otro aviso. Hasta que la grabación termine o sea otra. Una grabadora
+        que no sabe decir cuánto lleva sin estado (otra implementación) no se vigila: sin esto, un error por segundo
+        en el registro."""
+        if not callable(getattr(r, "sin_estado_s", None)):
+            return
         avisada = False
         while self.rec is r and r.alive():
             try:
