@@ -240,6 +240,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/abrir-powershell": a.abrir_powershell,
                   "/api/live/traducir": a.live_translate, "/api/live/propuesta": a.live_propuesta,
                   "/api/rec/seguir": a.rec_seguir, "/api/mac/ajustes": a.mac_ajustes,
+                  "/api/mac/probar-audio": a.mac_probar_audio,
                   "/api/conservar/aplicar": a.audio_aplicar,
                   "/api/rec/siguiente": a.rec_siguiente,
                   "/api/rec/monitor": a.rec_monitor, "/api/rec/start": a.rec_start, "/api/rec/stop": a.rec_stop,

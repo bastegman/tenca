@@ -84,6 +84,10 @@ jobs:
           "$RUNNER_TEMP/venv-lock/bin/python" mac/ci_tap.py
           # el agregado solo con el tap (sin la salida como subdispositivo: no arranca el micro de unos cascos)
           "$RUNNER_TEMP/venv-lock/bin/python" mac/ci_tap.py --agregado solo_tap
+          # la prueba del primer uso (la de comprobar_permisos.sh, que Tenca corre como hijo suyo): sale y dice algo
+          # de los dos agregados; sin permiso, «sin audio» en los dos
+          "$RUNNER_TEMP/venv-lock/bin/python" _app/mac_prueba_audio.py --datos "$RUNNER_TEMP/prueba-audio" --segundos 4
+          python3 -c 'import json, sys; r = json.load(open(sys.argv[1])); print(r["texto"]); assert r["rc"] == 0, r; assert set(r["agregados"]) == {"con_salida", "solo_tap"}, r' "$RUNNER_TEMP/prueba-audio/prueba_audio.json"
       - name: Intento de captura real con filas en TCC.db (no rompe el job)
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -91,6 +95,7 @@ jobs:
         run: |
           bash mac/ci_tcc.sh "$RUNNER_TEMP/venv-lock/bin/python"
           "$RUNNER_TEMP/venv-lock/bin/python" mac/ci_tap.py --espera audio
+          "$RUNNER_TEMP/venv-lock/bin/python" _app/mac_prueba_audio.py --segundos 4
       - name: Instalador de punta a punta en el HOME del runner y humo del lanzador (abrir, reabrir, salir)
         if: ${{ !cancelled() }}
         run: bash mac/probar_instalar.sh

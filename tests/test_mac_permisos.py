@@ -15,6 +15,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -50,7 +52,7 @@ class RutaDatosTests(unittest.TestCase):
             self.assertEqual(common.ruta_datos("voces.log"), "/Volumes/Otro/datos/voces.log")
         with mock.patch.object(common, "MAC", True), \
                 mock.patch.object(common, "data_dir_default", return_value=casa + "-otra/datos"):
-            self.assertFalse(common.ruta_datos().startswith("~"))  # /Users/ana-otra no es la casa de /Users/ana
+            self.assertFalse(common.ruta_datos().startswith("~"))  # «<casa>-otra» no está dentro de la casa
 
     def test_ningun_error_lleva_la_ruta_de_windows_escrita(self):
         for f in ("app_grabar.py", "engines.py", "trabajos.py"):
@@ -220,6 +222,122 @@ class PreguntaSalirTests(unittest.TestCase):
                 t0 = time.monotonic()
                 self.assertIs(mac_ventana.pregunta("Salir de Tenca", "Prueba de la CI", espera=1), False)
                 self.assertGreaterEqual(time.monotonic() - t0, 0.9)  # se ha ensenado y se ha rendido
+
+
+class PruebaAudioTests(unittest.TestCase):
+    """mac_prueba_audio.py (la prueba del primer uso que pide comprobar_permisos.sh) con una FuenteSistema falsa, y el
+    endpoint que la corre como hijo de Tenca."""
+
+    def correr(self, comportamiento, entorno=None):
+        import numpy as np
+        import mac_prueba_audio as mpa
+
+        class Falsa(threading.Thread):
+            def __init__(self, modo=None, log=None):
+                super().__init__(daemon=True)
+                self.modo, self.stopping, self.permiso, self.sin_permiso = modo, False, None, False
+                self.diag, self.tonos, self.error = None, [], None
+
+            def push(self, d, end=None):
+                pass
+
+            def run(self):
+                comportamiento(self, np)
+                while not self.stopping:
+                    time.sleep(0.01)
+
+        falso = mock.Mock(FuenteSistema=Falsa, MODOS=("con_salida", "solo_tap"),
+                          taps_disponibles=mock.Mock(return_value=(True, None)),
+                          estado_micro=mock.Mock(return_value="autorizado"),
+                          salida_predeterminada=mock.Mock(return_value=(1, "uid", "Altavoces del MacBook")))
+        datos = tempfile.mkdtemp(prefix="prueba-audio-")
+        self.addCleanup(shutil.rmtree, datos, True)
+
+        class Fin(Exception):
+            pass
+
+        def salir(rc, motivo=None, d=None):
+            mpa.RES.update(rc=rc, motivo=motivo)
+            raise Fin
+        mpa.RES.clear()
+        with mock.patch.dict(sys.modules, {"mac_audio": falso}), mock.patch.object(mpa, "salir", salir), \
+                mock.patch.dict(os.environ, entorno or {"TENCA_LANZADOR": "1"}):
+            try:
+                rc = mpa.main(["--datos", datos, "--segundos", "0.3", "--tope", "30"])
+            except Fin:
+                rc = mpa.RES["rc"]
+        return rc, dict(mpa.RES)
+
+    def test_con_permiso_los_dos_agregados(self):
+        def bien(f, np):
+            f.permiso = True
+            f.push(np.full(480, 0.01, dtype="float32"))
+        rc, r = self.correr(bien)
+        self.assertEqual(rc, 0)
+        self.assertTrue(r["agregados"]["con_salida"]["ok"] and r["agregados"]["solo_tap"]["ok"])
+        self.assertTrue(r["solo_tap_vale"])
+        self.assertIn("solo el tap: llega audio", r["texto"])
+        self.assertEqual(r["micro"], "autorizado")
+
+    def test_solo_tap_que_vuelve_a_la_salida_no_vale_y_sin_permiso_se_dice(self):
+        def vuelve(f, np):
+            if f.modo == "solo_tap":
+                f.modo = "con_salida"
+            f.permiso = True
+        rc, r = self.correr(vuelve)
+        self.assertEqual(rc, 0)
+        self.assertTrue(r["agregados"]["con_salida"]["ok"])
+        self.assertFalse(r["solo_tap_vale"])
+        self.assertIn("ha vuelto a «con_salida»", r["texto"])
+
+        def sin(f, np):
+            f.sin_permiso, f.permiso = True, False
+        rc, r = self.correr(sin)
+        self.assertEqual(rc, 0)
+        self.assertFalse(r["agregados"]["con_salida"]["ok"])
+        self.assertIn("con la salida: sin audio (sin permiso)", r["texto"])
+
+    def test_fuera_de_tenca_y_de_la_ci_no_crea_taps(self):
+        import mac_prueba_audio as mpa
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for k in ("TENCA_LANZADOR", "GITHUB_ACTIONS"):
+                os.environ.pop(k, None)
+            with mock.patch.dict(sys.modules, {"mac_audio": None}):  # si llegara a importarlo, fallaria
+                self.assertEqual(mpa.main(["--segundos", "0.1"]), 2)
+
+    def test_el_endpoint_la_corre_como_hijo_y_no_grabando(self):
+        g = PermisoMicroTests.grabar(self)
+        with mock.patch.object(app_grabar, "MAC", False):
+            self.assertRaises(ApiError, g.mac_probar_audio, {})
+        with mock.patch.object(app_grabar, "MAC", True):
+            g.rec = mock.Mock(alive=mock.Mock(return_value=True))
+            with self.assertRaises(ApiError) as cm:
+                g.mac_probar_audio({})
+            self.assertIn("grabando", cm.exception.msg)
+            g.rec = None
+            salida = json.dumps({"rc": 0, "texto": "con la salida: llega audio", "solo_tap_vale": False})
+            with mock.patch.object(app_grabar.subprocess, "run",
+                                   return_value=mock.Mock(stdout="ruido\n" + salida + "\n")) as run:
+                self.assertEqual(g.mac_probar_audio({})["texto"], "con la salida: llega audio")
+            args = run.call_args[0][0]
+            self.assertEqual(args[0], sys.executable)
+            self.assertTrue(args[1].endswith("mac_prueba_audio.py"))
+            self.assertEqual(args[2:4], ["--datos", app_grabar.DATA_DIR])
+            self.assertEqual(run.call_args[1]["timeout"], g.PRUEBA_AUDIO_S)
+            with mock.patch.object(app_grabar.subprocess, "run", return_value=mock.Mock(stdout="")):
+                self.assertRaises(ApiError, g.mac_probar_audio, {})
+            with mock.patch.object(app_grabar.subprocess, "run", side_effect=subprocess.TimeoutExpired("p", 90)):
+                self.assertRaises(ApiError, g.mac_probar_audio, {})
+        with open(os.path.join(support.APP, "api.py"), encoding="utf-8") as f:
+            self.assertIn('"/api/mac/probar-audio": a.mac_probar_audio', f.read())
+
+    def test_comprobar_permisos_pide_la_prueba_sin_poner_el_token_en_la_linea(self):
+        with open(os.path.join(support.REPO, "mac", "comprobar_permisos.sh"), encoding="utf-8") as f:
+            sh = f.read()
+        self.assertIn("/api/mac/probar-audio", sh)
+        self.assertIn("-H @-", sh)  # el token entra por la entrada estándar de curl
+        self.assertNotRegex(sh, r"curl[^\n]*X-Chuleta-Token")
+        self.assertNotIn("/usr/bin/python3", sh)  # sin las Command Line Tools pediría instalarlas
 
 
 if __name__ == "__main__":

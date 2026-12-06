@@ -1,6 +1,7 @@
 #!/bin/sh
 # Comprobacion de un minuto de los permisos de Tenca en este Mac. Se ejecuta DESPUES de grabar (la primera vez, y otra
-# vez tras actualizar Tenca): no graba, no abre nada y no pide permisos; solo lee.
+# vez tras actualizar Tenca), con Tenca abierta y sin grabar: no graba, no abre nada y no pide permisos. Solo lee y,
+# en el paso 5, pide a Tenca su prueba del audio del sistema (unos 15 s; no suena nada ni se guarda audio).
 #
 #   curl -fsSL https://raw.githubusercontent.com/bastegman/tenca/<sha>/mac/comprobar_permisos.sh | sh
 #
@@ -13,6 +14,9 @@
 #      ningun «Failed to match existing code requirement» (permiso perdido al cambiar el bundle) ni «Policy disallows
 #      prompt» (macOS no deja ni preguntar).
 #   4. En recorder.log, la ultima grabacion sin «sin permiso de audio del sistema».
+#   5. La prueba de Tenca (POST /api/mac/probar-audio, en un proceso hijo suyo: con el permiso de Tenca): «llega
+#      audio» con los dos agregados. Si «solo el tap» tambien vale, la grabadora puede dejar de meter la salida en el
+#      agregado (mac_audio.AGREGADO = "solo_tap": unos AirPods no pasan al perfil de llamada mientras se graba).
 MINUTOS="${1:-60}"
 APP="$HOME/Applications/Tenca.app"
 
@@ -55,3 +59,34 @@ for f in "$HOME/Library/Application Support/Tenca/datos/recorder.log" "$HOME/Aud
     grep -i -E "permiso|sistema|error" "$f" | tail -n 8
   fi
 done
+
+echo "== 5. Audio del sistema de verdad (la prueba de Tenca, ~15 s; no suena nada)"
+DATOS="$HOME/Library/Application Support/Tenca/datos"
+PY="$HOME/Library/Application Support/Tenca/venv/bin/python3"
+if [ -z "$LANZADOR" ]; then
+  echo "  Tenca no esta abierta: abrela (sin grabar) y vuelve a ejecutar esto"
+elif [ ! -f "$DATOS/sesion.token" ]; then
+  echo "  no encuentro la sesion de Tenca ($DATOS/sesion.token)"
+else
+  # el token va por la entrada estandar (printf es de la shell): no sale en la lista de procesos
+  RESP=$(printf 'X-Chuleta-Token: %s\n' "$(cat "$DATOS/sesion.token")" | curl -s --max-time 120 -X POST -H @- \
+    -H "X-Audios: 1" -H "Content-Type: application/json" -d '{}' http://127.0.0.1:8765/api/mac/probar-audio)
+  if [ -x "$PY" ]; then
+    printf '%s' "$RESP" | "$PY" -I -c '
+import json, sys
+try:
+    r = json.load(sys.stdin)
+except ValueError:
+    sys.exit("  sin respuesta de Tenca (¿esta grabando o se ha cerrado?)")
+if r.get("error"):
+    sys.exit("  " + str(r["error"]))
+print("  micro:", r.get("micro"), "| salida:", r.get("salida"))
+print("  " + (r.get("texto") or str(r.get("motivo"))))
+print("  solo el tap vale:", "si" if r.get("solo_tap_vale") else "no")
+for m, a in (r.get("agregados") or {}).items():
+    print("  -", m, {k: a.get(k) for k in ("usado", "permiso", "sin_permiso", "diag", "muestras", "pico_dbfs", "error")})
+'
+  else
+    printf '  %s\n' "$RESP" | cut -c1-600
+  fi
+fi

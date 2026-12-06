@@ -437,6 +437,27 @@ class Grabar:
         log(f"   Ajustes del Sistema abiertos en el permiso de {que}")
         return {"ok": True}
 
+    PRUEBA_AUDIO_S = 90  # la prueba lee 6 s con cada agregado y se corta sola a los 60 s
+
+    def mac_probar_audio(self, b):
+        """Mac: la prueba del audio del sistema del primer uso (mac/comprobar_permisos.sh la pide con el token de la
+        sesion): mac_prueba_audio.py en un proceso hijo, el mismo responsable que la grabadora (Tenca.app), con los
+        dos agregados y el tono propio que no se oye. Nunca grabando. Devuelve su JSON."""
+        if not MAC:
+            raise ApiError("Esto solo existe en Mac.")
+        if self.rec and self.rec.alive():
+            raise ApiError("Está grabando: haz la prueba cuando pares.")
+        log("   prueba del audio del sistema (comprobar_permisos.sh)")
+        try:
+            r = subprocess.run([sys.executable, os.path.join(APP_DIR, "mac_prueba_audio.py"), "--datos", DATA_DIR],
+                               cwd=APP_DIR, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=self.PRUEBA_AUDIO_S, stdin=subprocess.DEVNULL)
+            res = json.loads((r.stdout or "").strip().splitlines()[-1])
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError) as e:
+            raise ApiError(f"La prueba del audio del sistema no ha terminado bien ({e.__class__.__name__}).")
+        log(f"   prueba del audio del sistema: {res.get('texto') or res.get('motivo')}")
+        return res
+
     def rec_status(self, q):
         r, m = self.rec, self.monitor
         if q.get("monitor"):
