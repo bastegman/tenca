@@ -89,8 +89,8 @@ def ask_yes_no(titulo, texto):
 
 def pregunta_de_tenca(titulo, texto, boton, segundos=30):
     """Una pregunta Si/No con el aviso de Tenca (aviso.py --pregunta: la cabecera con el pajaro, el tema de los avisos y
-    un boton que dice si; la ✕ o el tiempo dicen no), en vez del MessageBox de Windows, que no parecia de Tenca (ronda
-    del 29/11/2026, peticion 2). Espera la respuesta. True o False, o None si no se ha podido ensenar (sin tkinter o
+    un boton que dice si; la ✕ o el tiempo dicen no), en vez del MessageBox de Windows, que no parecia de Tenca.
+    Espera la respuesta. True o False, o None si no se ha podido ensenar (sin tkinter o
     sin escritorio): entonces, el de Windows. Titulo y texto, de una linea."""
     try:
         from recording import AVISO_ASPECTO, AVISO_OCULTAR, tk_disponible  # aqui: recording ya lo ha cargado server

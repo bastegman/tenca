@@ -234,7 +234,7 @@ class Aviso:
         self.fin = bool(getattr(args, "fin_llamada", False))
         self.mensaje = bool(getattr(args, "mensaje", False)) and not self.fin  # un aviso sin más: título, texto y ✕
         # --pregunta: título, texto, un botón que dice sí (--boton) y la ✕, que es no (apagado.ask_yes_no; el Sí/No de
-        # Windows no parecía de Tenca, ronda del 29/11/2026, petición 2)
+        # Windows no parecía de Tenca)
         self.pregunta = bool(getattr(args, "pregunta", False)) and not self.fin and not self.mensaje
         self.quedan, self.visto_fin = None, False  # --fin-llamada: segundos que dijo el servidor y si ya lo dijo
         px = int(14 * s)
