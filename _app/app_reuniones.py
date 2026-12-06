@@ -24,7 +24,8 @@ from biblioteca import (IDIOMA_RE, NOTE_KEYS, PARTICIPANTES_ORIGENES, clean_icon
                         public_transcript, temas, with_theme_id)
 import conservar
 from carpetas import backup_dir, por_reunion, project_folders_resolved, rec_folder_origin
-from common import APP_NAME, ApiError, estado_secretos, fold, log, log_exc, parse_srt, read_text, save_text
+from common import (MAC, APP_NAME, ApiError, datos_base, estado_secretos, fold, log, log_exc, parse_srt, read_text,
+                    save_text)
 from diagnostico import DIAG_FREE, DIAG_MODELS, diag_line, masked, scrub
 from listas import _norm_dir, find_vocab, perfil_de, root_names, theme_vocab
 from paquete import (DONAR_URL, RELEASES_URL, REPO_URL, TENCA_URL, comparar_version, license_name, open_dir,
@@ -88,9 +89,10 @@ class Reuniones:
         else:
             motor = f"local ({tech(st.get('preset'))}) · modelo {tech(preset['model']) if preset else DIAG_FREE}"
         si = lambda c: "sí" if c else "no"  # noqa: E731
-        default = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "AudiosApp")
+        default = datos_base()  # en Mac, ~/Library/Application Support/Tenca/datos
         propia = os.path.normcase(os.path.abspath(DATA_DIR)) == os.path.normcase(os.path.abspath(default))
         datos = ("en la de siempre (%LOCALAPPDATA%\\AudiosApp)" if os.environ.get("LOCALAPPDATA") else
+                 "en la de siempre (~/Library/Application Support/Tenca/datos)" if MAC else
                  "en la de siempre (~/AudiosApp)") if propia else "en otra carpeta"
         en_red, no_ascii = ROOT.startswith(("\\\\", "//")), any(ord(c) > 127 for c in ROOT)
         try:

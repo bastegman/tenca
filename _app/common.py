@@ -254,6 +254,16 @@ def data_dir_default():
     return os.environ.get("CHULETA_DATOS") or datos_base()
 
 
+def ruta_datos(*partes):
+    """La carpeta de datos (o un fichero suyo) como se le dice al usuario en un texto: «%LOCALAPPDATA%\\AudiosApp\\…»
+    fuera de Mac, como siempre; en Mac, la carpeta de verdad (data_dir_default) con ~ en vez de la carpeta de usuario:
+    «~/Library/Application Support/Tenca/datos/…»."""
+    if not MAC:
+        return "\\".join(("%LOCALAPPDATA%\\AudiosApp",) + partes)
+    p, casa = os.path.join(data_dir_default(), *partes), os.path.expanduser("~")
+    return "~" + p[len(casa):] if casa not in ("", "/") and (p == casa or p.startswith(casa + os.sep)) else p
+
+
 def read_token(data_dir=None):
     """El token de la sesion que corre, o "" si no hay fichero (la app no esta abierta, o es una version anterior)."""
     try:

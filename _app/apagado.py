@@ -63,9 +63,15 @@ def tell(titulo, texto):
 
 
 def ask_yes_no(titulo, texto):
-    """Pregunta Si/No de Windows (MessageBox delante de todo), desde un hilo cualquiera. Fuera de Windows, si."""
+    """Pregunta Si/No de Windows (MessageBox delante de todo), desde un hilo cualquiera. En Mac, abierta desde
+    Tenca.app, la de osascript (mac_ventana.pregunta). Si no se puede preguntar, si."""
     if not WINDOWS:
-        return True
+        from common import MAC  # (aqui, y no arriba: el resto del modulo no cambia en Mac)
+        r = None
+        if MAC:
+            import mac_ventana
+            r = mac_ventana.pregunta(titulo, texto)
+        return True if r is None else r
     try:
         import ctypes
         # MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST; IDYES = 6

@@ -221,8 +221,12 @@ function mvPintar(g, r) {
             : `<div class="mv-url">¿Sin cámara? Escribe en el navegador del móvil <code>${esc(r.url || '')}</code></div>`}
         </div></div>`;
   const notas = `<div class="mv-notas"><p>${MV_I.wifi}<span>Solo con el móvil en tu misma wifi. El audio va directo del móvil a este PC: no pasa por internet.</span></p>
-      <p>${MV_I.escudo}<span>La primera vez, Windows preguntará si dejas usar la red (puede decir «Python»: es el motor de ${esc(APP_NAME)}). Marca <b>Redes privadas</b> y pulsa <b>Permitir</b>.</span></p>
-      <p>${I.info}<span>¿El móvil no abre la página? Si alguna vez pulsaste «Cancelar» en ese aviso, Windows ya no lo vuelve a enseñar: busca en Inicio «Permitir una aplicación a través del Firewall de Windows», pulsa «Cambiar la configuración» y marca «Privada» en Python.</span></p></div>`;
+      ${S.config && S.config.plataforma === 'mac'
+        // macOS: el cortafuegos viene apagado; si está encendido, pregunta por el proceso que escucha (el Python del entorno)
+        ? `<p>${MV_I.escudo}<span>Si el cortafuegos del Mac está encendido, la primera vez preguntará si dejas que Python (puede decir «python3.12»: es el motor de ${esc(APP_NAME)}) acepte conexiones entrantes: pulsa <b>Permitir</b>.</span></p>
+      <p>${I.info}<span>¿El móvil no abre la página? Si pulsaste «Denegar» en ese aviso, abre Ajustes del Sistema › Red › Cortafuegos › Opciones y pon Python en «Permitir conexiones entrantes».</span></p>`
+        : `<p>${MV_I.escudo}<span>La primera vez, Windows preguntará si dejas usar la red (puede decir «Python»: es el motor de ${esc(APP_NAME)}). Marca <b>Redes privadas</b> y pulsa <b>Permitir</b>.</span></p>
+      <p>${I.info}<span>¿El móvil no abre la página? Si alguna vez pulsaste «Cancelar» en ese aviso, Windows ya no lo vuelve a enseñar: busca en Inicio «Permitir una aplicación a través del Firewall de Windows», pulsa «Cambiar la configuración» y marca «Privada» en Python.</span></p>`}</div>`;
   const html = `${cabeza}<div class="mv-rec"><div class="mv-h">Recibidos</div>${lista}</div>${r.activa ? notas : ''}`;
   // solo si cambia algo más que la cuenta atrás: repintar cada segundo le quitaba el foco a «Cambiar» o a «Mostrar
   // otro código» a quien va con el teclado

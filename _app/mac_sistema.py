@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Piezas de sistema de macOS que en Windows hacen %LOCALAPPDATA%, SetThreadExecutionState, la papelera del Shell y
-GlobalMemoryStatusEx. Cada modulo compartido llama aqui solo en su rama de macOS (sys.platform == "darwin"): en
-Windows y Linux no se importa. Nada de esto pide permisos ni ensena dialogos:
+GlobalMemoryStatusEx. Cada modulo compartido llama aqui solo en su rama de macOS (sys.platform == "darwin"); en
+Windows y Linux solo lo importa mac_audio, y al importarlo no se ejecuta nada. Nada de esto pide permisos ni ensena
+dialogos:
 
 - datos_dir(): la carpeta de datos (ajustes, claves, huellas, registros): ~/Library/Application Support/Tenca/datos,
   junto al Python y el entorno que pone mac/instalar.sh (SOPORTE). Las reuniones siguen en ~/Tenca (ROOT).
@@ -11,11 +12,14 @@ Windows y Linux no se importa. Nada de esto pide permisos ni ensena dialogos:
   el permiso de Automatizacion.
 - memoria(): (total, disponible) con sysctl hw.memsize y host_statistics64, por ctypes (lo mismo que leen vm_stat y
   el Monitor de Actividad, sin lanzar un proceso en cada consulta).
+- estado_micro(): el permiso del micro de Tenca, solo consultado (no pregunta); abrir_ajustes(): Ajustes del Sistema
+  en Privacidad > Micrófono o > Audio del sistema, cuando el usuario pulsa «Abrir Ajustes».
 """
 import ctypes
 import ctypes.util
 import os
 import subprocess
+import sys
 import threading
 
 SOPORTE = os.path.join("~", "Library", "Application Support", "Tenca")  # el de mac/instalar.sh (contrato de M1)
@@ -173,3 +177,35 @@ def memoria():
         return int(total.value), min(int(total.value), disponible_de(pagina.value, st.free_count, st.inactive_count))
     except Exception:  # noqa: BLE001 (sin datos, el trabajo de fondo sigue como antes: no cede)
         return None
+
+
+# ----------------------------------------------------------------------------- permisos de privacidad
+ESTADOS_MICRO = {0: "sin_decidir", 1: "restringido", 2: "denegado", 3: "autorizado"}  # AVAuthorizationStatus
+AJUSTES = {"micro": "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+           "sistema": "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture"}
+
+
+def estado_micro():
+    """Permiso del micro para este proceso: "autorizado", "denegado", "sin_decidir" o "restringido" (None fuera de Mac o
+    si no se puede saber). Es el de Tenca.app, que lanza Python como hijo (TCC lo atribuye al responsable). Solo
+    consulta: authorizationStatusForMediaType no ensena ningun aviso (eso lo hace requestAccess). AVFoundation se
+    carga con loadBundle y la clase por nombre: «import AVFoundation» de pyobjc falla con Python 3.12 (su framework
+    de CoreMedia no carga)."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        import objc
+        objc.loadBundle("AVFoundation", {}, bundle_path="/System/Library/Frameworks/AVFoundation.framework")
+        st = objc.lookUpClass("AVCaptureDevice").authorizationStatusForMediaType_("soun")  # AVMediaTypeAudio
+        return ESTADOS_MICRO.get(int(st))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def abrir_ajustes(que="micro"):
+    """Ajustes del Sistema en el permiso `que` ("micro" o "sistema"). True si `open` lo ha aceptado. No pide nada: solo
+    abre la pagina, donde el usuario activa Tenca."""
+    try:
+        return subprocess.run(["/usr/bin/open", AJUSTES[que]], timeout=10, capture_output=True).returncode == 0
+    except (KeyError, OSError, subprocess.SubprocessError):
+        return False

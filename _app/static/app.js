@@ -597,6 +597,9 @@ function updateMeters() {
     m.classList.toggle('err', !!s.error);
     t.textContent = s.error ? 'sin señal: ' + s.error.split(':')[0] : s.db <= -99 ? 'silencio' : `${Math.round(s.db)} dB`;
     if (m.dataset.meter === 'mic' && S.rec.mic_muted) { t.textContent = '🔇 silenciado'; i.className = ''; }
+    if (m.dataset.meter === 'mic' && /^(denegado|restringido)$/.test(S.rec.micro_permiso || '')) {  // Mac
+      t.textContent = 'sin permiso de macOS'; i.className = ''; m.classList.add('err');
+    }
     const dev = $('.mdev', m);  // que se vea que dispositivo se esta usando de verdad
     if (dev) dev.textContent = (s.name ? `Usando: ${nfc(s.name)}${s.note ? ` · ${s.note}` : ''}` : (s.note || ''))
       // audio que llego tarde y se perdio: el portatil no da abasto (cierra programas o quita el vídeo)
@@ -3306,7 +3309,12 @@ const TXT_MAC = [
   [/instalada en Windows/g, 'instalada'], [/ o en Windows\?/g, ' o en el Mac?'], [/INSTALAR\.bat/g, 'la instalación'],
   [/el acceso directo del escritorio/g, 'su icono'], [/con el acceso directo\b/g, 'con su icono'],
   [/\b(este|del|Tu|tu) PC\b/g, '$1 Mac'],
+  // la carpeta de datos (common.ruta_datos en el servidor) y cómo se cifran las huellas (mac_secretos: el Llavero)
+  [/%LOCALAPPDATA%\\AudiosApp((?:\\[^\s\\<]+)*)/g, (m, resto) => MAC_DATOS + resto.replace(/\\/g, '/')],
+  [/cifrado con (la|tu) cuenta de Windows/g, 'cifrado con una clave del Llavero de este Mac'],
+  [/fuera de OneDrive/g, 'fuera de iCloud'],
 ];
+const MAC_DATOS = '~/Library/Application Support/Tenca/datos';  // mac_sistema.datos_dir
 const TXT_ATRIBUTOS = ['title', 'placeholder', 'aria-label'];
 // lo que es del usuario: árbol, transcripción, resumen, notas, traducción en directo, resultados de búsqueda y de la
 // paleta, documentos y lo editable
@@ -3388,7 +3396,7 @@ window.addEventListener('unhandledrejection', e => {
 
 /* Mientras /api/config no contesta, se dice (con los segundos) en vez de dejar la pagina en blanco. */
 function esperandoHtml(seg) {
-  return `<div class="page"><div class="card empty">Arrancando… el servidor de ${esc(APP_NAME)} tarda en contestar (${seg} s).<br><span class="muted">Si pasa de un minuto, mira <code>%LOCALAPPDATA%\\AudiosApp\\server.log</code> o cierra la ventana y vuelve a abrir ${esc(APP_NAME)}.</span></div></div>`;
+  return `<div class="page"><div class="card empty">Arrancando… el servidor de ${esc(APP_NAME)} tarda en contestar (${seg} s).<br><span class="muted">Si pasa de un minuto, mira <code>${/Mac/.test(navigator.platform) ? `${MAC_DATOS}/server.log` : '%LOCALAPPDATA%\\AudiosApp\\server.log'}</code> o cierra la ventana y vuelve a abrir ${esc(APP_NAME)}.</span></div></div>`;
 }
 async function init() {
   const t0 = Date.now();
@@ -3425,5 +3433,5 @@ export {
   openSettings, pad, pathLabel, pollJobs, pollRec, provName, provOrden, recDialog, recDialogPoner, refreshTree,
   refreshView, remaining, renderAudioHead, renderJobsPanel, renderLiveHero, renderTree, renderTxBody, renderView,
   rootName, route, S, saveEdits, setConfig, shortTitle, statusOf, statusPill, stopRec, submitTx, sum, termsOf, toast,
-  toggleRec, transcriptText, updateLiveHero, whoFor,
+  toggleRec, transcriptText, txtPlat, updateLiveHero, whoFor,
 };

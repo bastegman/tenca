@@ -1356,8 +1356,9 @@ class WorkerClient:
                     continue
                 if m is None:
                     self.kill()
+                    from common import ruta_datos  # aqui: engines no carga common al importarse (worker.py)
                     raise EngineError("El proceso de Whisper se cerró de golpe "
-                                      f"(detalles en %LOCALAPPDATA%\\AudiosApp\\worker-{self.name}.log).")
+                                      f"(detalles en {ruta_datos(f'worker-{self.name}.log')}).")
                 last = time.time()
                 if m.get("type") == "progress":
                     if on_progress:

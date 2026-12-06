@@ -25,7 +25,7 @@ from carpetas import (display_rel, fecha_subida, fit_meeting_dir, free_dir, por_
                       rec_folder_origin, ruta_txt)
 # el plan la busca con globals().get (la regla de la rama de carpetas), como rec_folder_origin: tiene que estar aqui
 from carpetas import meeting_dir_preview  # noqa: F401
-from common import APP_NAME, ApiError, clean_name, log, log_exc
+from common import MAC, APP_NAME, ApiError, clean_name, log, log_exc, ruta_datos
 from instancia import open_ui
 from listas import (LIVE_PRESETS, SIN_AUDIO, _con_o_sin, _norm_dir, _project_dir, ajustes_previstos, check_perfil,
                     find_vocab, list_vocab, perfil_de, perfil_folder, read_vocab, update_perfil)
@@ -407,6 +407,36 @@ class Grabar:
             sys_dev = "all"
         return dict(cached, mic=mic, sys=sys_dev)
 
+    MICRO_PERMISO_S = 5.0  # la interfaz sondea cada 0,3-1,5 s: el permiso del micro se mira como mucho cada 5 s
+
+    def _micro_permiso(self):
+        """En Mac, el permiso del micro de Tenca (mac_sistema.estado_micro: «autorizado», «denegado», «sin_decidir»,
+        «restringido» o None), con una cache de MICRO_PERMISO_S. Solo consulta: no pregunta nada al usuario."""
+        ahora, c = time.monotonic(), getattr(self, "_micro_cache", None)
+        if c is None or ahora - c[0] >= self.MICRO_PERMISO_S:
+            try:
+                import mac_sistema
+                c = (ahora, mac_sistema.estado_micro())
+            except Exception:  # noqa: BLE001 (sin saberlo, como antes: el aviso de siempre)
+                c = (ahora, None)
+            self._micro_cache = c
+        return c[1]
+
+    def mac_ajustes(self, b):
+        """«Abrir Ajustes» de un aviso de permiso en Mac: Ajustes del Sistema en Privacidad > Micrófono ({que: "micro"})
+        o > Audio del sistema ({que: "sistema"}). Abre la pagina; el permiso lo activa el usuario."""
+        if not MAC:
+            raise ApiError("Esto solo existe en Mac.")
+        import mac_sistema
+        que = str((b or {}).get("que") or "micro")
+        if que not in mac_sistema.AJUSTES:
+            raise ApiError("Ajuste desconocido.")
+        if not mac_sistema.abrir_ajustes(que):
+            raise ApiError("No he podido abrir Ajustes del Sistema: ábrelo tú en Privacidad y seguridad.")
+        self._micro_cache = None  # al volver, el permiso se mira de nuevo enseguida
+        log(f"   Ajustes del Sistema abiertos en el permiso de {que}")
+        return {"ok": True}
+
     def rec_status(self, q):
         r, m = self.rec, self.monitor
         if q.get("monitor"):
@@ -425,6 +455,8 @@ class Grabar:
             out["fin_llamada"] = {"app": nombre, "quedan_s": quedan} if quedan is not None else None
         elif m and m.alive():
             out.update(m.status)
+        if MAC:  # el aviso de la franja y el medidor dicen «sin permiso» en vez de «¿silenciado?»
+            out["micro_permiso"] = self._micro_permiso()
         p = self.parada_auto
         if not out["recording"] and p and time.time() - p["at"] < 120:
             out["parada"] = p  # se paró sola al terminar la llamada: la interfaz lo dice al ver que ya no se graba
@@ -525,7 +557,7 @@ class Grabar:
                     time.sleep(0.05)
                 if not self.rec.alive():
                     raise ApiError(f"La grabadora no ha podido arrancar: {self.rec.motivo()} "
-                                   "(ver %LOCALAPPDATA%\\AudiosApp\\recorder.log).")
+                                   f"(ver {ruta_datos('recorder.log')}).")
                 # desde aqui la grabadora esta grabando: lo que falle ya no la para ni se calla (02/11/2026: un error
                 # tras arrancarla aviso «No se pudo grabar» y dejo la grabacion en marcha sin decirlo, hasta que el
                 # vigilante arranco el directo por su cuenta y la segunda pulsacion la paro)

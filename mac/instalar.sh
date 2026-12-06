@@ -220,7 +220,8 @@ principal() {
     fi
 
     if pgrep -x -U "$(id -u)" Tenca >/dev/null 2>&1; then
-        falla "Tenca está abierta. Ciérrala (Ajustes > Apagar Tenca) y vuelve a ejecutar la misma línea."
+        falla "Tenca está abierta. Ciérrala (en la barra de menús, su icono > Salir de Tenca) y vuelve a ejecutar" \
+            "la misma línea."
     fi
 
     SOPORTE="$HOME/Library/Application Support/Tenca"
@@ -296,7 +297,10 @@ principal() {
     UV_CACHE_DIR="$TRABAJO/cache-uv"
     UV_NO_CONFIG=1
     UV_PYTHON_DOWNLOADS=automatic
-    export UV_PYTHON_INSTALL_DIR UV_CACHE_DIR UV_NO_CONFIG UV_PYTHON_DOWNLOADS
+    # los certificados del Llavero de macOS (como curl, que va con SecureTransport): en un Mac con inspección TLS
+    # (Zscaler, Netskope…) su raíz está ahí y no en la lista propia de uv. Existe en uv 0.13.10 (uv --help)
+    UV_SYSTEM_CERTS=1
+    export UV_PYTHON_INSTALL_DIR UV_CACHE_DIR UV_NO_CONFIG UV_PYTHON_DOWNLOADS UV_SYSTEM_CERTS
     # lo que el usuario tenga puesto para sus propios proyectos no vale aquí (y algunas chocan con --managed-python)
     unset UV_PYTHON UV_PYTHON_PREFERENCE UV_MANAGED_PYTHON UV_NO_MANAGED_PYTHON UV_SYSTEM_PYTHON VIRTUAL_ENV \
         UV_PROJECT_ENVIRONMENT UV_PYTHON_BIN_DIR

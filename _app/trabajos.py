@@ -34,7 +34,8 @@ from biblioteca import (CLOUD_TEXT_LOCK, COMPLETE, DATE_RE, PARTICIPANTES_ORIGEN
                         Complete, Transcripts, apply_edits, dump_notes, parse_notes, participantes_confirmados,
                         srt_block, traduccion_destino, write_outputs)
 from carpetas import backup_dir, save_original, to_recycle_bin
-from common import APP_NAME, ApiError, default_threads, log, log_exc, parse_srt, read_text, save_text, write_bytes
+from common import (APP_NAME, ApiError, default_threads, log, log_exc, parse_srt, read_text, ruta_datos, save_text,
+                    write_bytes)
 from listas import LIVE_PRESETS, idioma_repaso, meeting_setup, perfil_de
 from rutas import APP_DIR, DATA_DIR, alias_of, in_app_tree, rel_of, safe
 
@@ -1442,7 +1443,7 @@ class Jobs:
                 last = time.time()
                 if m is None:
                     raise engines.EngineError("El proceso de voces se cerró de golpe "
-                                              "(detalles en %LOCALAPPDATA%\\AudiosApp\\voces.log).")
+                                              f"(detalles en {ruta_datos('voces.log')}).")
                 if m.get("type") == "progress":
                     if job:
                         if m.get("stage"):

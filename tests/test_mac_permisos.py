@@ -1,0 +1,226 @@
+# -*- coding: utf-8 -*-
+"""Mac, lo que quedaba de la ronda M1 para el uso real:
+
+- el micro sin permiso: /api/rec/status lo dice (micro_permiso, solo en Mac, mirado como mucho cada 5 s) y la franja
+  del directo avisa ya, con «Abrir Ajustes» (/api/mac/ajustes), en vez de «¿Silenciado…?» al cabo de un minuto;
+- «Salir» con trabajos en marcha pregunta en Mac (mac_ventana.pregunta: «display dialog» de osascript con los textos
+  como argumentos); sin poder preguntar, sale como antes;
+- las rutas de la carpeta de datos en los textos de error (common.ruta_datos): las de Windows fuera de Mac, la de
+  verdad en Mac.
+
+La pregunta de verdad (osascript ensena el dialogo y se rinde a los 1 s) solo corre en la CI de macOS: aqui no se
+ensena nada en la pantalla de nadie."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import unittest
+from unittest import mock
+
+import support  # noqa: F401  (prepara sys.path)
+import apagado  # noqa: E402
+import app_grabar  # noqa: E402
+import common  # noqa: E402
+import mac_audio  # noqa: E402
+import mac_sistema  # noqa: E402
+import mac_ventana  # noqa: E402
+from common import ApiError  # noqa: E402
+from support import STATIC  # noqa: E402
+from test_frontend import js_defs  # noqa: E402
+
+CI_MAC = sys.platform == "darwin" and bool(os.environ.get("GITHUB_ACTIONS"))
+
+
+class RutaDatosTests(unittest.TestCase):
+    def test_fuera_de_mac_la_de_windows_como_siempre(self):
+        with mock.patch.object(common, "MAC", False):
+            self.assertEqual(common.ruta_datos("recorder.log"), "%LOCALAPPDATA%\\AudiosApp\\recorder.log")
+            self.assertEqual(common.ruta_datos(), "%LOCALAPPDATA%\\AudiosApp")
+
+    def test_en_mac_la_de_verdad_con_la_casa_abreviada(self):
+        casa = os.path.expanduser("~")
+        datos = os.path.join(casa, "Library", "Application Support", "Tenca", "datos")
+        with mock.patch.object(common, "MAC", True), mock.patch.object(common, "data_dir_default", return_value=datos):
+            self.assertEqual(common.ruta_datos("worker-local.log"),
+                             "~/Library/Application Support/Tenca/datos/worker-local.log")
+        with mock.patch.object(common, "MAC", True), \
+                mock.patch.object(common, "data_dir_default", return_value="/Volumes/Otro/datos"):
+            self.assertEqual(common.ruta_datos("voces.log"), "/Volumes/Otro/datos/voces.log")
+        with mock.patch.object(common, "MAC", True), \
+                mock.patch.object(common, "data_dir_default", return_value=casa + "-otra/datos"):
+            self.assertFalse(common.ruta_datos().startswith("~"))  # /Users/ana-otra no es la casa de /Users/ana
+
+    def test_ningun_error_lleva_la_ruta_de_windows_escrita(self):
+        for f in ("app_grabar.py", "engines.py", "trabajos.py"):
+            with open(os.path.join(support.APP, f), encoding="utf-8") as fh:
+                src = fh.read()
+            self.assertNotIn("(ver %LOCALAPPDATA%", src, f)
+            self.assertNotIn("(detalles en %LOCALAPPDATA%", src, f)
+            self.assertIn("ruta_datos(", src, f)
+
+
+class PermisoMicroTests(unittest.TestCase):
+    def test_estado_micro_vive_en_mac_sistema_y_mac_audio_lo_reexporta(self):
+        self.assertIs(mac_audio.estado_micro, mac_sistema.estado_micro)
+        self.assertIs(mac_audio.ESTADOS_MICRO, mac_sistema.ESTADOS_MICRO)
+
+    def test_abrir_ajustes(self):
+        with mock.patch.object(mac_sistema.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            self.assertTrue(mac_sistema.abrir_ajustes("micro"))
+            self.assertEqual(run.call_args[0][0],
+                             ["/usr/bin/open", "x-apple.systempreferences:com.apple.preference.security?"
+                              "Privacy_Microphone"])
+            self.assertTrue(mac_sistema.abrir_ajustes("sistema"))
+            self.assertTrue(run.call_args[0][0][1].endswith("Privacy_AudioCapture"))
+            self.assertFalse(mac_sistema.abrir_ajustes("camara"))  # nada de URLs que no sean las dos
+            self.assertEqual(run.call_count, 2)
+            run.side_effect = OSError("sin open")
+            self.assertFalse(mac_sistema.abrir_ajustes("micro"))
+
+    def grabar(self):
+        g = app_grabar.Grabar.__new__(app_grabar.Grabar)
+        g.rec = g.monitor = g.meeting = g.parada_auto = g.tarjeta_pedida = None
+        g.cortes = mock.Mock(estado=mock.Mock(return_value=[]))
+        g._siguiente_pub = lambda: None
+        return g
+
+    def test_rec_status_dice_el_permiso_solo_en_mac_y_con_cache(self):
+        g = self.grabar()
+        with mock.patch.object(app_grabar, "MAC", False), mock.patch.object(mac_sistema, "estado_micro") as em:
+            self.assertNotIn("micro_permiso", g.rec_status({}))
+            em.assert_not_called()
+        g = self.grabar()
+        with mock.patch.object(app_grabar, "MAC", True), \
+                mock.patch.object(mac_sistema, "estado_micro", return_value="denegado") as em:
+            for _ in range(5):
+                self.assertEqual(g.rec_status({"ui": 1})["micro_permiso"], "denegado")
+            self.assertEqual(em.call_count, 1)  # la interfaz sondea cada 0,3 s: se mira como mucho cada 5 s
+            g._micro_cache = (time.monotonic() - g.MICRO_PERMISO_S - 1, "denegado")
+            em.return_value = "autorizado"
+            self.assertEqual(g.rec_status({})["micro_permiso"], "autorizado")
+            self.assertEqual(em.call_count, 2)
+        g = self.grabar()
+        with mock.patch.object(app_grabar, "MAC", True), \
+                mock.patch.object(mac_sistema, "estado_micro", side_effect=RuntimeError("x")):
+            self.assertIsNone(g.rec_status({})["micro_permiso"])  # sin saberlo, el aviso de siempre
+
+    def test_mac_ajustes(self):
+        g = self.grabar()
+        with mock.patch.object(app_grabar, "MAC", False):
+            self.assertRaises(ApiError, g.mac_ajustes, {"que": "micro"})
+        with mock.patch.object(app_grabar, "MAC", True), \
+                mock.patch.object(mac_sistema, "abrir_ajustes", return_value=True) as ab:
+            g._micro_cache = (time.monotonic(), "denegado")
+            self.assertEqual(g.mac_ajustes({"que": "micro"}), {"ok": True})
+            ab.assert_called_once_with("micro")
+            self.assertIsNone(g._micro_cache)  # al volver de Ajustes se mira enseguida
+            self.assertRaises(ApiError, g.mac_ajustes, {"que": "open /Applications/Calculator.app"})
+            ab.return_value = False
+            with self.assertRaises(ApiError) as cm:
+                g.mac_ajustes({})
+            self.assertIn("Privacidad y seguridad", cm.exception.msg)
+
+    def test_la_ruta_existe(self):
+        with open(os.path.join(support.APP, "api.py"), encoding="utf-8") as f:
+            self.assertIn('"/api/mac/ajustes": a.mac_ajustes', f.read())
+
+
+@unittest.skipUnless(shutil.which("node"), "node no instalado")
+class AvisoMicroTests(unittest.TestCase):
+    def avisos(self, rec, mine=True):
+        with open(os.path.join(STATIC, "directo.js"), encoding="utf-8") as f:
+            defs = js_defs(f.read(), ["directoMinTxt", "directoAvisos"])
+        code = ("const APP_NAME = 'Tenca';\n" + defs +
+                f"\nconsole.log(JSON.stringify(directoAvisos({json.dumps(rec)}, null, {json.dumps(mine)})));")
+        r = subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_denegado_avisa_ya_con_abrir_ajustes(self):
+        a = self.avisos({"micro_permiso": "denegado", "callada": {}})
+        self.assertEqual([x["id"] for x in a], ["mic"])
+        self.assertEqual(a[0]["texto"], "macOS no deja a Tenca usar el micro")
+        self.assertIn("Privacidad y seguridad › Micrófono", a[0]["nota"])
+        self.assertEqual([(b["act"], b["label"]) for b in a[0]["botones"]], [("mac-ajustes-micro", "Abrir Ajustes")])
+        # con la fuente callada también: un solo aviso del micro, el del permiso (no «¿silenciado?»)
+        a = self.avisos({"micro_permiso": "denegado", "callada": {"mic": 90}})
+        self.assertEqual([x["texto"] for x in a if x["id"] == "mic"], ["macOS no deja a Tenca usar el micro"])
+
+    def test_restringido_sin_boton_y_lo_demas_como_siempre(self):
+        a = self.avisos({"micro_permiso": "restringido"})
+        self.assertEqual((a[0]["id"], a[0]["botones"]), ("mic", []))
+        self.assertIn("perfil", a[0]["nota"])
+        for permiso in ("autorizado", "sin_decidir", None):
+            a = self.avisos({"micro_permiso": permiso, "callada": {"mic": 75}})
+            self.assertEqual(a[0]["texto"], "El micro no recibe sonido desde hace 1 min")
+        self.assertEqual(self.avisos({"micro_permiso": "denegado"}, mine=False), [])  # otra app graba
+
+    def test_el_boton_llama_a_ajustes_y_el_medidor_lo_dice(self):
+        with open(os.path.join(STATIC, "directo.js"), encoding="utf-8") as f:
+            self.assertIn("api('/api/mac/ajustes', { que: 'micro' })", f.read())
+        with open(os.path.join(STATIC, "app.js"), encoding="utf-8") as f:
+            self.assertIn("'sin permiso de macOS'", f.read())
+
+
+class PreguntaSalirTests(unittest.TestCase):
+    def pregunta(self, entorno, salida="si", rc=0, **kw):
+        run = mock.Mock(return_value=mock.Mock(returncode=rc, stdout=salida + "\n", stderr=""))
+        with mock.patch.dict(os.environ, entorno, clear=False):
+            for k in ("TENCA_LANZADOR", "TENCA_SIN_DIALOGO"):
+                if k not in entorno:
+                    os.environ.pop(k, None)
+            return mac_ventana.pregunta('Salir de Tenca"; do shell script "x', "Hay 2 trabajos en marcha", run=run,
+                                        **kw), run
+
+    def test_desde_el_lanzador_pregunta_con_los_textos_como_argumentos(self):
+        r, run = self.pregunta({"TENCA_LANZADOR": "1"})
+        self.assertIs(r, True)
+        args = run.call_args[0][0]
+        self.assertEqual(args[:2], ["/usr/bin/osascript", "-e"])
+        self.assertEqual(args[3:7], ['Salir de Tenca"; do shell script "x', "Hay 2 trabajos en marcha", "Sí", "No"])
+        self.assertNotIn("Salir de Tenca", args[2])  # el texto nunca entra en el script
+        self.assertTrue(args[7].endswith("/Applications/Tenca.app/Contents/Resources/Tenca.icns"))
+        self.assertEqual(args[8], str(mac_ventana.PREGUNTA_S))
+        self.assertIn("default button n cancel button n", args[2])  # «No» con Intro y con Escape
+        self.assertIs(self.pregunta({"TENCA_LANZADOR": "1"}, "no")[0], False)
+
+    def test_sin_poder_preguntar_none(self):
+        for entorno in ({}, {"TENCA_LANZADOR": "1", "TENCA_SIN_DIALOGO": "1"}):
+            r, run = self.pregunta(entorno)
+            self.assertIsNone(r)
+            run.assert_not_called()
+        self.assertIsNone(self.pregunta({"TENCA_LANZADOR": "1"}, "", rc=1)[0])  # osascript falla
+        self.assertIsNone(self.pregunta({"TENCA_LANZADOR": "1"}, "quizá")[0])
+        run = mock.Mock(side_effect=subprocess.TimeoutExpired("osascript", 150))
+        with mock.patch.dict(os.environ, {"TENCA_LANZADOR": "1"}), mock.patch.object(mac_ventana, "log_exc"):
+            os.environ.pop("TENCA_SIN_DIALOGO", None)
+            self.assertIsNone(mac_ventana.pregunta("t", "x", run=run))
+
+    def test_ask_yes_no_en_mac_usa_la_pregunta_y_sin_ella_sale(self):
+        with mock.patch.object(apagado, "WINDOWS", False), mock.patch.object(common, "MAC", True):
+            for r, esperado in ((True, True), (False, False), (None, True)):
+                with mock.patch.object(mac_ventana, "pregunta", return_value=r) as p:
+                    self.assertIs(apagado.ask_yes_no("Salir de Tenca", "Hay 1 trabajo"), esperado)
+                    p.assert_called_once_with("Salir de Tenca", "Hay 1 trabajo")
+        with mock.patch.object(apagado, "WINDOWS", False), mock.patch.object(common, "MAC", False), \
+                mock.patch.object(mac_ventana, "pregunta") as p:
+            self.assertIs(apagado.ask_yes_no("t", "x"), True)  # Linux: como antes
+            p.assert_not_called()
+
+    @unittest.skipUnless(CI_MAC, "solo en la CI de macOS: ensena un dialogo de verdad 1 s")
+    def test_en_la_ci_el_dialogo_de_verdad_se_rinde_y_es_no(self):
+        icns = os.path.join(support.REPO, "mac", "Tenca.icns")
+        for icono in (icns, "/no/existe/Tenca.icns"):  # con el icono de Tenca y, si no carga, el de precaucion
+            with self.subTest(icono=icono), mock.patch.object(mac_ventana, "ICONO", icono), \
+                    mock.patch.dict(os.environ, {"TENCA_LANZADOR": "1"}):
+                os.environ.pop("TENCA_SIN_DIALOGO", None)
+                t0 = time.monotonic()
+                self.assertIs(mac_ventana.pregunta("Salir de Tenca", "Prueba de la CI", espera=1), False)
+                self.assertGreaterEqual(time.monotonic() - t0, 0.9)  # se ha ensenado y se ha rendido
+
+
+if __name__ == "__main__":
+    unittest.main()

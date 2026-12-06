@@ -50,6 +50,15 @@ CASOS = [
     ("El de Windows", "El del Mac"),
     ("Predeterminado de Windows (ahora: Altavoces)", "Predeterminado del Mac (ahora: Altavoces)"),
     ("Como Windows", "Como el Mac"),
+    # la carpeta de datos y el cifrado de las huellas (voces.js, app.js)
+    ("se guardan en %LOCALAPPDATA%\\AudiosApp\\models\\voces",
+     "se guardan en ~/Library/Application Support/Tenca/datos/models/voces"),
+    ("solo en <code>%LOCALAPPDATA%\\AudiosApp\\voces.json</code>, cifrado con la cuenta de Windows y fuera de "
+     "OneDrive.",
+     "solo en <code>~/Library/Application Support/Tenca/datos/voces.json</code>, cifrado con una clave del Llavero de "
+     "este Mac y fuera de iCloud."),
+    ("cifrado con tu cuenta de Windows, fuera de OneDrive,",
+     "cifrado con una clave del Llavero de este Mac, fuera de iCloud,"),
 ]
 # verdad también en Mac: no se tocan
 IGUALES = ["Solo en Windows", "Lee el título de la ventana de la reunión de Teams en Windows.",
@@ -89,7 +98,10 @@ class TxtPlatTests(unittest.TestCase):
                     todo += f.read()
         for antes in ("<kbd>Ctrl K</kbd>", "<kbd>Ctrl P</kbd>", "(Ctrl F)", "(Ctrl+\\ o Ctrl+º)", "(Ctrl+Alt+R)",
                       "Solo en este PC", "papelera de Windows", "Abrir en el Explorador",
-                      "ventana de Windows que se acaba de abrir", "predeterminado de Windows", "'Como Windows'"):
+                      "ventana de Windows que se acaba de abrir", "predeterminado de Windows", "'Como Windows'",
+                      "%LOCALAPPDATA%\\\\AudiosApp\\\\models\\\\voces",
+                      "cifrado con la cuenta de Windows y fuera de OneDrive",
+                      "cifrado con tu cuenta de Windows, fuera de OneDrive"):
             self.assertIn(antes, todo)
 
 

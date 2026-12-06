@@ -589,7 +589,17 @@ function directoAvisos(rec, d, mine) {
     out.push({ id: 'fin', texto: 'La llamada ha terminado: paro en ', quedan: Math.max(0, Math.round(fin.quedan_s)),
       botones: [{ act: 'rec-seguir', label: 'No terminar', title: 'Sigue grabando. Si después termina otra llamada, lo vuelve a proponer' }] });
   }
-  if (c.mic != null) {
+  // en Mac, sin el permiso del micro (/api/rec/status → micro_permiso) el micro da ceros: se dice ya y por qué, no
+  // «¿silenciado?» al cabo de un minuto
+  const permiso = mine && rec ? rec.micro_permiso : null;
+  if (permiso === 'denegado' || permiso === 'restringido') {
+    out.push({ id: 'mic', texto: `macOS no deja a ${APP_NAME} usar el micro`,
+      nota: permiso === 'denegado'
+        ? `Tu voz no se está grabando. Actívalo en Ajustes del Sistema › Privacidad y seguridad › Micrófono › ${APP_NAME}.`
+        : 'Tu voz no se está grabando: un perfil instalado en este Mac no deja usar el micro.',
+      botones: permiso === 'denegado' ? [{ act: 'mac-ajustes-micro', label: 'Abrir Ajustes',
+        title: `Privacidad y seguridad › Micrófono: activa ${APP_NAME}` }] : [] });
+  } else if (c.mic != null) {
     out.push({ id: 'mic', texto: `El micro no recibe sonido desde hace ${directoMinTxt(c.mic)}`,
       nota: '¿Silenciado en el portátil o en Windows? Tu voz no se está grabando.' });
   }
@@ -706,6 +716,9 @@ document.addEventListener('click', async e => {
   if (!b) return;
   const act = b.dataset.avisoAct, pk = b.dataset.id ? `${b.dataset.id}|` : null;
   if (act === 'rec-seguir') return directoSeguir();
+  if (act === 'mac-ajustes-micro') {
+    return api('/api/mac/ajustes', { que: 'micro' }).catch(err => toast(esc(err.message), 'err'));
+  }
   const a = curAudio(), j = a && liveJob(a), p = j && j.directo && j.directo.propuesta;
   if (p && pk) S.directo.propOculta = `${j.id}|${p.idioma}|${p.cambiar_a}`;
   renderDirectoAvisos();

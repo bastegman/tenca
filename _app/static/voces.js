@@ -4,7 +4,7 @@
 import { closePop, curAudio, loadSummary } from './notas.js';
 import {
   $, $$, api, APP_NAME, ask, audio, enc, esc, fold, I, isActive, isLive, jobFor, loadAudio, main, pollJobs,
-  renderTxBody, S, toast, whoFor,
+  renderTxBody, S, toast, txtPlat, whoFor,
 } from './app.js';
 
 S.spk = null;  // { path, mtime, exists, hablantes, tu, who[], n, known, personas, usuario, enabled, job }
@@ -485,7 +485,7 @@ function openSpeakerPop(h, anchor) {
         await api('/api/voces/reasignar', { path: a.path, h, persona: null, creado: s.creado });
         await refresh(i.usuario ? 'Ya no sale como «Tú»: vuelve a ser una persona sin nombre en esta reunión' : 'Desasignado: vuelve a ser una persona sin nombre en esta reunión');
       } else if (act === 'forget') {
-        if (!confirm(`¿Olvidar a «${cur.nombre}»? Se borran su nombre y sus huellas de voz de este PC. Las reuniones pasadas lo mostrarán como «Persona N».`)) return;
+        if (!confirm(txtPlat(`¿Olvidar a «${cur.nombre}»? Se borran su nombre y sus huellas de voz de este PC. Las reuniones pasadas lo mostrarán como «Persona N».`))) return;
         ocupado(b, 'Olvidando…');
         await api('/api/voces/olvidar', { id: cur.id });
         await refresh('Persona olvidada');
@@ -627,8 +627,8 @@ function bindVocesSettings(d) {
     const me = e.target.closest('[data-vzme]'), fg = e.target.closest('[data-vzforget]'), all = e.target.closest('#vzForgetAll'), rt = e.target.closest('#vzRetry');
     try {
       if (me) { await api('/api/voces/persona', { id: me.dataset.vzme, es_usuario: true }); poll(); }
-      else if (fg) { if (confirm('¿Olvidar esta persona? Se borran su nombre y sus huellas de voz de este PC.')) { await api('/api/voces/olvidar', { id: fg.dataset.vzforget }); poll(); } }
-      else if (all) { if (confirm('¿Olvidar TODAS las personas y sus huellas de voz? No se puede deshacer.')) { await api('/api/voces/olvidar', { all: true }); poll(); } }
+      else if (fg) { if (confirm(txtPlat('¿Olvidar esta persona? Se borran su nombre y sus huellas de voz de este PC.'))) { await api('/api/voces/olvidar', { id: fg.dataset.vzforget }); poll(); } }
+      else if (all) { if (confirm(txtPlat('¿Olvidar TODAS las personas y sus huellas de voz? No se puede deshacer.'))) { await api('/api/voces/olvidar', { all: true }); poll(); } }
       else if (rt) { await api('/api/voces/activar', { on: true }); poll(); }
     } catch (err) { toast(esc(err.message), 'err'); }
   });

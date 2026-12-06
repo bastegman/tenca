@@ -32,6 +32,7 @@ import time
 import uuid
 
 import recorder
+from mac_sistema import ESTADOS_MICRO, estado_micro  # noqa: F401 (aqui los usan ci_tap.py y los tests)
 
 SR = recorder.SR
 VERSION_MIN = (14, 4)
@@ -75,8 +76,6 @@ TONO_HZ, TONO_DBFS, TONO_S, TONO_FUNDIDO_S = 40.0, -60.0, 0.1, 0.025
 # propio: prueba que el tap ve lo que suena, pero no que suene nada mas, y no se graba (FuenteSistema._es_tono)
 TONO_TECHO = 4 * 10 ** (TONO_DBFS / 20)
 
-ESTADOS_MICRO = {0: "sin_decidir", 1: "restringido", 2: "denegado", 3: "autorizado"}  # AVAuthorizationStatus
-
 
 def version_macos():
     """(mayor, menor, parche) de macOS; (0, 0, 0) fuera de Mac. Un Python enlazado con un SDK viejo ve «10.16» (modo
@@ -112,22 +111,6 @@ def taps_disponibles():
     if faltan:
         return False, f"esta version de pyobjc no trae {', '.join(faltan)}"
     return True, None
-
-
-def estado_micro():
-    """Permiso del micro para este proceso: "autorizado", "denegado", "sin_decidir" o "restringido" (None fuera de Mac o
-    si no se puede saber). Solo consulta: authorizationStatusForMediaType no enseña ningun aviso (eso lo hace
-    requestAccess). AVFoundation se carga con loadBundle y la clase por nombre: «import AVFoundation» de pyobjc falla
-    con Python 3.12 (su framework de CoreMedia no carga)."""
-    if sys.platform != "darwin":
-        return None
-    try:
-        import objc
-        objc.loadBundle("AVFoundation", {}, bundle_path="/System/Library/Frameworks/AVFoundation.framework")
-        st = objc.lookUpClass("AVCaptureDevice").authorizationStatusForMediaType_("soun")  # AVMediaTypeAudio
-        return ESTADOS_MICRO.get(int(st))
-    except Exception:
-        return None
 
 
 def _clave(k):
