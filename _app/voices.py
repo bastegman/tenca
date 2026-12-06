@@ -1350,6 +1350,10 @@ def name_key(nombre):
 
 
 _CANDADOS, _CANDADOS_LOCK = {}, threading.Lock()
+# junto a voces.json, el fichero tal cual estaba antes de migrar sus huellas a otro modelo (Voices._migrar): el .bak
+# cambia en cada guardado y tras la primera huella rehecha ya no es el de antes. Para volver atras a mano; lleva
+# huellas: se va con «Olvidar» (save(backup=False)), como el .bak
+COPIA_MODELO_ANTERIOR = ".modelo-anterior"
 
 
 def _candado(path):
@@ -1400,9 +1404,9 @@ class Voices:
             except OSError:
                 pass
             return
-        self._migrar(saved.get("modelo"), recuperado=path != self.path)
+        self._migrar(saved.get("modelo"), recuperado=path != self.path, origen=path)
 
-    def _migrar(self, anterior, recuperado=False):
+    def _migrar(self, anterior, recuperado=False, origen=None):
         """Huellas de otro modelo (hasta el 15/11/2026, TitaNet small): sus vectores no se pueden comparar con los del
         de ahora (los dos tienen DIM valores, asi que compararlos no fallaria: daria parecidos sin sentido). Cada
         huella lleva su "modelo" desde ese dia; las que no lo llevan o llevan otro (un voces.json de antes, o una que
@@ -1433,6 +1437,12 @@ class Voices:
         self.data.update(modelo=MODEL_ID, dim=DIM)
         if not cambia:
             return
+        copia = self.path + COPIA_MODELO_ANTERIOR
+        if n and origen and not os.path.exists(copia):  # la primera vez: la de antes de cualquier migracion
+            try:
+                shutil.copyfile(origen, copia)
+            except OSError:
+                pass
         try:
             self.save()
         except OSError as e:  # se queda migrado en memoria; se escribe en el siguiente cambio
@@ -1505,7 +1515,8 @@ class Voices:
                         pass
             if not backup:  # olvidar: ninguna copia con las huellas borradas (tampoco un .tmp de un fallo de antes)
                 import glob
-                for extra in [self.path + ".bak", self.path + ".ilegible", self.path + ".tmp"] + \
+                for extra in [self.path + ".bak", self.path + ".ilegible", self.path + ".tmp",
+                              self.path + COPIA_MODELO_ANTERIOR] + \
                         glob.glob(glob.escape(self.path) + ".*.tmp"):
                     try:
                         os.remove(extra)

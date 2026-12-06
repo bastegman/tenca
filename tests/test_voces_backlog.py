@@ -290,6 +290,46 @@ class RetencionResumenTests(RehacerBase):
         self.assertEqual(getattr(self.app.jobs, "held_resumen", {}), {})
 
 
+class CopiaAntesDeMigrarTests(Base):
+    """Al migrar un voces.json de otro modelo, el fichero de antes se guarda aparte (el .bak cambia en cada guardado):
+    queda una vuelta atrás a mano. Con huellas dentro: se va con «Olvidar», «Olvidar todo» y «Son la misma persona»."""
+
+    def copia(self):
+        return self.path + voices.COPIA_MODELO_ANTERIOR
+
+    def bytes_de(self, p):
+        with open(p, "rb") as f:
+            return f.read()
+
+    def test_la_copia_es_el_fichero_de_antes_aunque_se_guarde_despues(self):
+        v = voices.Voices(self.path)
+        v.rehecha(self.ids["Yo"], "2026-11-01 Semanal.wav", vec(1))
+        v.rehecha(self.ids["Persona Alfa"], "2026-11-02 Proyecto.wav", vec(2))
+        self.assertEqual(self.bytes_de(self.copia()), self.bytes_de(VIEJO))
+        self.assertNotEqual(self.bytes_de(self.path + ".bak"), self.bytes_de(VIEJO))  # (lo de siempre)
+        voices.Voices(self.path)  # ya migrado: no la toca
+        self.assertEqual(self.bytes_de(self.copia()), self.bytes_de(VIEJO))
+
+    def test_recuperado_del_bak(self):
+        os.replace(self.path, self.path + ".bak")  # una escritura cortada de antes: solo esta la copia
+        voices.Voices(self.path)
+        self.assertEqual(self.bytes_de(self.copia()), self.bytes_de(VIEJO))
+
+    def test_sin_modelo_anterior_no_hay_copia(self):
+        v = voices.Voices(os.path.join(self.tmp, "nuevo.json"))
+        v.create("Alguien")
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "nuevo.json") + voices.COPIA_MODELO_ANTERIOR))
+
+    def test_olvidar_se_la_lleva(self):
+        for olvidar in (lambda v: v.forget(self.ids["Persona Beta"]), lambda v: v.forget_all(),
+                        lambda v: v.merge(self.ids["Persona Alfa"], self.ids["Persona Beta"])):
+            shutil.copy(VIEJO, self.path)
+            v = voices.Voices(self.path)
+            self.assertTrue(os.path.isfile(self.copia()))
+            olvidar(v)
+            self.assertFalse(os.path.exists(self.copia()))
+
+
 class DescargaModeloTests(unittest.TestCase):
     """La descarga del modelo de huellas: dos procesos (o dos hilos) a la vez no comparten el .part, y un modelo que no
     se puede quitar ni sustituir (en Windows, abierto por «Quién habla en directo») da un error claro sin dejar nada."""
