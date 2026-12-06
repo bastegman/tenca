@@ -793,6 +793,14 @@ class VentanaRealTests(unittest.TestCase):
             fn.argtypes = [ctypes.c_void_p]
         self.assertTrue(self.esperar(lambda: u.IsWindowVisible(hwnd)), self.read_log()[-3000:])
         time.sleep(3)  # que la página termine de cargar
+        # window.geometria() da por hecho que la ventana es «system DPI aware» (pywebview: SetProcessDPIAware): un DPI
+        # para todos los monitores, el del sistema, y px virtuales en los de otro escalado (test_arranque_tamano,
+        # test_monitores_con_escalado_distinto). Si pywebview cambia a «per monitor», esto lo dice
+        u.GetWindowDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        u.GetWindowDpiAwarenessContext.restype = ctypes.c_void_p
+        u.GetAwarenessFromDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+        conciencia = u.GetAwarenessFromDpiAwarenessContext(u.GetWindowDpiAwarenessContext(hwnd))
+        self.assertEqual(conciencia, 1, "DPI_AWARENESS_SYSTEM_AWARE")
         (l, t, r, b), _, _ = self.rect_y_area(hwnd)
         normal = (l, t, r - l, b - t)
         self.send(hwnd, 0x0112, 0xF030, 0)  # SC_MAXIMIZE

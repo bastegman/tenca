@@ -138,6 +138,23 @@ class GeometriaTests(unittest.TestCase):
         self.assertEqual(window.geometria([a], 144, guardada)["origen"], "calculada")
         self.assertEqual(window.geometria([a], 96, guardada)["origen"], "guardada")
 
+    def test_monitores_con_escalado_distinto(self):
+        """Un monitor al 100 % y otro al 150 %. pywebview hace la app «system DPI aware» (SetProcessDPIAware): Windows
+        le da el DPI del sistema para todas sus ventanas (GetDpiForWindow) y le cuenta el monitor de otro escalado en
+        px virtuales (lo estira como mapa de bits). Así, todo en las mismas unidades: lo guardado en el segundo se
+        restaura ahí y lo calculado cabe en él; solo cambiar el escalado del principal (otro DPI del sistema)
+        recalcula. Lo comprueba en Windows real que la ventana sea «system aware»
+        (test_auditoria_windows.test_maximizada_y_minimizada_vuelve_maximizada); con dos monitores, sin medir."""
+        dos = [(0, 0, 1920, 1040), (1920, 0, 1707, 933)]  # 2560×1400 al 150 %, en px virtuales de 96
+        g = window.geometria(dos, 96, None, 1)
+        self.cabe(g, dos[1])
+        self.assertEqual((g["ancho"], g["alto"]), (1451, 793))  # el 85 %, sin pasar de 1500×920
+        guardada = {"x": g["x"], "y": g["y"], "ancho": g["ancho"], "alto": g["alto"], "dpi": 96}
+        self.assertEqual(window.geometria(dos, 96, guardada, 0)["origen"], "guardada")
+        self.assertEqual(window.geometria(dos, 120, guardada, 0)["origen"], "calculada")  # otro DPI del sistema
+        mitad = {"x": 1500, "y": 100, "ancho": 1000, "alto": 700, "dpi": 96}  # a caballo entre los dos: no cabe
+        self.assertEqual(window.geometria(dos, 96, mitad, 0)["origen"], "calculada")
+
     def test_guardada_rota_o_sin_monitores(self):
         a = (0, 0, 1920, 1040)
         for rota in ({"x": "a"}, {"ancho": 10}, [], "x", {"x": 0, "y": 0, "ancho": 0, "alto": 0, "dpi": 96}, None):
