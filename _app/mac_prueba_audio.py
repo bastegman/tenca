@@ -42,6 +42,8 @@ def resumen(modo, r):
         return f"{nombre}: no vale (la fuente ha vuelto a «{r['usado']}»)"
     if r.get("sin_permiso") or r.get("diag") in ("no_arranca", "sin_datos"):
         return f"{nombre}: sin audio ({'sin permiso' if r.get('sin_permiso') else r.get('diag')})"
+    if not r.get("muestras") and not r.get("error"):
+        return f"{nombre}: sin audio (la lectura no ha arrancado: falta el permiso, o macOS lo está preguntando)"
     return f"{nombre}: sin audio ({r.get('error') or 'el tono no ha llegado'})"
 
 

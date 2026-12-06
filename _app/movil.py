@@ -152,7 +152,7 @@ def qr_svg(texto):
 
 class _Servidor(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = False  # como el de la app: en Windows, SO_REUSEADDR deja a otro escuchar en el mismo puerto
+    allow_reuse_address = sys.platform != "win32"  # como el de la app (api.Server): en Windows, no
 
     def server_bind(self):
         # sin el getfqdn de HTTPServer: una búsqueda de DNS inversa de la IP de la wifi puede tardar segundos

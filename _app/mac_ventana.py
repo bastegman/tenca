@@ -49,7 +49,10 @@ IMAGEN_IZQ = 2      # NSImageLeft: con icono y texto (grabando), el icono a la i
 LADO = 18.0         # el icono de la barra de menus, en puntos (el alto util de la barra es 22)
 SALIR_ESPERA_S = 12.0  # macOS pide salir: lo que el hilo principal espera a que el apagado limpio termine el proceso
 AE_SALIR = (0x61657674, 0x71756974)  # 'aevt' 'quit' (kCoreEventClass, kAEQuitApplication)
-PREGUNTA_S = 120    # una pregunta sin contestar en este tiempo es un «No» (el hilo de «Salir» no espera para siempre)
+# una pregunta sin contestar en este tiempo es un «No». 60 s: en la CI de macOS el dialogo de osascript no queda
+# delante (Finder sigue siendolo, `activate` no basta: activacion cooperativa); si en un Mac de verdad queda
+# detras, «Salir» se queda callado como mucho esto
+PREGUNTA_S = 60
 _PREGUNTA = threading.Lock()  # una pregunta abierta cada vez
 ICONO = os.path.join("~", "Applications", "Tenca.app", "Contents", "Resources", "Tenca.icns")  # mac/instalar.sh
 # los textos llegan como argumentos (argv), nunca dentro del script; «No» es el boton por defecto (Intro) y el de

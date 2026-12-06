@@ -384,5 +384,32 @@ class PruebaAudioTests(unittest.TestCase):
         self.assertNotIn("/usr/bin/python3", sh)  # sin las Command Line Tools pediría instalarlas
 
 
+@unittest.skipIf(sys.platform == "win32", "en Windows el puerto no se comparte (sin SO_REUSEADDR)")
+class PuertoReabrirTests(unittest.TestCase):
+    """Salir y volver a abrir enseguida: las conexiones que cerró el servidor quedan en TIME_WAIT (30 s en macOS) y sin
+    SO_REUSEADDR el puerto no se podía volver a abrir (la CI de macos-26 lo vio en el humo del instalador). Con él,
+    dos servidores a la vez siguen sin poder."""
+
+    def test_reabrir_tras_time_wait_y_nunca_dos_a_la_vez(self):
+        import socket
+        import api
+        import movil
+        for clase in (api.Server, movil._Servidor):
+            with self.subTest(clase=clase.__name__):
+                s = clase(("127.0.0.1", 0), api.Handler)
+                port = s.server_address[1]
+                c = socket.create_connection(("127.0.0.1", port))
+                a, _ = s.socket.accept()
+                a.close()  # el servidor cierra primero: su lado queda en TIME_WAIT
+                c.recv(1)
+                c.close()
+                s.server_close()
+                t = clase(("127.0.0.1", port), api.Handler)  # sin SO_REUSEADDR: [Errno 48] en macOS
+                try:
+                    self.assertRaises(OSError, clase, ("127.0.0.1", port), api.Handler)
+                finally:
+                    t.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

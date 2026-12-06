@@ -399,7 +399,10 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = False  # en Windows SO_REUSEADDR permitiria dos servidores en el mismo puerto
+    # en Windows SO_REUSEADDR permitiria dos servidores en el mismo puerto: alli, no. En macOS (y Linux) no deja dos a
+    # la vez, y sin el no se puede volver a abrir el puerto mientras queden conexiones cerradas por el servidor en
+    # TIME_WAIT (30 s en macOS, mas que PORT_WAIT): salir y volver a abrir Tenca enseguida daba «puerto ocupado»
+    allow_reuse_address = sys.platform != "win32"
 
     def handle_error(self, request, client_address):
         if not isinstance(sys.exc_info()[1], ConnectionError):  # el navegador cierra conexiones: normal
