@@ -64,10 +64,13 @@ def esperar(cond, tope=15.0, paso=0.05):
 class GrabadoraFallosTests(unittest.TestCase):
     """recorder.py con el soundcard falso: los tres casos a la vez (cada uno es un proceso de unos segundos)."""
 
+    # FAKE_ESCRITURA «a-b»: falla al llevar a s de audio escritos, durante b-a s (grabadora_falla.py). stop_s:
+    # cuándo se manda «stop»: cuando el estado dice lo que se busca (no a los N s del reloj: con la máquina cargada,
+    # arrancar la grabadora lleva segundos y el corte llegaba con 0,01 s escritos, CI de Windows 3.12 del 04/12/2026)
     CASOS = {
-        "pasajero": dict(env={"FAKE_ESCRITURA": "1-3"}, stop_s=9),  # segundos desde que empieza a escribir audio
+        "pasajero": dict(env={"FAKE_ESCRITURA": "1-3"}, stop_s="recuperada"),
         "lleno": dict(env={"FAKE_ESCRITURA": "1.5-", "FAKE_RETRY_S": "1.5"}, stop_s=None),
-        "poco": dict(env={"FAKE_DISCO_MB": "100"}, stop_s=3),
+        "poco": dict(env={"FAKE_DISCO_MB": "100"}, stop_s="disco"),
         # parar mientras falla la escritura: no se tira lo que espera en memoria (revision 1, P2-1)
         "parar": dict(env={"FAKE_ESCRITURA": "0.5-4"}, stop_s="pendiente"),
         # y si no se arregla en los 8 s de gracia: se dice (revision 2, P2-B)
@@ -101,20 +104,28 @@ class GrabadoraFallosTests(unittest.TestCase):
         for t in lectores:
             t.start()
         t0 = time.time()
-        if c["stop_s"] == "pendiente":  # «stop» con la escritura ya fallando (en Windows arrancar tarda: CI 3.12)
-            def fallando():
-                for line in b"".join(out).splitlines():
-                    try:
-                        if (json.loads(line).get("pendiente_s") or 0) >= 0.3:
-                            return True
-                    except ValueError:
-                        pass
-                return False
-            fin = time.time() + 40
-            while time.time() < fin and not fallando() and p.poll() is None:
+
+        def estados():
+            res = []
+            for line in b"".join(out).splitlines():
+                try:
+                    res.append(json.loads(line))
+                except ValueError:
+                    pass
+            return res
+        listo = {
+            # «stop» con la escritura ya fallando (en Windows arrancar tarda: CI 3.12)
+            "pendiente": lambda: any((x.get("pendiente_s") or 0) >= 0.3 for x in estados()),
+            # el fallo pasajero ya pasó (vuelve a escribir) y lleva más de 4 s grabados
+            "recuperada": lambda: (b"se vuelve a escribir" in b"".join(err)
+                                   and max((x.get("t") or 0 for x in estados()), default=0) >= 5),
+            # ya ha dicho cuánto disco queda
+            "disco": lambda: any(x.get("disco_min") is not None for x in estados()),
+        }.get(c["stop_s"])
+        if listo:
+            fin = time.time() + 60
+            while time.time() < fin and not listo() and p.poll() is None:
                 time.sleep(0.1)
-        elif c["stop_s"]:
-            time.sleep(c["stop_s"])
         if c["stop_s"]:
             try:
                 p.stdin.write(b"stop\n")
@@ -339,7 +350,10 @@ class CorteServidorTests(TempTree):
         r = self.start()
         self.assertTrue(esperar(lambda: len(self.a.cortes.estado()) == 4 and not self.a.cortes.estado()[-1]["sigue"],
                                 tope=30), self.a.cortes.estado())
-        time.sleep(1.0)
+        # lo que viene después del último corte (el aviso, soltar la reserva) llega en sus pasos: se espera a que esté
+        self.assertTrue(esperar(lambda: any("Ya no se graba" in b for t, b in self.avisos) and not self.abiertas()
+                                and not self.a.jobs.claimed), (self.avisos, self.abiertas(), self.a.jobs.claimed))
+        time.sleep(1.0)  # (y una más no llega a arrancar)
         self.assertEqual(len(self.arranques()), 4)  # la original y 3 continuaciones, ni una mas
         nombres = [os.path.basename(c["path"]) for c in self.a.cortes.estado()]
         self.assertEqual(nombres[0], os.path.basename(r["path"]))
@@ -357,7 +371,8 @@ class CorteServidorTests(TempTree):
         self.ctl_(modos=["fatal"])
         with mock.patch.object(recording.Cortes, "MAX_REINTENTOS", 0):
             self.start()
-            self.assertTrue(esperar(lambda: self.a.rec_status({}).get("cortada")))
+            # «cortada» sale antes con «pendiente» (aún se lee lo último que dijo la grabadora) y luego con su motivo
+            self.assertTrue(esperar(lambda: (self.a.rec_status({}).get("cortada") or {}).get("motivo")))
         st = self.a.rec_status({})
         self.assertEqual((st["recording"], st["cortada"]["motivo"], st["cortada"]["sigue"]),
                          (False, "el disco está lleno", False))
@@ -366,10 +381,16 @@ class CorteServidorTests(TempTree):
 
     def test_el_micro_silenciado_sigue_silenciado_en_la_continuacion(self):
         ordenes = os.path.join(self.tmp, "ordenes.txt")
-        self.ctl_(modos=["muere", "vive"], muere_s=1.5, ordenes=ordenes)
+        # la primera no se muere sola a los N s (con la máquina cargada, se moría antes de silenciarla: «No hay ninguna
+        # grabación en marcha», CI de Windows): se silencia cuando ya graba y luego se la mata
+        self.ctl_(modos=["vive", "vive"], ordenes=ordenes)
         self.start()
-        time.sleep(0.5)
+        self.assertTrue(esperar(lambda: self.a.rec.alive() and self.a.rec.status))
         self.a.rec_mic({"mute": True})
+        self.assertTrue(esperar(lambda: self.a.rec.status.get("mic_muted")))
+        primera = self.a.rec
+        primera.p.kill()
+        self.assertTrue(esperar(lambda: self.a.rec is not primera))
         self.assertTrue(esperar(lambda: self.a.rec.path.endswith("(continuación).wav") and self.a.rec.alive()
                                 and self.a.rec.status.get("mic_muted")))
 
