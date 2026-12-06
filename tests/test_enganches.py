@@ -574,6 +574,7 @@ class DiagnosticoVocesTests(unittest.TestCase):
         ("🗣 huellas de voz con el modelo nuevo: 2 rehechas, 1 sin su reunión, 1 con el hablante corregido, 0 por "
          "reintentar", None),
         ("   voces.json no está; se recupera de voces.json.bak", None),
+        ("   huella por rehacer sin su reunión desde hace 91 días: deja de buscarse", None),
         ("   idioma: es-en-pt (80%)", None),
         ("   directo: idioma es-en-pt desde el siguiente trozo", None),
     ]
