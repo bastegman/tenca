@@ -37,9 +37,8 @@ PS_LEGADO = re.compile(r"^\s*\$(LegacyNames|LegacyArranque|LegacyFolders|LegacyL
 # Python: las tuplas con los nombres anteriores (common.APP_FORMER_NAMES y el que tuvo «Arrancar con Windows»)
 LEGADO_PY = ("APP_FORMER_NAMES", "ARRANQUE_ANTIGUOS")
 # el aviso de la migración en el LEEME y el README (lo único que puede nombrar a Chuleta en un texto para el usuario)
-AVISO_LEEME = ("cuando se llamaba Chuleta o Notas", "Si venías de Chuleta (el nombre anterior)",
-               "C:\\Users\\<tu usuario>\\Chuleta)", "...\\Chuleta si venías de ahí",
-               '("Se guarda en Chuleta\\...")')
+# (cada frase tiene que estar en algún LEEME: test_aviso_leeme_sin_frases_de_mas)
+AVISO_LEEME = ("Si venías de Chuleta (el nombre anterior)",)
 AVISO_README = ("app, «Chuleta» y «Notas»", "Instalada encima de Chuleta, no queda nada con ese nombre",
                 "su `ABRIR CHULETA.bat` se quitan", "(`%USERPROFILE%\\Chuleta`: renombrarla",
                 "o `%USERPROFILE%\\Chuleta` si venía de ahí", "(«Se guarda en Chuleta\\…»)")
@@ -167,6 +166,22 @@ class SinElNombreViejoTests(unittest.TestCase):
             else:
                 malos += [f"{n}: {ln[:100]}" for ln in text.split("\n") if restos(ln)]
         self.assertEqual(malos, [])
+
+    def test_manual_de_uso_con_comillas_y_rutas_de_menu_como_la_app(self):
+        """El «Manual de uso» del README escribe los textos de la app entre «» y las rutas de menú con ›, como la
+        interfaz (fuera del código: ahí van tal cual)."""
+        with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
+            texto = f.read()
+        manual = texto[texto.index("## Manual de uso"):texto.index("## Privacidad")]
+        fuera_de_codigo = re.sub(r"`[^`\n]*`", "", manual)
+        self.assertEqual([ln for ln in fuera_de_codigo.split("\n") if '"' in ln or re.search(r" >( |$)", ln)], [])
+
+    def test_aviso_leeme_sin_frases_de_mas(self):
+        """Lo que se permite en los LEEME sigue estando en alguno (una frase que ya no está es una excepción de más)."""
+        leemes = [re.sub(r"\s+", " ", self.zip.read(n).decode("utf-8-sig"))
+                  for n in self.names if n.endswith("LEEME.txt")]
+        self.assertTrue(leemes)
+        self.assertEqual([fr for fr in AVISO_LEEME if not any(fr in t for t in leemes)], [])
 
     def test_readme(self):
         with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:

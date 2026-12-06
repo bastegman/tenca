@@ -95,7 +95,9 @@ jobs:
         # los pull_request de un fork y con Dependabot, que no reciben los secretos de Actions), el test se salta y, con
         # NOTAS_AVISAR_SIN_VETADAS, él mismo deja un ::warning en el resumen del run que dice que no se ha ejecutado y
         # cómo ejecutarlo en local (si la lista está vacía lo decide solo el test, que es quien la lee). Ningún job sale
-        # en rojo por eso, tampoco en main: un rojo constante acostumbra a ignorar la CI.
+        # en rojo por eso, tampoco en main: un rojo constante acostumbra a ignorar la CI. Corre aunque el paso de antes
+        # haya fallado (sin el `if`, un rojo de «Sin notas internas» dejaba esta comprobación sin hacer).
+        if: ${{ !cancelled() }}
         env:
           NOTAS_PALABRAS_VETADAS: ${{ secrets.NOTAS_PALABRAS_VETADAS }}
           NOTAS_AVISAR_SIN_VETADAS: "1"

@@ -44,6 +44,9 @@ except ImportError:  # pragma: no cover
     sync_playwright = None
 
 FIX = os.path.join(REPO, "tests", "audio_formatos")
+# lo que no es un audio, siempre igual: con bytes al azar (os.urandom), 1 de cada ~300 se leía como un vídeo sin
+# pista de audio y el test fallaba de vez en cuando (medido con PyAV 19: 1 de 300)
+NO_ES_AUDIO_BYTES = ("Esto no es un audio: es texto para las pruebas.\n" * 1000).encode()
 PITIDOS = ((0.28, 0.42), (0.78, 0.92), (1.28, 1.42))  # dentro de los tres pitidos de generar.py
 SILENCIOS = ((0.55, 0.65), (1.05, 1.15))
 # (archivo de audio_formatos, extensiones con las que llega: el contenido manda, pero la extensión la tiene que aceptar)
@@ -239,7 +242,7 @@ class FormatosTests(unittest.TestCase):
             self.assertEqual(str(cm.exception), motivo)
         roto = os.path.join(self.tmp, "roto.m4a")
         with open(roto, "wb") as f:
-            f.write(os.urandom(20000))
+            f.write(NO_ES_AUDIO_BYTES[:20000])
         with self.assertRaises(engines.EngineError) as cm:
             engines.probar_audio(roto)
         self.assertEqual(str(cm.exception), engines.NO_ES_AUDIO)
@@ -508,6 +511,8 @@ class Servidor:
                     pass
             time.sleep(0.3)
         self.cerrar()
+        if os.environ.get("CI"):  # en la CI es un fallo; en local, con la máquina cargada, puede tardar más de 60 s
+            raise AssertionError("el servidor de prueba no arrancó")
         raise unittest.SkipTest("el servidor de prueba no arrancó")
 
     def cabeceras(self, extra=None):
@@ -596,7 +601,7 @@ class SubirEndpointTests(unittest.TestCase):
         antes = sorted(os.listdir(os.path.join(self.s.root, "Proyecto")))
         casos = [
             (b"%PDF-1.4 hola", "acta.pdf", "«acta.pdf» no es un audio que Tenca sepa leer"),
-            (os.urandom(30000), "Nota de voz 3.m4a", "«Nota de voz 3.m4a» no parece un audio, o está dañado."),
+            (NO_ES_AUDIO_BYTES[:30000], "Nota de voz 3.m4a", "«Nota de voz 3.m4a» no parece un audio, o está dañado."),
             (b"", "vacio.mp3", "«vacio.mp3» está vacío."),
             (self.leer("video_sin_audio.mp4"), "pantalla.mp4", "«pantalla.mp4» no tiene sonido: es un vídeo sin pista"),
         ]
@@ -812,7 +817,7 @@ class SubirEnLaInterfazTests(unittest.TestCase):
         pg = self.pagina()
         roto = os.path.join(self.s.tmp, "Nueva grabación 7.m4a")
         with open(roto, "wb") as f:
-            f.write(os.urandom(40000))
+            f.write(NO_ES_AUDIO_BYTES[:40000])
         self.elegir(pg, "#btnSubir", roto)
         self.assertEqual(pg.input_value("#grNombre"), "Nueva grabación 7")
         self.assertIn("de cuándo se guardó el archivo", pg.inner_text("#sbFechaOrigen"))
@@ -948,7 +953,7 @@ class SubirEnLaInterfazTests(unittest.TestCase):
         bueno, roto = os.path.join(self.s.tmp, "bueno.mp3"), os.path.join(self.s.tmp, "roto.m4a")
         shutil.copyfile(os.path.join(FIX, "mp3.mp3"), bueno)
         with open(roto, "wb") as f:
-            f.write(os.urandom(30000))
+            f.write(NO_ES_AUDIO_BYTES[:30000])
         self.elegir(pg, "#btnSubir", bueno, roto)
         self.assertEqual(pg.evaluate("document.activeElement.id"), "rGo")  # varios: Intro sube
         pg.keyboard.press("Enter")

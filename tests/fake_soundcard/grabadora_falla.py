@@ -3,10 +3,10 @@
 test). Se lanza como recorder.py, con los mismos argumentos, y estas variables:
 
   FAKE_APP         la carpeta _app
-  FAKE_ESCRITURA   "a-b": entre esos segundos (contados desde que empieza a escribir audio, no desde que arranca: en
-                   Windows arrancar puede llevar segundos), escribir mas alla del final del WAV da OSError(ENOSPC),
-                   como un disco lleno (reescribir la cabecera, que no necesita sitio nuevo, sigue funcionando);
-                   "a-": desde a
+  FAKE_ESCRITURA   "a-b": con a s de audio ya escritos (audio, no reloj: con la maquina cargada, entre dos escrituras
+                   pasan segundos), y durante b-a s de reloj desde ahi, escribir mas alla del final del WAV da
+                   OSError(ENOSPC), como un disco lleno (reescribir la cabecera, que no necesita sitio nuevo, sigue
+                   funcionando); "a-": desde a, para siempre
   FAKE_RETRY_S     WRITE_RETRY_S (cuanto se reintenta antes de rendirse)
   FAKE_DISCO_MB    lo que dice shutil.disk_usage que queda libre"""
 import collections
@@ -33,14 +33,15 @@ class _Lleno:
     """El fichero del WAV: lo que lo alarga falla dentro de VENTANA."""
 
     def __init__(self, f):
-        self.f, self.t0 = f, None  # t0: cuando empieza a escribir audio (despues de la cabecera)
+        self.f, self.desde = f, None  # desde: cuando empieza a fallar
 
     def write(self, b):
-        if self.t0 is None and self.f.tell() >= 44:
-            self.t0 = time.monotonic()
-        t = time.monotonic() - self.t0 if self.t0 is not None else -1
-        if VENTANA and VENTANA[0] <= t < VENTANA[1] and self.f.tell() >= os.fstat(self.f.fileno()).st_size:
-            raise OSError(errno.ENOSPC, "No space left on device")
+        pos = self.f.tell()
+        if VENTANA and pos >= 44 and pos >= os.fstat(self.f.fileno()).st_size:  # alarga el fichero
+            if self.desde is None and (pos - 44) / recorder.WAV_BYTES_S >= VENTANA[0]:
+                self.desde = time.monotonic()
+            if self.desde is not None and time.monotonic() - self.desde < VENTANA[1] - VENTANA[0]:
+                raise OSError(errno.ENOSPC, "No space left on device")
         return self.f.write(b)
 
     def __getattr__(self, k):

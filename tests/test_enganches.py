@@ -1016,6 +1016,8 @@ class ArranqueConVocesViejasTests(unittest.TestCase):
             except (OSError, ValueError):
                 time.sleep(0.3)
         if estado is None:
+            if os.environ.get("CI"):  # en la CI es un fallo; en local, con la máquina cargada, puede tardar más de 60 s
+                self.fail("el servidor de prueba no arrancó")
             self.skipTest("el servidor de prueba no arrancó")
         antes = {p["id"]: p for p in leer_voces(VIEJO)["personas"]}
         ahora = {p["id"]: p for p in estado["personas"]}

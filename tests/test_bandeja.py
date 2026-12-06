@@ -310,7 +310,7 @@ class BandejaTests(unittest.TestCase):
         log_exc.assert_not_called()
 
     def test_quitar_desde_el_hilo_de_la_ventana_no_pide_turno(self):
-        """Fin de sesión: el hilo de la ventana no puede esperar a su propia cola (el refutador lo vio sin test)."""
+        """Fin de sesión: el hilo de la ventana no puede esperar a su propia cola (una revisión lo vio sin test)."""
         f = Form()
         f.InvokeRequired = False
         self.b.create(f)

@@ -5,7 +5,8 @@ los hablantes anotados (p. ej. el AMI Meeting Corpus, CC BY 4.0: el audio Mix-He
     python scripts/eval_voces.py --data DATA_DIR REUNION.wav REUNION.rttm [más pares…] [--cache DIR] [--json]
 
 DATA_DIR es el de la app (con models/voces/). Hace falta sherpa-onnx. Lo caro (la diarización en bruto de sherpa-onnx)
-se guarda en --cache por reunión y umbral de clustering; el posproceso de la app (voices.consolidate: unir, tope por
+se guarda en --cache por reunión, umbral de clustering y enlace entre bloques (el de la app si no se pasa --enlace);
+el posproceso de la app (voices.consolidate: unir, tope por
 participantes, absorber breves) se aplica encima con sus parámetros, sin volver a diarizar. Sus decisiones no dependen
 del extractor de huellas, así que lo medido es lo que hace la app. --crudo mide sin posproceso (lo de antes del 08/11).
 
@@ -117,6 +118,9 @@ def con_huellas(emb):
 
 def diarize_cached(wav, data, cache, threads, emb=None, **kw):
     """voices.diarize sobre el WAV (con caché por reunión, modelo de huellas y argumentos)."""
+    # el enlace en vigor va en la clave aunque no se pase --enlace: si cambia voices.ENLACE, lo guardado ya no vale
+    if kw.get("enlace") is None:
+        kw["enlace"] = voices.ENLACE
     kw = {k: v for k, v in kw.items() if v is not None}
     key = os.path.splitext(os.path.basename(wav))[0] + "".join(f"_{k}{v}" for k, v in sorted(kw.items()))
     if emb:

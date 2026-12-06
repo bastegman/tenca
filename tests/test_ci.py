@@ -491,6 +491,21 @@ class CargarYamlTests(unittest.TestCase):
 class WorkflowsWindowsTests(unittest.TestCase):
     """P2-38: lo que solo se puede probar en Windows corre también al llegar a main, no solo en ramas ya fusionadas."""
 
+    def test_voces_memoria_en_cualquier_rama_con_sus_cambios(self):
+        """La memoria de «Quién habla» en Windows se mide en cualquier rama que toque el motor de voces (antes, solo en
+        main y en una rama vieja: en las demás había que lanzarlo a mano). El filtro de rutas acota el gasto."""
+        on = workflow("voces-memoria.yml")["on"]
+        self.assertIn("workflow_dispatch", eventos(on))
+        push = on["push"]
+        for k in ("branches", "branches-ignore", "paths-ignore"):
+            self.assertNotIn(k, push)
+        paths = como_lista(push.get("paths"))
+        for r in ("_app/voices.py", "_app/engines.py", "_app/app_voces.py", "scripts/e2e/voces_memoria.py",
+                  ".github/workflows/voces-memoria.yml"):
+            self.assertIn(r, paths)
+        for r in paths:  # una errata en un filtro haría que no se lanzara nunca
+            self.assertTrue(glob.glob(os.path.join(REPO, r), recursive=True), r)
+
     def test_e2e_y_escritorio_en_main_y_a_mano(self):
         for nombre, rutas in (("lookfeel-e2e.yml", ("_app/**", "INSTALAR.bat", "ABRIR TENCA.bat", "requirements.txt",
                                                     "scripts/build_zip.py", "scripts/e2e/**",
@@ -618,7 +633,9 @@ class AgnosticismoCITests(unittest.TestCase):
             self.assertNotIn("NOTAS_EXIGIR_VETADAS", d.get("env") or {})
         for d in (job, paso):
             self.assertNotIn("continue-on-error", d)
-            self.assertNotIn("if", d)
+        self.assertNotIn("if", job)
+        # el único `if` del paso es el que lo hace correr aunque falle el de antes: no salta nada ni deja nada en verde
+        self.assertEqual(paso.get("if"), "${{ !cancelled() }}")
         self.assertIn(paso["env"].get("NOTAS_AVISAR_SIN_VETADAS"), ("1", "true"))
         run = paso["run"]
         self.assertNotIn("NOTAS_PALABRAS_VETADAS", run)
@@ -626,6 +643,14 @@ class AgnosticismoCITests(unittest.TestCase):
         self.assertNotIn("|| true", run)
         self.assertNotRegex(run, r"\bexit\b")
         self.assertTrue(run.rstrip().endswith("test_package.TemplatesTests.test_sin_rastro_de_clientes"))
+
+    def test_la_lista_corre_aunque_falle_el_paso_anterior(self):
+        """Si «Sin notas internas» sale en rojo, el paso de la lista privada se ejecuta igual (sin `if`, GitHub salta
+        los pasos que vienen detrás de uno que falla)."""
+        job, paso = self.paso()
+        pasos = job["steps"]
+        self.assertGreater(pasos.index(paso), 0)
+        self.assertEqual(paso.get("if"), "${{ !cancelled() }}")
 
     @unittest.skipIf(os.name == "nt" or not shutil.which("bash"), "el paso corre con bash, en ubuntu-latest")
     def test_paso_de_agnosticismo_en_bash(self):

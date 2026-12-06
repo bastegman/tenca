@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 
@@ -34,6 +35,26 @@ SERVER = os.path.join(REPO, "_app", "server.py")
 # sistema y en Windows no se permitía: pasaba porque nadie esperaba esa respuesta (el diálogo de grabar se cerraba
 # antes de que llegara); Ajustes › Al grabar la pide al abrirse y espera lo bastante (f5366aa, run 42421762235)
 PERMITIDAS = ("/api/rec/devices",) if importlib.util.find_spec("soundcard") is None else ()
+
+
+def servidor_no_arranco(log=None):
+    """El servidor de prueba no arranca: en la CI es un fallo (un skip escondió el 403 del primer endurecimiento); en
+    local se salta, porque con la máquina cargada puede tardar más de 60 s en servir."""
+    msg = "el servidor de prueba no arrancó (ver salida.log)"
+    try:
+        with open(log, encoding="utf-8", errors="replace") as f:
+            msg += "\n" + f.read()[-2000:]
+    except (OSError, TypeError):
+        pass
+    if os.environ.get("CI"):
+        raise AssertionError(msg)
+    raise unittest.SkipTest(msg)
+
+
+# Peticiones que cancela el propio navegador (la prueba navega o recarga con un sondeo de la página aún en el aire, o la
+# página corta una suya): no son fallos del servidor. Un /api/jobs cortado así, más el eco en la consola de los 400
+# permitidos, daba «dos 400 en la consola» (ui-smoke, run 46489427148)
+CANCELADA = "net::ERR_ABORTED"
 
 
 def puerto_libre():
@@ -95,8 +116,10 @@ class InterfazEnNavegadorTests(unittest.TestCase):
                     pass
             time.sleep(0.3)
         else:
+            cls.log.flush()
+            log = cls.log.name
             cls.tearDownClass()
-            raise unittest.SkipTest("el servidor de prueba no arrancó (ver salida.log)")
+            servidor_no_arranco(log)
         cls.pw = sync_playwright().start()
         cls.browser = cls.pw.chromium.launch()
 
@@ -129,13 +152,13 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.on("console", lambda m: errores.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
         pg.on("pageerror", lambda e: errores.append(f"pageerror: {e}"))
         pg.on("response", lambda r: red.append(f"{r.status} {r.url}") if r.status >= 400 else None)
-        pg.on("requestfailed", lambda r: red.append(f"fallo {r.url}"))
+        pg.on("requestfailed", lambda r: red.append(f"fallo {r.url} ({r.failure})"))
         self.addCleanup(pg.close)
         return pg, errores, red
 
     def limpiar(self, errores, red):
-        """Errores que cuentan: todo menos los 4xx permitidos (y su eco en la consola)."""
-        red = [r for r in red if not any(p in r for p in PERMITIDAS)]
+        """Errores que cuentan: todo menos los 4xx permitidos (y su eco en la consola) y lo que cancela el navegador."""
+        red = [r for r in red if not any(p in r for p in PERMITIDAS) and CANCELADA not in r]
         err = [e for e in errores if not (not red and "Failed to load resource" in e)]
         return err, red
 
@@ -206,11 +229,14 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.addCleanup(ctx.close)
         ctx.add_init_script(self.ORDEN_ESCUCHAS)
         pg = ctx.new_page()
-        errores, js = [], {}
+        errores, js, red = [], {}, []
         pg.on("pageerror", lambda e: errores.append(f"pageerror: {e}"))
         pg.on("console", lambda m: errores.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+        pg.on("requestfailed", lambda r: red.append(f"fallo {r.url} ({r.failure})"))
 
         def respuesta(r):
+            if r.status >= 400:
+                red.append(f"{r.status} {r.url}")
             if r.url.endswith(".js"):
                 js[r.url.rsplit("/", 1)[-1]] = (r.headers.get("content-type", ""), r.headers.get("cache-control", ""))
         pg.on("response", respuesta)
@@ -220,7 +246,10 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         blanco.close()
         pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
         pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
-        pg.click("#btnSettings")
+        # Ajustes › Al grabar pide los dispositivos (sin soundcard, un 400 permitido): se espera su respuesta, para que
+        # lo que se mira al final no dependa de si llegó a tiempo (antes, «un 400 en la consola» según la carga)
+        with pg.expect_response(lambda r: "/api/rec/devices" in r.url, timeout=30000):
+            pg.click("#btnSettings")
         pg.wait_for_selector("#modal:not(.hidden) .aj-nav [data-sec='algrabar'].on", timeout=5000)
         pg.keyboard.press("Escape")
         # todos los módulos de la página de escritorio, con un tipo que vale para un módulo (si no, no se ejecutan) y
@@ -238,7 +267,9 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         orden = pg.evaluate("window.__orden")
         self.assertGreaterEqual(len(orden), 10, orden)  # los que escuchan algo al cargarse
         self.assertEqual(orden, [n for n in cadena if n in orden])
-        self.assertEqual(errores, [])
+        err, red = self.limpiar(errores, red)
+        self.assertEqual(err, [], (err, red))
+        self.assertEqual(red, [], red)
 
     def test_modulos_sin_globales_y_en_su_orden(self):
         self.modulos_sin_globales(self.browser)
@@ -964,6 +995,33 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.keyboard.press("Escape")
         err, red = self.limpiar(errores, red)
         self.assertEqual(err, [], (err, red))
+
+    def test_ajustes_sin_listas_llegue_antes_la_respuesta_que_llegue(self):
+        """Al abrir Ajustes salen dos /api/vocab a la vez (el bloque de las listas y Al grabar). Si fallan las dos, el
+        aviso de Al grabar sale en cualquier orden de llegada; antes, si llegaba primero la del bloque de las listas, Al
+        grabar veía el aviso de ese bloque como suyo y no ponía el suyo (ui-smoke esperaba 10 s y fallaba a veces)."""
+        for orden in ("al revés", "en orden"):
+            with self.subTest(orden):
+                pg, errores, red = self.pagina()
+                fallo = {"status": 500, "json": {"error": "OneDrive no responde"}}
+                pg.route("**/api/vocab*", lambda r: r.fulfill(**fallo))
+                pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
+                pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
+                pg.unroute("**/api/vocab*")
+                retenidas = []
+                pg.route("**/api/vocab*", lambda r: retenidas.append(r))
+                pg.click("#btnSettings")
+                pg.wait_for_selector("#modal .dialog.aj", timeout=5000)
+                fin = time.monotonic() + 10
+                while len(retenidas) < 2 and time.monotonic() < fin:
+                    pg.wait_for_timeout(50)
+                self.assertGreaterEqual(len(retenidas), 2)
+                for r in (retenidas[::-1] if orden == "al revés" else retenidas):
+                    r.fulfill(**fallo)
+                    pg.wait_for_timeout(300)  # que cada respuesta se pinte antes de soltar la siguiente
+                pg.unroute("**/api/vocab*")
+                pg.wait_for_selector("[data-secc='algrabar'] .ag-sin-listas", timeout=5000)
+                pg.close()
 
     def test_ajustes_sin_poder_leer_las_listas(self):
         """Revisión 2 de B2, P1-4: si /api/vocab falla, Proyectos no dice «Todavía no hay proyectos» (invitaba a
@@ -2229,6 +2287,38 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         err, red = self.limpiar(errores, red)
         self.assertEqual(err, [], (err, red))
         self.assertEqual(red, [], red)
+
+
+class FiltroDeErroresTests(unittest.TestCase):
+    """Lo que cuenta como error en los tests de interfaz (sin navegador: corre también donde no hay Playwright)."""
+
+    limpiar = staticmethod(lambda errores, red: InterfazEnNavegadorTests.limpiar(None, errores, red))
+
+    def test_lo_que_cancela_el_navegador_no_cuenta(self):
+        # la prueba recarga con el sondeo de /api/jobs en el aire: el navegador lo cancela (run 46489427148)
+        eco = "console.error: Failed to load resource: the server responded with a status of 400 (Bad Request)"
+        with unittest.mock.patch(f"{__name__}.PERMITIDAS", ("/api/rec/devices",)):
+            err, red = self.limpiar([eco, eco], ["400 http://127.0.0.1:1/api/rec/devices",
+                                                 "fallo http://127.0.0.1:1/api/jobs (net::ERR_ABORTED)"])
+        self.assertEqual((err, red), ([], []))
+
+    def test_un_fallo_de_verdad_si_cuenta(self):
+        err, red = self.limpiar([], ["fallo http://127.0.0.1:1/api/jobs (net::ERR_CONNECTION_RESET)",
+                                     "500 http://127.0.0.1:1/api/config"])
+        self.assertEqual(len(red), 2, red)
+
+    def test_servidor_que_no_arranca_falla_en_la_ci_y_se_salta_en_local(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False, encoding="utf-8") as f:
+            f.write("Traceback: lo que dijo el servidor")
+        self.addCleanup(os.remove, f.name)
+        with unittest.mock.patch.dict(os.environ, {"CI": "true"}):
+            with self.assertRaises(AssertionError) as cm:
+                servidor_no_arranco(f.name)
+        self.assertIn("lo que dijo el servidor", str(cm.exception))
+        sin_ci = {k: v for k, v in os.environ.items() if k != "CI"}
+        with unittest.mock.patch.dict(os.environ, sin_ci, clear=True):
+            with self.assertRaises(unittest.SkipTest):
+                servidor_no_arranco(f.name)
 
 
 if __name__ == "__main__":

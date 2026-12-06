@@ -8,13 +8,21 @@ de vez en cuando: el proceso seguia vivo a los 5 s de escribir «apagado»).
   (la finalizacion de Python podia tardar y dejar a medias el hilo que llama a os._exit): espera y, si tarda, termina
   el proceso el.
 """
+import json
 import logging
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 import unittest
+import urllib.request
 from unittest import mock
 
-from support import codigo_del_servidor, server
+from support import REPO, codigo_del_servidor, server
 
 import apagado  # noqa: E402
 
@@ -147,6 +155,53 @@ class CierreDeConsolaTests(unittest.TestCase):
         src = codigo_del_servidor()
         main = src[src.index("def main():"):]
         self.assertIn("poner_cierre_de_consola()", main[:main.index("WINDOW.run()")])
+
+
+class ProcesoDeVerdadTests(unittest.TestCase):
+    """main() en su propio proceso (server.py de verdad, sin ventana): «Apagar» lo termina con código 0 y antes del
+    tope total, pasando por serve_forever, shutdown() y esperar_salida() como en la app (los demás, en este proceso)."""
+
+    def test_apagar_termina_el_proceso(self):
+        tmp = tempfile.mkdtemp(prefix="tenca-apagar-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        root = os.path.join(tmp, "Tenca")
+        shutil.copytree(os.path.join(REPO, "_app"), os.path.join(root, "_app"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        datos = os.path.join(tmp, "datos")
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        salida = open(os.path.join(tmp, "salida.log"), "w", encoding="utf-8")
+        self.addCleanup(salida.close)
+        p = subprocess.Popen([sys.executable, os.path.join(root, "_app", "server.py"), "--port", str(port), "--data",
+                              datos, "--no-browser"], cwd=root, stdout=salida, stderr=subprocess.STDOUT,
+                             env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        abrir = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+        base, token, fin = f"http://127.0.0.1:{port}", None, time.monotonic() + 90
+        while time.monotonic() < fin and p.poll() is None and token is None:
+            try:
+                with open(os.path.join(datos, "sesion.token"), encoding="utf-8") as f:
+                    t = f.read().strip()
+                req = urllib.request.Request(base + "/api/ping", headers={"X-Chuleta-Token": t})
+                with abrir(req, timeout=5) as r:
+                    if json.load(r).get("app") == "audios":
+                        token = t
+            except (OSError, ValueError):
+                time.sleep(0.3)
+        self.assertIsNotNone(token, "el servidor no arrancó")
+        req = urllib.request.Request(base + "/api/apagar", data=b"{}", method="POST",
+                                     headers={"X-Chuleta-Token": token, "X-Audios": "1",
+                                              "Content-Type": "application/json"})
+        t0 = time.monotonic()
+        with abrir(req, timeout=10) as r:
+            self.assertEqual(r.status, 200)
+        rc = p.wait(apagado.SALIDA_TOTAL_S + 10)
+        self.assertEqual(rc, 0)
+        self.assertLess(time.monotonic() - t0, apagado.SALIDA_TOTAL_S)
+        with open(os.path.join(datos, "server.log"), encoding="utf-8", errors="replace") as f:
+            self.assertIn("apagando", f.read())
 
 
 if __name__ == "__main__":

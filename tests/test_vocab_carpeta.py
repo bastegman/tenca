@@ -445,7 +445,7 @@ class CopiarSigueCopiandoTests(CarpetaTests):
         self.assertEqual(os.listdir(self.ext), ["Infra.txt"])
 
 
-class RefutadorTests(RutasTests):
+class RevisionTests(RutasTests):
     """Lo que encontró la revisión independiente de f6d2bdd (07-nov)."""
 
     def test_cambiar_el_proyecto_de_una_conectada_no_la_saca_de_su_carpeta(self):
