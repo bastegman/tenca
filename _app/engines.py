@@ -1425,6 +1425,14 @@ ROTATE_BELOW = 20          # con menos peticiones restantes hoy, se pasa a la si
 ROTATE_RETRY_AFTER = 60    # un 429 con retry-after mayor bloquea la clave hasta entonces y se pasa a la siguiente
 INVALID_KEY_S = 3600       # una clave que responde 401/403 no se vuelve a usar en 1 h (o hasta «Probar conexión»)
 RPM_MAX_SPACING = 30.0     # con un limite por minuto declarado, el hueco entre dos peticiones no pasa de 30 s
+# Ritmo que se adapta: un 429 corto suele ser otro consumidor con la misma clave (otro PC, otro programa). Cada uno
+# alarga el hueco entre peticiones de esa clave (x PACE_UP, hasta PACE_MAX veces el de siempre y nunca mas de
+# RPM_MAX_SPACING) y cada respuesta buena lo vuelve a acortar (x PACE_DOWN). Los 429 que llegan mientras dura el plazo
+# del anterior (peticiones que ya iban de camino) no lo alargan otra vez. Sin 429 en PACE_FORGET s, el de siempre.
+PACE_UP = 1.25
+PACE_DOWN = 0.97
+PACE_MAX = 2.0
+PACE_FORGET = 600.0
 LIVE_PACES = ((600, (3, 6)), (300, (6, 10)), (60, (10, 15)))  # peticiones restantes -> ventana del directo (s)
 LIVE_PAUSE_BELOW = 60      # con menos en TODAS las claves, el directo se pausa (el repaso final sigue)
 DAILY_PROVIDERS = ("groq",)  # cabeceras de peticiones por DIA: la politica de ventana del directo solo vale ahi
@@ -1491,7 +1499,8 @@ class KeyPool:
         if st is None:
             st = self.state[(key, family, model)] = {"remaining": None, "limit": None, "reset_at": None,
                                                      "retry_after": None, "blocked_until": 0.0, "last_request": 0.0,
-                                                     "not_before": 0.0, "used": 0}
+                                                     "not_before": 0.0, "used": 0, "pace": 1.0, "pace_at": 0.0,
+                                                     "pace_hold": 0.0}
         if st["reset_at"] and self.clock() >= st["reset_at"]:  # el dia del proveedor se renovo: se olvida lo gastado
             st.update(remaining=None, reset_at=None)
         return st
@@ -1550,12 +1559,22 @@ class KeyPool:
             spacing = RATE_SPACING.get(family, 0.0)
             if per_minute and st["limit"]:
                 spacing = max(spacing, min(RPM_MAX_SPACING, 60.0 / st["limit"]))
+            spacing = self._paced(st, spacing, now)
             slot = max(now, st["last_request"] + spacing, st["not_before"])
             if per_minute and st["remaining"] == 0 and st["reset_at"] and st["reset_at"] - now <= 60:
                 slot = max(slot, st["reset_at"])  # el minuto se renueva enseguida (un cupo por dia no se espera)
             if max_wait is None or slot - now <= max_wait:
                 st["last_request"] = slot
             return slot - now
+
+    @staticmethod
+    def _paced(st, spacing, now):
+        """El hueco entre peticiones con el ritmo aprendido de los 429 (ver PACE_UP)."""
+        if st["pace"] > 1.0 and now - st["pace_at"] > PACE_FORGET:
+            st["pace"] = 1.0
+        if st["pace"] <= 1.0:
+            return spacing
+        return min(spacing * st["pace"], max(spacing, RPM_MAX_SPACING))
 
     def note(self, key, family, status, headers, model=None):
         """Aprende de la respuesta: cabeceras x-ratelimit-*, retry-after y si la clave es valida. Devuelve una copia
@@ -1593,8 +1612,19 @@ class KeyPool:
                 else:  # 429 corto: la siguiente peticion con esta clave, no antes de lo que pide; sin decirlo, un
                     # respiro de RETRY_SIN_PLAZO para todas (las que van en paralelo tambien)
                     st["not_before"] = max(st["not_before"], now + (ra or RETRY_SIN_PLAZO))
+                    if now >= st["pace_hold"]:  # y las siguientes, mas espaciadas (ver PACE_UP)
+                        base = RATE_SPACING.get(family, 0.0)
+                        if st["limit"]:
+                            base = max(base, min(RPM_MAX_SPACING, 60.0 / st["limit"]))
+                        st["pace"] = min(PACE_MAX, max(1.0, st["pace"]) * PACE_UP)
+                        st["pace_at"], st["pace_hold"] = now, st["not_before"]
+                        if base:
+                            self.log(f"   {family}{f' ({model})' if model else ''}: un 429 con esta clave (otro "
+                                     f"consumidor): una petición cada {self._paced(st, base, now):.1f} s")
             elif status is not None and 200 <= int(status) < 300:
                 self.invalid.pop(key, None)
+                if st["pace"] > 1.0:
+                    st["pace"] = max(1.0, st["pace"] * PACE_DOWN)
                 if st["remaining"] is not None:
                     st["blocked_until"] = 0.0
             return dict(st)

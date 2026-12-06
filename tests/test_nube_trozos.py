@@ -196,6 +196,101 @@ class CupoTests(TempTree):
         self.assertTrue(all(g >= 0.25 for g in huecos), huecos)  # con el ritmo de siempre (0,3 s), no en rafaga
 
 
+class RitmoTras429Tests(TempTree):
+    """Un 429 corto (otro consumidor con la misma clave) alarga el hueco entre las peticiones siguientes de esa clave;
+    las respuestas buenas lo devuelven al de siempre. El Retry-After se sigue respetando."""
+    CFG = {"provider": "custom", "api_key": "clave_pruebas_0000000000"}
+    K = "clave_pruebas_0000000000"
+
+    def setUp(self):
+        super().setUp()
+        self.parte = os.path.join(self.data_dir, "parte.flac")
+        with open(self.parte, "wb") as f:
+            f.write(b"fLaC" + b"\0" * 64)
+
+    def pool(self):
+        pool = engines.KeyPool()
+        reloj = [1000.0]
+        pool.clock = lambda: reloj[0]
+        return pool, reloj
+
+    def hueco(self, pool, reloj):
+        """Segundos entre dos peticiones seguidas, una vez pasado cualquier plazo."""
+        reloj[0] += 100.0
+        pool.reserve(self.K, "whisper")
+        return pool.reserve(self.K, "whisper")
+
+    def test_tras_un_429_corto_las_siguientes_mas_espaciadas(self):
+        pool, reloj = self.pool()
+        base = self.hueco(pool, reloj)
+        self.assertAlmostEqual(base, engines.RATE_SPACING["whisper"])
+        pool.note(self.K, "whisper", 429, {"retry-after": "2"})
+        self.assertGreaterEqual(pool.wait_left(self.K, "whisper"), 1.99)  # el Retry-After, como siempre
+        self.assertAlmostEqual(self.hueco(pool, reloj), base * engines.PACE_UP)
+
+    def test_los_429_que_ya_iban_de_camino_no_lo_alargan_otra_vez(self):
+        pool, reloj = self.pool()
+        for _ in range(3):  # tres partes en paralelo reciben el 429 a la vez
+            pool.note(self.K, "whisper", 429, {"retry-after": "2"})
+        self.assertAlmostEqual(self.hueco(pool, reloj), engines.RATE_SPACING["whisper"] * engines.PACE_UP)
+
+    def test_las_buenas_lo_devuelven_al_de_siempre_y_tiene_tope(self):
+        pool, reloj = self.pool()
+        base = engines.RATE_SPACING["whisper"]
+        for _ in range(20):  # 429 tras 429 (cada uno despues del plazo del anterior): con tope
+            reloj[0] += 10.0
+            pool.note(self.K, "whisper", 429, {})
+        self.assertAlmostEqual(self.hueco(pool, reloj), base * engines.PACE_MAX)
+        for _ in range(200):
+            pool.note(self.K, "whisper", 200, {})
+        self.assertAlmostEqual(self.hueco(pool, reloj), base)
+        pool.note(self.K, "whisper", 429, {})
+        reloj[0] += engines.PACE_FORGET + 1  # sin 429 en un buen rato: el de siempre
+        self.assertAlmostEqual(self.hueco(pool, reloj), base)
+
+    def test_un_429_largo_no_cambia_el_ritmo(self):
+        pool, reloj = self.pool()
+        pool.note(self.K, "whisper", 429, {"retry-after": str(engines.ROTATE_RETRY_AFTER + 60)})
+        reloj[0] += engines.ROTATE_RETRY_AFTER + 100
+        self.assertAlmostEqual(self.hueco(pool, reloj), engines.RATE_SPACING["whisper"])
+
+    def compartida(self, partes=30):
+        """La transcripcion por partes (CloudEngine._post de verdad) contra un servicio doble con 20 peticiones por
+        minuto y clave, del que otro consumidor gasta 8 por minuto. Reloj falso: devuelve (429 recibidos, segundos)."""
+        cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
+        reloj = [0.0]
+        cloud.keys.clock = lambda: reloj[0]
+        otro = [i * 7.5 for i in range(400)]
+        aceptadas, n429 = [], [0]
+
+        def post(url, timeout, headers=None, data=None, files=None):
+            now = reloj[0]
+            ventana = sorted([t for t in aceptadas if now - 60 < t <= now]
+                             + [t for t in otro if now - 60 < t <= now])
+            reloj[0] += 1.0  # la subida
+            if len(ventana) >= 20:
+                n429[0] += 1
+                return Resp(429, {"retry-after": str(max(1, int(ventana[0] + 60 - now) + 1))})
+            aceptadas.append(now)
+            return Resp(200)
+
+        def wait(segundos, cancelled):
+            reloj[0] += max(0.0, segundos)
+
+        with mock.patch.object(engines.HTTP, "post", post), mock.patch.object(cloud, "_wait", wait), \
+                mock.patch.object(cloud, "endpoint", lambda cfg, key=None, model=None: ("http://x", {}, "m")):
+            for _ in range(partes):
+                cloud._post(self.CFG, self.parte, "es", "", lambda **kw: None, lambda: False, attempts=20)
+        return n429[0], reloj[0]
+
+    def test_con_otro_consumidor_de_la_misma_clave_menos_429(self):
+        with mock.patch.object(engines, "PACE_UP", 1.0):  # el ritmo fijo de antes
+            antes, t_antes = self.compartida()
+        ahora, t_ahora = self.compartida()
+        self.assertLessEqual(ahora, antes // 2, (ahora, antes))  # la mitad o menos
+        self.assertLess(t_ahora, t_antes * 1.10, (t_ahora, t_antes))  # y casi lo mismo en total
+
+
 # ----------------------------------------------------------------------------- 3: el repaso retomado no hace esperar
 
 class FondoTests(LiveJobs):
