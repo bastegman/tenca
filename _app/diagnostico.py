@@ -13,6 +13,17 @@ def masked(key):
     return (key[:4] + "…" + key[-4:]) if key and len(key) > 12 else ("••••" if key else "")
 
 
+def unicas(masks):
+    """Mascaras repetidas (dos claves que empiezan y acaban igual) distintas entre si: « (2)», « (3)»… desde la
+    segunda, para que al guardar cada fila vuelva a su clave (antes se fundian en la ultima). Lo que no es una
+    mascara (una clave nueva escrita) no se toca."""
+    out, n = [], {}
+    for m in masks:
+        n[m] = n.get(m, 0) + 1
+        out.append(m if n[m] == 1 or not ("…" in m or "•" in m) else f"{m} ({n[m]})")
+    return out
+
+
 KEY_LIKE = re.compile(r"\b(?:gsk|sk)[-_][A-Za-z0-9_-]{12,}")  # claves con prefijo gsk_... y sk-...
 
 

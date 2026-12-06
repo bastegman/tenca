@@ -1,0 +1,69 @@
+# -*- coding: utf-8 -*-
+"""Pulido del servidor (backlog P2/P3): claves con la misma máscara, ajustes previstos, explicar errores, subida del
+móvil rechazada, grabadora y emparejado de listas. Cada clase, un punto."""
+import os
+import shutil
+import tempfile
+import types
+import unittest
+from unittest import mock
+
+from support import engines, server  # noqa: F401  (support prepara sys.path)
+
+
+class MascarasRepetidasTests(unittest.TestCase):
+    """Dos claves adicionales que empiezan y acaban igual tienen la misma máscara: al guardar Ajustes (que devuelve
+    las máscaras de las guardadas) se fundían en la última. Ahora cada fila vuelve a su clave."""
+    K1 = "gsk_aaaaaaaaaa_misma_0000"
+    K2 = "gsk_bbbbbbbbbb_misma_0000"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="notas-mascaras-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.app = server.App.__new__(server.App)
+        self.app.settings = server.Store(os.path.join(self.tmp, "settings.json"), server.DEFAULT_SETTINGS)
+        self.app.config = lambda q: {}
+        self.app.settings.update(lambda d: d["cloud"].update(api_key="gsk_main_000000000"))
+
+    def guardadas(self):
+        return self.app.settings.get()["cloud"]["extra_keys"]
+
+    def mascaras(self):
+        self.app.jobs = types.SimpleNamespace(cloud=engines.CloudEngine(self.tmp), summary_ready=lambda: True)
+        self.app.hotkey = types.SimpleNamespace(ok=False, error=None)
+        with mock.patch.object(server, "ROOT", self.tmp):
+            return server.App.config(self.app, {})["cloud"]["extra_keys_by"]["groq"]
+
+    def test_misma_mascara_no_se_funden(self):
+        self.assertEqual(server.masked(self.K1), server.masked(self.K2))
+        self.app.save_settings({"cloud": {"extra_keys_by": {"groq": [self.K1, self.K2]}}})
+        self.assertEqual(self.guardadas(), [self.K1, self.K2])
+        m = self.mascaras()
+        self.assertEqual(len(set(m)), 2, m)  # distintas en la interfaz
+        self.assertTrue(all("…" in x for x in m))
+        # guardar otra cosa de Ajustes reenvía las máscaras: cada una sigue con su clave
+        self.app.save_settings({"cloud": {"extra_keys_by": {"groq": m}}})
+        self.assertEqual(self.guardadas(), [self.K1, self.K2])
+        # una página de antes manda la máscara sin numerar dos veces: tampoco se funden
+        mk = server.masked(self.K1)
+        self.app.save_settings({"cloud": {"extra_keys_by": {"groq": [mk, mk]}}})
+        self.assertEqual(self.guardadas(), [self.K1, self.K2])
+        # quitar la primera: se queda la segunda (antes, su máscara no casaba y se perdían las dos)
+        self.app.save_settings({"cloud": {"extra_keys_by": {"groq": [m[1]]}}})
+        self.assertEqual(self.guardadas(), [self.K2])
+
+    def test_lo_que_dejo_la_version_anterior(self):
+        # la versión anterior ya las fundió en disco (la última, dos veces): se enseñan y se conservan sin romperse
+        self.app.settings.update(lambda d: d["cloud"].update(extra_keys=[self.K2, self.K2]))
+        m = self.mascaras()
+        self.assertEqual(len(set(m)), 2, m)
+        self.app.save_settings({"cloud": {"extra_keys_by": {"groq": m + ["gsk_nueva_clave_00001111"]}}})
+        self.assertEqual(self.guardadas(), [self.K2, self.K2, "gsk_nueva_clave_00001111"])
+
+    def test_una_clave_nueva_repetida_no_se_numera(self):
+        self.app.save_settings({"cloud": {"extra_keys_by": {"groq": [self.K1, self.K1]}}})
+        self.assertEqual(self.guardadas(), [self.K1, self.K1])
+
+
+if __name__ == "__main__":
+    unittest.main()

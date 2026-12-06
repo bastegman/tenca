@@ -1829,6 +1829,38 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(err, [], (err, red))
         self.assertEqual(red, [], red)
 
+    def test_ajustes_claves_con_la_misma_mascara(self):
+        """Dos claves adicionales que empiezan y acaban igual: cada fila enseña una máscara distinta y, al guardar,
+        Ajustes manda las dos (el servidor ya no las funde en una)."""
+        k1, k2 = "gsk_aaaaaaaaaa_misma_0000", "gsk_bbbbbbbbbb_misma_0000"
+        self.api_post("/api/settings", {"cloud": {"extra_keys_by": {"groq": [k1, k2]}}})
+        self.addCleanup(self.api_post, "/api/settings", {"cloud": {"extra_keys_by": {"groq": []}}})
+        pg, errores, red = self.pagina()
+        cuerpos = []
+        pg.on("request", lambda r: cuerpos.append(r.post_data) if "/api/settings" in r.url and r.method == "POST"
+              else None)
+        pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
+        pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
+        pg.evaluate("S.config.procesado = 'api'")
+        pg.click("#btnSettings")
+        pg.click(".aj-nav [data-sec='avanzado']")
+        pg.wait_for_selector("#dkRows [data-mask]", state="attached", timeout=8000)
+        masks = pg.eval_on_selector_all("#dkRows [data-xkey]", "els => els.map(e => e.dataset.mask)")
+        self.assertEqual(len(masks), 2, masks)
+        self.assertNotEqual(masks[0], masks[1])
+        self.assertIn("(2)", pg.get_attribute("#dkRows .dk-row:nth-child(2) [data-xkey]", "placeholder"))
+        pg.click("#dkAdd")
+        pg.fill("#dkRows .dk-row:nth-child(3) [data-xkey]", "gsk_tercera_distinta_1234")
+        pg.press("#dkRows .dk-row:nth-child(3) [data-xkey]", "Tab")
+        pg.wait_for_function("api('/api/config').then(c => (c.cloud.extra_keys_by?.groq || []).length === 3)",
+                             timeout=8000)
+        enviado = [json.loads(b) for b in cuerpos if b and "extra_keys_by" in b][-1]
+        self.assertEqual(enviado["cloud"]["extra_keys_by"]["groq"][:2], masks)
+        self.assertEqual(len(set(pg.evaluate("api('/api/config')")["cloud"]["extra_keys_by"]["groq"])), 3)
+        pg.keyboard.press("Escape")
+        err, red = self.limpiar(errores, [r for r in red if "/api/settings" not in r])
+        self.assertEqual(err, [], (err, red))
+
     def test_ajustes_revision_2(self):
         """Revisión 2 de ajustes-uno: un texto que acaba en espacio dice «Guardado ✓», no «Guardado como «todo el
         texto»» (P1-A); quitar una clave guardada justo después de escribir otra la quita (las filas se ponen al día en
