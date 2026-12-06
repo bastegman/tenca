@@ -93,5 +93,24 @@ class ExplicarPorDefectoTests(unittest.TestCase):
             self.assertIsNone(r["accion"])
 
 
+class EmparejadoDeListasTests(unittest.TestCase):
+    """A igual puntuación, dos términos de una lista pesan más que el nombre de otra lista de otro proyecto (el
+    desempate por el nombre entero es para «Network» frente a «Network team»)."""
+
+    def test_dos_terminos_ganan_al_nombre_de_otra_lista(self):
+        import calendario
+        listas = [{"id": "Beta/Vocabulario/Network.txt", "project": "Beta", "name": "Network", "terms": []},
+                  {"id": "Gamma/Vocabulario/Redes.txt", "project": "Gamma", "name": "Redes",
+                   "terms": ["router", "switch"]}]
+        for orden in (listas, listas[::-1]):
+            self.assertEqual(calendario.suggest({"subject": "Network router switch"}, orden)["vocab"],
+                             "Gamma/Vocabulario/Redes.txt")
+        # y el nombre entero sigue desempatando entre nombres
+        nombres = [{"id": "Beta/Vocabulario/Network team.txt", "project": "Beta", "name": "Network team", "terms": []},
+                   {"id": "Gamma/Vocabulario/Network.txt", "project": "Gamma", "name": "Network", "terms": []}]
+        self.assertEqual(calendario.suggest({"subject": "Network review"}, nombres)["vocab"],
+                         "Gamma/Vocabulario/Network.txt")
+
+
 if __name__ == "__main__":
     unittest.main()

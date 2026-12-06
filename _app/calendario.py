@@ -1366,7 +1366,7 @@ def suggest(meeting, vocab_lists, min_score=2):
     nada de ninguna lista), va la General del proyecto y no la primera por orden alfabético; si alguna lista coincide
     por lo suyo (términos o nombre), gana la concreta, como antes. A igual puntuación manda, en este orden: que el
     asunto nombre el proyecto de la lista (una reunión de un cliente no se va a la lista de otro), lo que coincide de la
-    propia lista, su nombre entero y la General o la concreta según lo anterior.
+    propia lista, los términos de la lista, su nombre entero y la General o la concreta según lo anterior.
     """
     meeting = meeting or {}
     subject = " ".join(str(meeting.get("subject") or "").split())
@@ -1378,12 +1378,15 @@ def suggest(meeting, vocab_lists, min_score=2):
     best, best_key = None, None
     for i, v in enumerate(vocab_lists or []):
         por_nombre, entero = _por_nombre(v.get("name"), hay, crudo)
-        propio = _puntos(v.get("terms") or [], hay) + por_nombre
+        terminos = _puntos(v.get("terms") or [], hay)
+        propio = terminos + por_nombre
         k = fold(v.get("project") or "").strip()
         nombrado = len(k) >= 3 and k not in _GENERICOS and _esta(k, hay)
         score = propio + (2 if nombrado else 0)
         general = fold(v.get("name") or "").strip() == "general"
-        key = (score, nombrado, propio, entero, general if not propio else not general, -i)
+        # a igual puntuación, los términos de la lista antes que su nombre entero: el nombre de una lista no gana a
+        # dos términos de otra (de otro proyecto); «entero» desempata entre nombres («Network» / «Network team»)
+        key = (score, nombrado, propio, terminos, entero, general if not propio else not general, -i)
         if score >= min_score and (best_key is None or key > best_key):
             best, best_key = v, key
     participants, seen = [], set()
