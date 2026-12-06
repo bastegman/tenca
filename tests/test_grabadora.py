@@ -950,6 +950,7 @@ class TextosInterfazTests(unittest.TestCase):
         a = avisos({"sin_estado_s": 7.2})  # la grabadora atascada (una escritura bloqueada no lanza error)
         self.assertEqual((a[0]["id"], a[0]["texto"]), ("atascada", "La grabadora no contesta desde hace 7 s"))
         self.assertEqual(avisos({"sin_estado_s": 1.0}), [])
+        self.assertEqual(avisos({"sin_estado_s": 25.0, "atascada": True}), [])  # ya lo dice la franja de arriba
 
     def test_aviso_de_la_grabacion_cortada(self):
         pre = "const esc = s => String(s), nfc = s => s;\n"

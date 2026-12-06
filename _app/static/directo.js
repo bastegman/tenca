@@ -603,7 +603,8 @@ function directoAvisos(rec, d, mine) {
     out.push({ id: 'disco', texto: dm <= 15 ? `Quedan unos ${dm} min de disco para grabar` : `Caben unos ${dm} min más de grabación en el disco`,
       nota: dm <= 15 ? 'Libera espacio ya o la grabación se cortará.' : 'Si la reunión va a durar más, libera espacio.' });
   }
-  if (mine && rec && rec.sin_estado_s >= 5) {
+  // pasados 20 s (`atascada`) lo dice la franja de todas las vistas (app.js): aquí no se repite
+  if (mine && rec && rec.sin_estado_s >= 5 && !rec.atascada) {
     out.push({ id: 'atascada', texto: `La grabadora no contesta desde hace ${Math.round(rec.sin_estado_s)} s`,
       nota: 'Puede que no se esté grabando. ¿Graba en un disco de red o en OneDrive? Si sigue así, para y vuelve a grabar.' });
   }

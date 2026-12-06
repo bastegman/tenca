@@ -162,6 +162,43 @@ class GrabacionCortadaUI(unittest.TestCase):
         pg.unroute("**/api/rec/status*")
         self.assertEqual(self.errores, [])
 
+    def test_1d_escritura_colgada_un_solo_aviso_en_el_directo(self):
+        """En la reunión que se está grabando, el aviso del panel sale a los pocos segundos; cuando llega la franja de
+        todas las vistas (`atascada`), el del panel se quita: el mismo aviso no sale dos veces."""
+        self.poner(["vive"])
+        pg = self.pagina()
+        r = self.grabar(pg)
+        self.addCleanup(lambda: pg.evaluate("() => api('/api/rec/stop', {}).catch(() => null)"))
+        pg.wait_for_function("() => S.rec.recording", timeout=10000)
+        pg.evaluate("async p => { await refreshTree(true); go('a', p); }", r["path"])
+        pg.wait_for_selector("#lHero [data-lh-avisos]", state="attached", timeout=20000)
+        sin = {"s": 8.0, "atascada": False}
+
+        def estado(route):
+            resp = route.fetch()
+            body = resp.json()
+            body["sin_estado_s"], body["atascada"] = sin["s"], sin["atascada"]
+            route.fulfill(response=resp, json=body)
+        pg.route("**/api/rec/status*", estado)
+        panel = pg.locator("#lHero [data-aviso='atascada']")
+        franja = pg.locator("[data-franja='atascada']")
+        veces = "() => document.body.innerText.split('La grabadora no contesta').length - 1"
+        panel.wait_for(timeout=10000)  # a los 5 s, en el panel del directo
+        self.assertEqual(franja.count(), 0)
+        self.assertEqual(pg.evaluate(veces), 1)
+        sin.update(s=25.0, atascada=True)  # pasados 20 s: la franja (y el aviso de Windows)
+        franja.wait_for(timeout=10000)
+        panel.wait_for(state="detached", timeout=10000)
+        time.sleep(1.0)  # unos sondeos más: no vuelve
+        self.assertEqual(pg.evaluate(veces), 1)
+        self.assertEqual(panel.count(), 0)
+        self.captura(pg, "atascada_directo")
+        sin.update(s=0.2, atascada=False)  # vuelve a contestar: ninguno
+        franja.wait_for(state="detached", timeout=10000)
+        self.assertEqual(pg.evaluate(veces), 0)
+        pg.unroute("**/api/rec/status*")
+        self.assertEqual(self.errores, [])
+
     def test_2_sin_respuesta_franja_que_se_quita_sola(self):
         self.poner(["vive"])
         pg = self.pagina()
