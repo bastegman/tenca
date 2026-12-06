@@ -519,9 +519,13 @@ function renderLatido() {
   if (S.latido.fallos) S.latido.huboFallo = true;
   else if (S.latido.huboFallo) {  // vuelve a responder: fuera los avisos de error que decían que no (revisión 2, P2-4)
     S.latido.huboFallo = false;
+    // también «sigue sin responder» (de «Reabrir», data-latido); el que acaba de salir, no antes de AVISO_LEER_MS
     const no = esc(`${APP_NAME} no responde`);
-    const viejos = $$('#toasts .toast.pila').filter(t => (t.dataset.k || '').startsWith(no));
-    if (viejos.length) { viejos.forEach(t => t.remove()); pilaOrden(); }
+    const viejos = $$('#toasts .toast.pila').filter(t => (t.dataset.k || '').startsWith(no)).concat($$('#toasts .toast[data-latido]'));
+    viejos.forEach(t => setTimeout(() => {
+      if (S.latido.fallos || !t.isConnected) return;
+      t.remove(); pilaOrden();
+    }, Math.max(0, AVISO_LEER_MS - (Date.now() - (+t.dataset.t || 0)))));
   }
   franja('latido', caido ? `<span><b>${esc(APP_NAME)} no responde</b>${S.latido.grabando ? ': puede que no se esté grabando' : ''}</span>`
     + '<span class="sp"></span><button class="btn sm" type="button" data-franja-act="reabrir">Reabrir</button>' : '');
@@ -529,7 +533,7 @@ function renderLatido() {
 /* «Reabrir»: si el servidor contesta, se recarga la página; si no, se dice qué hacer (la ventana no puede abrirlo) */
 async function latidoReabrir() {
   try { await api('/api/rec/status', undefined, 3000); location.reload(); }
-  catch { toast(`${esc(APP_NAME)} sigue sin responder. Cierra esta ventana y vuelve a abrir ${esc(APP_NAME)} con el acceso directo del escritorio.`, 'err', null, true); }
+  catch { toast(`${esc(APP_NAME)} sigue sin responder. Cierra esta ventana y vuelve a abrir ${esc(APP_NAME)} con el acceso directo del escritorio.`, 'err', null, true).dataset.latido = '1'; }
 }
 /* Grabaciones cortadas (la grabadora terminó sin que nadie la parase) y recuperadas al arrancar: aviso que no caduca
    (se cierra con un clic), franja roja hasta cerrarla y, desde el servidor, aviso de Windows y el sonido de error.
@@ -3205,9 +3209,13 @@ function shutdownScreen() {
    Ajustes). El mismo aviso otra vez no se apila: queda el último.
    keep === true: tampoco caduca, siempre a la vista y fuera de la pila, y cualquier clic, ✕ incluida, hace lo suyo y
    lo cierra (la grabación cortada: su clic es «visto»; «quedan N min de disco»…). keep === false: un error que sí se
-   va solo, a los 9 s. Los demás avisos, a los 4 s. */
+   va solo, a los 9 s. Los demás avisos, a los 4 s.
+   estado === true: un error que dice cómo están las cosas y se vuelve a anunciar en cada carga («settings.json estaba
+   dañado»): en «Avisos» sale una vez, como los keep, y no «N veces».
+   «Tenca no responde» de una acción con el latido sano (el servidor contesta: fue esa petición) se va solo; si el
+   latido falló, se va al volver a responder (renderLatido), no antes de AVISO_LEER_MS. */
 const TOAST_X = '<button type="button" class="toast-x" aria-label="Cerrar este aviso" title="Cerrar">✕</button>';
-const PILA_MAX = 10, AVISOS_MAX = 20, AVISOS_CLAVE = 'tenca.avisos';
+const PILA_MAX = 10, AVISOS_MAX = 20, AVISOS_CLAVE = 'tenca.avisos', AVISO_LEER_MS = 5000;
 function avisosLista() {
   if (!S.avisos) { try { S.avisos = JSON.parse(sessionStorage.getItem(AVISOS_CLAVE) || '[]'); } catch { S.avisos = []; } }
   return S.avisos;
@@ -3254,13 +3262,16 @@ function pilaOrden() {
   mas.textContent = `${n} ${n === 1 ? 'aviso más' : 'avisos más'} · Ver en la Cola`;
   pila[pila.length - 1].before(mas);
 }
-function toast(html, kind = '', onclick, keep) {
-  const err = kind === 'err', fijo = keep === true || (err && keep !== false), box = $('#toasts');
-  if (err) { html += detalleInternoHtml(html); apuntarAviso(html, keep === true); }
+function toast(html, kind = '', onclick, keep, estado) {
+  const err = kind === 'err';
+  if (err && keep === undefined && !S.latido.fallos && html.startsWith(esc(`${APP_NAME} no responde`))) keep = false;
+  const fijo = keep === true || (err && keep !== false), box = $('#toasts');
+  if (err) { html += detalleInternoHtml(html); apuntarAviso(html, keep === true || estado === true); }
   if (fijo) $$('.toast.fijo', box).forEach(t => { if (t.dataset.k === html) t.remove(); });
   const el = document.createElement('div');
   el.className = 'toast ' + kind + (fijo ? ' fijo' : '') + (keep === true ? ' keep' : fijo ? ' pila' : '');
   el.dataset.k = html;
+  el.dataset.t = Date.now();
   el.innerHTML = html + (fijo ? TOAST_X : '');
   const quitar = () => { el.remove(); if (fijo) pilaOrden(); };
   el.onclick = e => {
@@ -3344,7 +3355,7 @@ async function init() {
     setConfig(await api('/api/config'));
     clearInterval(lento);
     if (otraVersion(S.config)) { main.innerHTML = otraVersionHtml(S.config); return; }
-    if (S.config.settings_broken) toast(settingsBrokenHtml(S.config.settings_broken), 'err', openSettings);
+    if (S.config.settings_broken) toast(settingsBrokenHtml(S.config.settings_broken), 'err', openSettings, undefined, true);
     const r = await api('/api/tree');
     S.version = r.version;
     indexTree(r.tree);
