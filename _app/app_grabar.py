@@ -693,20 +693,22 @@ class Grabar:
                 raise ApiError("No hay ninguna grabación en marcha.")
             secs = r.stop()
             self.rec = None
+            # la línea del micro y el informe, antes de soltar la reserva: suelta, la cola puede moverla o renombrarla
+            # y lo escrito después se quedaría en la ruta vieja
+            try:  # cuando hablo yo (micro por encima del audio del PC): sirve para etiquetar «Tu» sin biometria
+                tl = r.timeline()
+                if tl and os.path.isfile(r.path):
+                    voices.write_micro(voices.sidecar_path(r.path), tl)
+            except Exception:
+                log_exc()
+            if os.path.isfile(r.path):  # informe tecnico (punto 32): segundos, audio perdido y eco; antes de moverla
+                informe.grabacion(r.path, r.status, secs)
             self.jobs.claimed.discard(rel_of(r.path))
             self.cortes.cerrada(r.path)
         if getattr(r, "fatal", None):  # parada pedida, pero no se pudo escribir lo ultimo: se dice
             log(f"✖ Grabación parada a medias: {rel_of(r.path)} ({r.fatal})")
             cue("error")
             notify("✖ Grabación guardada a medias", r.fatal)
-        try:  # cuando hablo yo (micro por encima del audio del PC): sirve para etiquetar «Tu» sin biometria
-            tl = r.timeline()
-            if tl and os.path.isfile(r.path):
-                voices.write_micro(voices.sidecar_path(r.path), tl)
-        except Exception:
-            log_exc()
-        if os.path.isfile(r.path):  # informe tecnico (punto 32): segundos, audio perdido y eco; antes de moverla
-            informe.grabacion(r.path, r.status, secs)
         self.library.at = 0
         log(f"■ Grabación parada: {rel_of(r.path)} ({secs / 60:.1f} min)")
         # «Ya ha empezado «X» · Grabar · Ahora no»: durante SIGUIENTE_S, la reunión de ahora que no sea la grabada

@@ -428,6 +428,24 @@ class CorteServidorTests(TempTree):
         c = self.a.cortes.estado()[-1]
         self.assertEqual((c["sigue"], c["continuacion"]), (False, None))
 
+    def test_el_informe_se_escribe_antes_de_soltar_la_reunion(self):
+        # al soltar la reserva, la cola puede mover la reunión: su informe técnico ya tiene que estar junto a ella
+        import informe
+        self.ctl_(modos=["vive"])
+        r = self.start()
+        time.sleep(0.6)
+        cab = os.path.join(self.root, r["path"])
+        visto, a = [], self.a
+
+        class Reservas(set):
+            def discard(self, x):
+                if x == r["path"]:
+                    visto.append(os.path.isfile(informe.ruta_de(cab)))
+                return set.discard(self, x)
+        self.a.jobs.claimed = Reservas(self.a.jobs.claimed)
+        a.rec_stop({})
+        self.assertEqual(visto, [True])
+
     def test_parar_justo_al_morir_no_sigue(self):
         # revision 2, P3: «Parar» cuando el proceso ya no esta pero el corte aun no se ha apuntado
         self.ctl_(modos=["muere", "vive"])
