@@ -201,23 +201,56 @@ def esperar_salida(tope=None, exit_fn=os._exit):
     exit_fn(0)
 
 
-def shutdown(reason, exit_fn=os._exit):
+def _grabacion_cerrada_primero(a):
+    """Cerrar la consola: lo primero, la grabacion en curso (si la hay), con tope (CONSOLA_GRABACION_S, y Recorder.stop
+    la mata y cierra el WAV si no para sola). True si no habia o ha quedado cerrada a tiempo."""
+    hecho = []
+
+    def parar():
+        with a.rec_lock:
+            rec = a.rec
+            if rec and rec.alive():
+                rec.stop(timeout=CONSOLA_GRABACION_S)
+                if rec.alive():
+                    return
+        hecho.append(True)
+    _con_tope(parar, "parar la grabación", CONSOLA_GRABACION_S + 1.0)
+    return bool(hecho)
+
+
+def shutdown(reason, exit_fn=os._exit, consola=False):
     """Apagado ordenado (Ajustes > Apagar): medidor/grabadora, trabajos y procesos de Whisper, servidor HTTP, ventana
     y fin del proceso. recorder.py, worker.py y voices.py mueren solos al quedarse sin padre. No llamarlo desde el
     hilo que ejecuta serve_forever (SERVER.shutdown esperaria a si mismo). Cerrar la ventana y parar el servidor
-    tienen un tope (SALIDA_TOPE_S cada uno): el proceso termina aunque se queden colgados."""
+    tienen un tope (SALIDA_TOPE_S cada uno): el proceso termina aunque se queden colgados.
+    consola: se ha cerrado la consola (shutdown_consola) y Windows termina el proceso a los ~5 s: primero la grabacion
+    y, si ha quedado cerrada, el token (la sesion siguiente dira que termino bien); trabajos, medidor y destinos
+    despues, aunque no les de tiempo. Si la grabacion no se cierra a tiempo, el token se queda hasta que lo este."""
     if exit_fn is os._exit:  # (los tests llaman con otro exit_fn: no es un apagado de verdad del proceso)
         _APAGANDO.set()
         ultimo = threading.Timer(SALIDA_TOTAL_S, exit_fn, args=(0,))  # pase lo que pase aqui abajo
         ultimo.daemon = True
         ultimo.start()
     log(f"apagando ({reason})")
+    token_pendiente = True
+    if consola:
+        try:
+            cerrada = Handler.app is None or _grabacion_cerrada_primero(Handler.app)
+        except Exception:
+            log_exc()
+            cerrada = False
+        if cerrada:
+            remove_token(DATA_DIR, Handler.token)
+            token_pendiente = False
+        else:  # si Windows corta antes de cerrarla, la sesion siguiente dira que termino sin apagar: es verdad
+            log("   apagar: la grabación no se ha cerrado a tiempo; el token se borra cuando lo esté")
     try:
         if Handler.app is not None:
             Handler.app.shutdown_prepare()
     except Exception:
         log_exc()
-    remove_token(DATA_DIR, Handler.token)  # os._exit no pasa por atexit
+    if token_pendiente:
+        remove_token(DATA_DIR, Handler.token)  # os._exit no pasa por atexit
     try:  # el icono de la bandeja, antes de cerrar el log (window.destroy() lo repetiria sin efecto)
         if WINDOW is not None and getattr(WINDOW, "tray", None) is not None:
             WINDOW.tray.close()
@@ -236,7 +269,13 @@ def shutdown(reason, exit_fn=os._exit):
 
 
 CTRL_CLOSE_EVENT = 2  # se cierra la ventana de la consola (la X de Tenca.bat): Windows da 5 s y termina el proceso
+CONSOLA_GRABACION_S = 2.5  # al cerrar la consola, lo que se espera a que la grabadora pare sola (luego, se mata)
 _CONSOLA = [None]  # el manejador puesto (ctypes no debe soltarlo mientras viva el proceso)
+
+
+def shutdown_consola(reason, exit_fn=os._exit):
+    """El apagado al cerrar la consola (cierre_de_consola): shutdown() con la grabacion y el token primero."""
+    shutdown(reason, exit_fn, consola=True)
 
 
 def cierre_de_consola(evento, apagar=None):
@@ -250,7 +289,7 @@ def cierre_de_consola(evento, apagar=None):
         return True
     try:
         log("se cierra la consola: se apaga como desde Ajustes")
-        (apagar or shutdown)("consola cerrada")
+        (apagar or shutdown_consola)("consola cerrada")
     except Exception:
         log_exc()
     return True
