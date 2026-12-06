@@ -711,6 +711,56 @@ class VigiaTests(unittest.TestCase):
         self.assertEqual(tema_de(lambda: 1 / 0), ("Alfa · Migración", "Alfa/Vocabulario/Migración.txt"))
         self.assertEqual(tema_de(None), ("Alfa · Migración", "Alfa/Vocabulario/Migración.txt"))
 
+    def test_un_tema_plan_lento_no_para_al_vigilante(self):
+        """El cálculo del plan (el mismo que Ctrl+Alt+R) va fuera del hilo del vigilante: con uno lento, tic vuelve en
+        TEMA_PLAN_TOPE y el aviso sale después con el mismo texto (el tema del plan)."""
+        suelta = threading.Event()
+
+        def lento():
+            suelta.wait(5)
+            return "Beta › General"
+        v = calendario.Vigia()
+        with unittest.mock.patch.object(calendario, "TEMA_PLAN_TOPE", 0.2):
+            t0 = time.monotonic()
+            self.assertTrue(v.tic("Teams", False, {}, self.lectura, 8765, "/app", tema_plan=lento))
+            self.assertLess(time.monotonic() - t0, 1.0)
+        self.assertEqual(FakeProc.spawned, [])
+        self.assertTrue(v.abierto())  # ya decidido: no se abre otro ni el de «Ya ha empezado»
+        self.assertFalse(v.tic("Teams", False, {}, self.lectura, 8765, "/app", tema_plan=lento))
+        suelta.set()
+        for _ in range(100):
+            if FakeProc.spawned:
+                break
+            time.sleep(0.02)
+        self.assertEqual(len(FakeProc.spawned), 1)
+        cmd = FakeProc.spawned[0].cmd
+        self.assertEqual(cmd[cmd.index("--tema") + 1], "Beta › General")
+        self.assertTrue(v.abierto())
+        self.assertEqual(v.tipo, "llamada")
+
+    def test_si_ya_se_graba_o_cuelga_el_aviso_lento_no_sale(self):
+        for app, grabando in (("Teams", True), (None, False)):
+            with self.subTest(app=app, grabando=grabando):
+                FakeProc.spawned = []
+                suelta = threading.Event()
+                v = calendario.Vigia()
+                with unittest.mock.patch.object(calendario, "TEMA_PLAN_TOPE", 0.1):
+                    v.tic("Teams", False, {}, self.lectura, 8765, "/app",
+                          tema_plan=lambda: suelta.wait(5) and "Beta › General")
+                v.tic(app, grabando, {}, self.lectura, 8765, "/app")
+                self.assertFalse(v.abierto())
+                suelta.set()
+                time.sleep(0.3)
+                self.assertEqual(FakeProc.spawned, [])
+
+    def test_un_plan_colgado_no_tapa_los_avisos_siguientes(self):
+        v = calendario.Vigia()
+        with unittest.mock.patch.object(calendario, "TEMA_PLAN_TOPE", 0.05):
+            v.tic("Teams", False, {}, self.lectura, 8765, "/app", tema_plan=lambda: threading.Event().wait(2))
+        self.assertTrue(v.abierto())
+        with unittest.mock.patch.object(calendario, "TEMA_PLAN_MAX", 0.0):
+            self.assertFalse(v.abierto())
+
     def test_ajuste_apagado_y_lectura_que_falla(self):
         v = calendario.Vigia()
         self.assertFalse(v.tic("Teams", False, {"rec_aviso": False}, self.lectura, 8765, "/app"))
