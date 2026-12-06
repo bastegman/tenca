@@ -227,6 +227,18 @@ class BandejaTests(unittest.TestCase):
         with mock.patch.object(bandeja, "log_exc"):
             self.assertFalse(b3.balloon("t", "x", wait=5))
 
+    def test_globo_con_la_ventana_destruyendose_no_se_da_por_hecho(self):
+        """Una Form cuya ventana ya no existe dice InvokeRequired = False: no por eso es «el propio hilo»."""
+        pendientes = []
+        f = Form()
+
+        def begin(fn):
+            pendientes.append(fn)
+            f.InvokeRequired = False  # la ventana se destruye justo después de pedirlo: el turno no llega
+        f.BeginInvoke = begin
+        self.b.create(f)
+        self.assertFalse(self.b.balloon("t", "x", wait=0.2))
+
     def test_globo_pedido_desde_el_hilo_de_la_ventana_no_espera(self):
         pendientes = []
         f = Form()

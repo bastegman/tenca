@@ -243,10 +243,14 @@ class Bandeja:
                     st["salido"] = True
             finally:
                 hecho.set()
-        form = self.form
+        # antes de pedirlo: una Form cuya ventana ya se ha destruido tambien dice InvokeRequired = False
+        try:
+            en_su_hilo = not getattr(self.form, "InvokeRequired", False)
+        except Exception:
+            en_su_hilo = False
         if not self._invoke(show):
             return False
-        if not getattr(form, "InvokeRequired", False):
+        if en_su_hilo:
             return True
         if hecho.wait(GLOBO_ESPERA if wait is None else wait):
             return st["salido"]
