@@ -65,7 +65,7 @@ class CargaTests(unittest.TestCase):
         with mock.patch.object(carga, "memoria", return_value=None), mock.patch.object(carga, "cpu", return_value=None):
             self.assertIsNone(carga.ocupado())  # donde no se sabe (fuera de Windows), nunca se espera
 
-    @unittest.skipIf(sys.platform == "win32", "fuera de Windows")
+    @unittest.skipIf(sys.platform in ("win32", "darwin"), "fuera de Windows y macOS")
     def test_fuera_de_windows_no_mide(self):
         self.assertIsNone(carga.memoria())
         self.assertIsNone(carga.cpu(0))

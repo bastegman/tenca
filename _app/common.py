@@ -13,6 +13,7 @@ import traceback
 import unicodedata
 
 WINDOWS = sys.platform == "win32"  # grabadora, atajo global, papelera, avisos y Explorador son solo de Windows
+MAC = sys.platform == "darwin"  # macOS: lo propio del sistema va en los modulos mac_*.py
 # Nombre visible de la app («Notas» hasta el 31/10/2026, «Chuleta» hasta el 09/11/2026, «Tenca» desde entonces):
 # titulo de la ventana, mensajes, carpeta raiz y nombre del zip instalable, accesos directos. Centralizado aqui. Lo
 # que NO cambia con el, por compatibilidad con las instalaciones y los datos existentes: la carpeta _app, DATA_DIR
@@ -226,11 +227,20 @@ TOKEN_FILE = "sesion.token"
 TOKEN_HEADER = "X-Chuleta-Token"
 
 
+def datos_base():
+    """La carpeta de datos por defecto (rutas.DATA_DIR): %LOCALAPPDATA%\\AudiosApp, o ~/AudiosApp sin esa variable. En
+    macOS, ~/Library/Application Support/Tenca/datos (mac_sistema), salvo que haya LOCALAPPDATA (los tests la ponen
+    para aislar los datos)."""
+    if MAC and not os.environ.get("LOCALAPPDATA"):
+        import mac_sistema
+        return mac_sistema.datos_dir()
+    return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "AudiosApp")
+
+
 def data_dir_default():
     """La carpeta de datos de la copia que lanzo este proceso: CHULETA_DATOS (server.py la deja en el entorno para sus
-    procesos hijos, tambien con --data) o %LOCALAPPDATA%\\AudiosApp."""
-    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    return os.environ.get("CHULETA_DATOS") or os.path.join(base, "AudiosApp")
+    procesos hijos, tambien con --data) o la de por defecto (datos_base)."""
+    return os.environ.get("CHULETA_DATOS") or datos_base()
 
 
 def read_token(data_dir=None):
@@ -252,8 +262,8 @@ def local_opener():
 
 # ----------------------------------------------------------------------------- secretos (DPAPI)
 # API key de la nube y voces.json: cifrados con la Data Protection API de Windows (ambito usuario: solo esta cuenta
-# de Windows en este PC los descifra). Formato en disco: "dpapi:<base64>". Fuera de Windows no hay DPAPI: se guarda
-# "plain:<base64>" y se avisa en el log (solo desarrollo).
+# de Windows en este PC los descifra). Formato en disco: "dpapi:<base64>". En macOS, con una clave del Llavero y
+# AES-GCM (mac_secretos): "keychain:<base64>". En otros sistemas: "plain:<base64>", con aviso en el log (desarrollo).
 _PLAIN_WARNED = []
 
 
@@ -293,12 +303,16 @@ def _dpapi(data, encrypt):
         kernel32.LocalFree(out.pbData)
 
 
+SECRET_PREFIXES = ("dpapi:", "plain:", "keychain:")
+
+
 def is_protected(text):
-    return isinstance(text, str) and text.startswith(("dpapi:", "plain:"))
+    return isinstance(text, str) and text.startswith(SECRET_PREFIXES)
 
 
 def protect(data):
-    """bytes -> "dpapi:<base64>" (Windows, ambito usuario) o "plain:<base64>" (otros sistemas, con aviso)."""
+    """bytes -> "dpapi:<base64>" (Windows, ambito usuario), "keychain:<base64>" (macOS) o "plain:<base64>" (otros
+    sistemas, o si falla lo del sistema; con aviso)."""
     if isinstance(data, str):
         data = data.encode("utf-8")
     if WINDOWS:
@@ -308,6 +322,15 @@ def protect(data):
             if not _PLAIN_WARNED:
                 _PLAIN_WARNED.append(True)
                 log(f"   DPAPI no disponible ({e}): los secretos se guardan en claro (plain:base64)")
+            return "plain:" + base64.b64encode(data).decode("ascii")
+    if MAC and not os.environ.get("LOCALAPPDATA"):  # con LOCALAPPDATA (tests aislados: datos_base), nunca el Llavero
+        try:
+            import mac_secretos
+            return mac_secretos.proteger(data)
+        except (OSError, ImportError) as e:  # sin Llavero: como sin DPAPI, mejor guardar que perder los ajustes
+            if not _PLAIN_WARNED:
+                _PLAIN_WARNED.append(True)
+                log(f"   Llavero no disponible ({e}): los secretos se guardan en claro (plain:base64)")
             return "plain:" + base64.b64encode(data).decode("ascii")
     if not _PLAIN_WARNED:
         _PLAIN_WARNED.append(True)
@@ -326,4 +349,12 @@ def unprotect(text):
         if not WINDOWS:
             raise OSError("este secreto se cifro con DPAPI en Windows y aqui no se puede descifrar")
         return _dpapi(raw, False)
+    if kind == "keychain":
+        if not MAC:
+            raise OSError("este secreto se cifro con el Llavero de macOS y aqui no se puede descifrar")
+        try:
+            import mac_secretos
+            return mac_secretos.desproteger(raw)
+        except ImportError as e:  # sin keyring o cryptography: para quien llama, no se puede descifrar
+            raise OSError(f"sin el modulo del Llavero ({e})") from e
     return raw

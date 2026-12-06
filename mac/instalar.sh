@@ -10,9 +10,15 @@
 #                                            sha256, porque macOS ata los permisos de micrófono y audio del sistema al
 #                                            bundle exacto y los volvería a pedir
 #   ~/Library/Application Support/Tenca/     uv fijado (bin/uv), Python 3.12 de uv (python/), el entorno con el lock
-#                                            mac/requirements-mac.txt (venv/), arranque.py, version.txt y lanzador.txt
-#   ~/Tenca/_app                             el código de ese commit; se cambia entero de golpe. Las reuniones de
-#                                            ~/Tenca no se tocan nunca
+#                                            mac/requirements-mac.txt (venv/), arranque.py, desinstalar.sh,
+#                                            version.txt y lanzador.txt; los datos de la app van en datos/
+#   ~/Tenca/_app                             el código de ese commit (con su version.txt, «AAAA-MM-DD · sha», para
+#                                            Acerca de); se cambia entero de golpe. Las reuniones de ~/Tenca no se
+#                                            tocan nunca
+#   ~/Library/LaunchAgents/io.github.bastegman.tenca.plist
+#                                            arrancar Tenca oculta al iniciar sesión (open -g -j … --args --oculta); se
+#                                            carga en launchctl si aún no lo estaba, y macOS avisa «ítem de segundo
+#                                            plano añadido». Lo quita mac/desinstalar.sh
 # curl y uv no ponen el atributo de cuarentena a lo que descargan, así que macOS no pide «Abrir igualmente».
 #
 # Ganchos de prueba (variables de entorno):
@@ -20,7 +26,8 @@
 #                          tiene que traer una sola carpeta cuyo nombre acabe en el sha, como el de codeload
 #   TENCA_LANZADOR_ZIP     otro zip de Tenca.app en vez del mac/Tenca.app.zip del código descargado; va siempre con
 #   TENCA_LANZADOR_SHA256  su sha256, que se comprueba igual que el fijado
-#   TENCA_NO_ABRIR=1       no abre Tenca al acabar
+#   TENCA_NO_ABRIR=1       no abre Tenca al acabar (al cargar el LaunchAgent la primera vez, macOS la abre oculta)
+#   TENCA_SIN_LAUNCHCTL=1  escribe el LaunchAgent pero no llama a launchctl (no lo carga ni mira si está cargado)
 #   TENCA_PRUEBA_MACOS     versión de macOS que se finge (solo para probar los avisos y el suelo de versión)
 #
 # Todo el script va dentro de principal(), que se llama en la última línea: si la descarga se corta a medias, sh no
@@ -34,6 +41,7 @@ UV_SHA256_AARCH64=e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a863995
 UV_SHA256_X86_64=153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4
 PYTHON_VERSION=3.12
 LINEA='curl -fsSL https://raw.githubusercontent.com/bastegman/tenca/<sha>/mac/instalar.sh | sh -s -- <sha>'
+ETIQUETA=io.github.bastegman.tenca
 
 TRABAJO=
 
@@ -68,6 +76,61 @@ sha256_de() {
 descargar() {  # URL DESTINO
     # shellcheck disable=SC2086
     curl -fsSL --retry 3 --connect-timeout 30 $PROTOCOLOS -o "$2" "$1"
+}
+
+# La versión que enseña Ajustes > Acerca de (_app/version.txt, «AAAA-MM-DD · sha corto», como la del zip de Windows):
+# la que ya traiga el código o, si no trae (el tar de codeload no la lleva: está en .gitignore), la fecha de hoy.
+escribir_version() {  # CARPETA_APP SHA
+    [ -s "$1/version.txt" ] && return 0
+    printf '%s · %s\n' "$(date +%Y-%m-%d)" "${2%"${2#???????}"}" >"$1/version.txt"
+}
+
+escapar_xml() {
+    printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+}
+
+# «Arrancar al iniciar sesión»: un LaunchAgent del usuario que abre Tenca.app en segundo plano y sin ventana. Con
+# `open -g -j -a` (y no el Python a pelo) macOS la trata como la app, con sus permisos de micrófono y audio. Sin
+# KeepAlive: si el usuario la cierra, no vuelve. La ruta va expandida: launchd no expande ~ ni $HOME.
+escribir_launchagent() {  # RUTA_APP
+    AGENTES="$HOME/Library/LaunchAgents"
+    PLIST="$AGENTES/$ETIQUETA.plist"
+    APP_XML=$(escapar_xml "$1")
+    mkdir -p "$AGENTES" || return 1
+    {
+        printf '<?xml version="1.0" encoding="UTF-8"?>\n'
+        printf '%s %s\n' '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"' \
+            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+        printf '<plist version="1.0">\n<dict>\n'
+        printf '\t<key>Label</key>\n\t<string>%s</string>\n' "$ETIQUETA"
+        printf '\t<key>ProgramArguments</key>\n\t<array>\n'
+        for ARG in /usr/bin/open -g -j -a "$APP_XML" --args --oculta; do
+            printf '\t\t<string>%s</string>\n' "$ARG"
+        done
+        printf '\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n'
+        printf '\t<key>ProcessType</key>\n\t<string>Interactive</string>\n'
+        printf '\t<key>LimitLoadToSessionType</key>\n\t<string>Aqua</string>\n'
+        printf '</dict>\n</plist>\n'
+    } >"$PLIST.nuevo" && chmod 644 "$PLIST.nuevo" && mv -f "$PLIST.nuevo" "$PLIST" && return 0
+    rm -f "$PLIST.nuevo"
+    return 1
+}
+
+# Lo deja cargado en launchctl si aún no lo está (después, macOS lo carga en cada inicio de sesión). Al cargarlo,
+# RunAtLoad abre Tenca oculta en ese momento. Imprime «cargado», «ya-estaba», «sin-launchctl» o «fallo».
+cargar_launchagent() {
+    if [ "${TENCA_SIN_LAUNCHCTL:-}" = 1 ]; then
+        echo sin-launchctl
+        return 0
+    fi
+    DOMINIO="gui/$(id -u)"
+    if launchctl print "$DOMINIO/$ETIQUETA" >/dev/null 2>&1; then
+        echo ya-estaba
+    elif launchctl bootstrap "$DOMINIO" "$HOME/Library/LaunchAgents/$ETIQUETA.plist" >/dev/null 2>&1; then
+        echo cargado
+    else
+        echo fallo
+    fi
 }
 
 principal() {
@@ -256,6 +319,12 @@ principal() {
     # 5. arranque.py y el código (_app se prepara al lado y se cambia de golpe; las reuniones no se tocan)
     cp "$CODIGO/mac/arranque.py" "$SOPORTE/.arranque.py.nuevo" \
         && mv -f "$SOPORTE/.arranque.py.nuevo" "$SOPORTE/arranque.py" || falla "no he podido copiar arranque.py."
+    if [ -f "$CODIGO/mac/desinstalar.sh" ]; then
+        cp "$CODIGO/mac/desinstalar.sh" "$SOPORTE/.desinstalar.sh.nuevo" \
+            && mv -f "$SOPORTE/.desinstalar.sh.nuevo" "$SOPORTE/desinstalar.sh" \
+            || falla "no he podido copiar desinstalar.sh."
+    fi
+    escribir_version "$CODIGO/_app" "$SHA" || falla "no he podido escribir _app/version.txt."
     mkdir -p "$RAIZ" || falla "no puedo crear $RAIZ."
     rm -rf "${RAIZ:?}/.tenca-app-nuevo" "${RAIZ:?}/.tenca-app-viejo"
     mv "$CODIGO/_app" "$RAIZ/.tenca-app-nuevo" || falla "no he podido preparar el código en $RAIZ."
@@ -287,6 +356,11 @@ principal() {
     printf '%s\n' "$SHA" >"$SOPORTE/.version.txt.nuevo" \
         && mv -f "$SOPORTE/.version.txt.nuevo" "$SOPORTE/version.txt" || falla "no he podido escribir version.txt."
 
+    # 7. arrancar al iniciar sesión (se carga después de abrir Tenca, al final). Si no se puede (hay Macs con
+    #    ~/Library/LaunchAgents de root), Tenca funciona igual: se dice y se sigue
+    AL_INICIAR=1
+    escribir_launchagent "$APPS/Tenca.app" || AL_INICIAR=0
+
     limpiar
     TRABAJO=
     printf '\nTenca está instalada (versión %s).\n' "${SHA%"${SHA#???????}"}"
@@ -302,10 +376,26 @@ principal() {
         printf 'Esta actualización cambia el lanzador Tenca.app:\n'
         printf 'macOS te volverá a pedir los permisos de micrófono y audio del sistema.\n'
     fi
+    if [ "$AL_INICIAR" = 1 ]; then
+        printf 'Tenca se abrirá sola, sin ventana, al iniciar sesión (en la barra de menús). macOS lo avisa como\n'
+        printf '«ítem de segundo plano añadido»: se puede apagar en Ajustes del Sistema > General > Ítems de inicio.\n'
+    else
+        printf 'No he podido escribir en ~/Library/LaunchAgents: Tenca no se abrirá sola al iniciar sesión.\n'
+    fi
     printf 'Para actualizar, ejecuta la misma línea con el código (sha) de la versión nueva:\n'
     printf '  %s\n' "$LINEA"
+    if [ -f "$SOPORTE/desinstalar.sh" ]; then
+        printf 'Para desinstalarla (tus reuniones de ~/Tenca se quedan):\n'
+        printf '  sh ~/Library/"Application Support"/Tenca/desinstalar.sh\n'
+    fi
     if [ "${TENCA_NO_ABRIR:-}" != 1 ]; then
         open -a "$APPS/Tenca.app" || printf 'No he podido abrir Tenca: ábrela desde ~/Applications.\n'
+    fi
+    # después de abrirla: si el LaunchAgent se carga ahora, su `open -g -j` encuentra Tenca ya abierta
+    if [ "$AL_INICIAR" = 1 ]; then
+        case $(cargar_launchagent) in
+            fallo) printf 'El arranque al iniciar sesión quedará activo la próxima vez que inicies sesión.\n' ;;
+        esac
     fi
     return 0
 }

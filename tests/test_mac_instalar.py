@@ -10,7 +10,9 @@
   y, en POSIX, de verdad: mismo PID y la señal sigue ignorada en el servidor).
 - Solo en macOS y con TENCA_PRUEBA_INSTALAR=1: la instalación real (descarga uv y Python) con HOME en un temporal, el
   código desde un tar local con la carpeta nombrada como la de codeload y un Tenca.app falso; luego una actualización,
-  un cambio de lanzador y dos fallos que no deben tocar nada.
+  un cambio de lanzador, dos fallos que no deben tocar nada y la desinstalación (sin launchctl de verdad).
+- El LaunchAgent y la version.txt de _app (funciones de instalar.sh sueltas, con un HOME temporal y un launchctl falso
+  en el PATH) y mac/desinstalar.sh con un HOME temporal montado a mano (en macOS): nunca el launchctl de verdad.
 """
 import contextlib
 import hashlib
@@ -18,6 +20,7 @@ import importlib.util
 import io
 import json
 import os
+import plistlib
 import re
 import shutil
 import signal
@@ -34,6 +37,8 @@ from unittest import mock
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAC = os.path.join(REPO, "mac")
 INSTALAR = os.path.join(MAC, "instalar.sh")
+DESINSTALAR = os.path.join(MAC, "desinstalar.sh")
+ETIQUETA = "io.github.bastegman.tenca"
 ARRANQUE = os.path.join(MAC, "arranque.py")
 UV_SHA = {"aarch64": "e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d",
           "x86_64": "153e03197588204c04fc4c81cc4bafbfa4280222a385e4ee36a87aeec0ae63b4"}
@@ -110,8 +115,26 @@ class InstalarEstaticoTests(unittest.TestCase):
 
     def test_sin_herramientas_que_pidan_permisos_compilen_o_firmen(self):
         for palabra in ("sudo", "xattr", "codesign", "clang", "gcc", "cc", "xcrun", "swiftc", "spctl", "osascript",
-                        "installer", "launchctl"):
+                        "installer"):
             self.assertNotRegex(self.codigo, rf"(?<![\w.-]){palabra}(?![\w.-])", palabra)
+
+    def test_launchctl_solo_mira_y_carga_y_con_su_gancho(self):
+        """launchctl solo para mirar si el LaunchAgent está cargado y cargarlo (nunca load/unload/kickstart ni otro
+        dominio que el gui del usuario), dentro de cargar_launchagent, que con TENCA_SIN_LAUNCHCTL=1 no lo llama."""
+        usos = re.findall(r"(?<![\w.-])launchctl(?![\w.-])[^\n]*", self.codigo)
+        self.assertEqual(len(usos), 2, usos)
+        self.assertTrue(usos[0].startswith('launchctl print "$DOMINIO/$ETIQUETA"'), usos)
+        self.assertTrue(usos[1].startswith('launchctl bootstrap "$DOMINIO" "$HOME/Library/LaunchAgents/'), usos)
+        funcion = self.codigo[self.codigo.index("cargar_launchagent() {"):]
+        funcion = funcion[:funcion.index("\n}")]
+        self.assertIn('DOMINIO="gui/$(id -u)"', funcion)
+        self.assertLess(funcion.index("TENCA_SIN_LAUNCHCTL"), funcion.index("launchctl print"))
+        self.assertIn("TENCA_SIN_LAUNCHCTL", self.texto.split("LANZADOR_VERSION=1")[0])
+        # se carga después del open final: si su RunAtLoad abre Tenca, la encuentra ya abierta (reabrir)
+        principal = self.codigo[self.codigo.index("principal() {"):]
+        self.assertLess(principal.index('open -a "$APPS/Tenca.app"'), principal.index("$(cargar_launchagent)"))
+        self.assertLess(principal.index('escribir_launchagent "$APPS/Tenca.app"'), principal.index("limpiar\n"))
+        self.assertIn("ítem de segundo", self.texto[self.texto.index("principal() {"):])
 
     def test_no_escribe_fuera_del_home(self):
         raices = r"(Applications|Library|System|Users|Volumes|usr/local|opt|private|tmp|var|etc|cores)"
@@ -148,7 +171,7 @@ class InstalarEstaticoTests(unittest.TestCase):
         self.assertEqual([ln for ln in fuera if not permitidas.match(ln)], [])
 
     def test_arranque_py_y_scripts_sin_lineas_largas(self):
-        for ruta in (INSTALAR, os.path.join(MAC, "probar_instalar.sh")):
+        for ruta in (INSTALAR, DESINSTALAR, os.path.join(MAC, "probar_instalar.sh")):
             if os.path.exists(ruta):
                 largas = [n for n, ln in enumerate(leer(ruta).splitlines(), 1) if len(ln) > 120]
                 self.assertEqual(largas, [], ruta)
@@ -341,6 +364,8 @@ def hacer_tar(base, sha):
         partes = info.name.split("/")
         if "__pycache__" in partes or info.name.endswith(".pyc") or partes[-1] == ".DS_Store":
             return None
+        if partes[1:] in (["_app", "version.txt"], ["_app", "python.txt"]):  # en .gitignore: codeload no las trae
+            return None
         return info
 
     with tarfile.open(ruta, "w:gz") as tar:
@@ -367,6 +392,257 @@ def hacer_lanzador(base, marca):
     return zip_, sha256(zip_)
 
 
+def correr_funciones(script, llamada, env, *args):
+    """Las funciones de un script de mac/ sin su llamada final (`principal "$@" </dev/null`), y después `llamada`
+    con `args` como $1, $2…: para probar una pieza sin instalar nada."""
+    texto = leer(script)
+    cuerpo = texto[:texto.rindex('principal "$@" </dev/null')]
+    return subprocess.run(["sh", "-c", cuerpo + "\n" + llamada, "sh", *args], env=env, capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+
+
+LAUNCHCTL_FALSO = """#!/bin/sh
+# launchctl de mentira: apunta la llamada y contesta lo que digan LANZ_PRINT y LANZ_BOOT (códigos de salida)
+printf '%s\\n' "$*" >>"$LANZ_LOG"
+case $1 in
+    print) exit "${LANZ_PRINT:-1}" ;;
+    bootstrap) exit "${LANZ_BOOT:-0}" ;;
+    bootout) exit "${LANZ_BOOTOUT:-0}" ;;
+esac
+exit 64
+"""
+
+
+def launchctl_falso(base):
+    d = os.path.join(base, "bin-falso")
+    os.makedirs(d)
+    ruta = os.path.join(d, "launchctl")
+    with open(ruta, "w", encoding="utf-8") as f:
+        f.write(LAUNCHCTL_FALSO)
+    os.chmod(ruta, 0o755)
+    return d
+
+
+@unittest.skipUnless(POSIX and shutil.which("sh"), "hace falta sh")
+class LaunchAgentTests(unittest.TestCase):
+    """escribir_launchagent, cargar_launchagent y escribir_version de instalar.sh, sueltas, con un HOME temporal."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix="tenca-la-")
+        self.addCleanup(borrar, self.base)
+        self.home = os.path.join(self.base, "home con espacio")
+        os.makedirs(self.home)
+        self.log = os.path.join(self.base, "launchctl.log")
+        self.env = {"HOME": self.home, "PATH": launchctl_falso(self.base) + ":/usr/bin:/bin", "LANZ_LOG": self.log,
+                    "LANG": "C.UTF-8"}
+
+    def llamadas(self):
+        return leer(self.log).splitlines() if os.path.exists(self.log) else []
+
+    def test_plist_con_open_g_j_oculta_y_sin_keepalive(self):
+        app = os.path.join(self.home, "Applications", "Tenca & <otra>.app")  # la ruta, escapada en el XML
+        r = correr_funciones(INSTALAR, 'escribir_launchagent "$1"', self.env, app)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        plist = os.path.join(self.home, "Library", "LaunchAgents", ETIQUETA + ".plist")
+        self.assertEqual(os.listdir(os.path.dirname(plist)), [ETIQUETA + ".plist"])  # sin el .nuevo
+        with open(plist, "rb") as f:
+            d = plistlib.load(f)
+        self.assertEqual(d["Label"], ETIQUETA)
+        self.assertEqual(d["ProgramArguments"], ["/usr/bin/open", "-g", "-j", "-a", app, "--args", "--oculta"])
+        self.assertIs(d["RunAtLoad"], True)
+        self.assertNotIn("KeepAlive", d)
+        self.assertEqual(d["LimitLoadToSessionType"], "Aqua")
+        self.assertEqual(stat.S_IMODE(os.stat(plist).st_mode), 0o644)
+        self.assertEqual(self.llamadas(), [])  # escribirlo no llama a launchctl
+        if MAC_OS and shutil.which("plutil"):  # solo lee el fichero
+            p = subprocess.run(["plutil", "-lint", plist], capture_output=True, text=True, timeout=30)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        # otra vez, encima: lo deja igual (una actualización)
+        antes = leer(plist)
+        self.assertEqual(correr_funciones(INSTALAR, 'escribir_launchagent "$1"', self.env, app).returncode, 0)
+        self.assertEqual(leer(plist), antes)
+        # una carpeta LaunchAgents sin permiso de escritura: falla sin dejar el .nuevo (instalar.sh sigue y lo dice)
+        os.chmod(os.path.dirname(plist), 0o555)
+        self.addCleanup(os.chmod, os.path.dirname(plist), 0o755)
+        if os.access(os.path.dirname(plist), os.W_OK):
+            self.skipTest("root escribe igual")
+        r = correr_funciones(INSTALAR, 'escribir_launchagent "$1"', self.env, app)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(os.listdir(os.path.dirname(plist)), [ETIQUETA + ".plist"])
+        self.assertIn('escribir_launchagent "$APPS/Tenca.app" || AL_INICIAR=0', leer(INSTALAR))
+
+    def test_carga_solo_si_no_estaba(self):
+        uid = str(os.getuid())
+        plist = os.path.join(self.home, "Library", "LaunchAgents", ETIQUETA + ".plist")
+        casos = (({"LANZ_PRINT": "1", "LANZ_BOOT": "0"}, "cargado",
+                  [f"print gui/{uid}/{ETIQUETA}", f"bootstrap gui/{uid} {plist}"]),
+                 ({"LANZ_PRINT": "0"}, "ya-estaba", [f"print gui/{uid}/{ETIQUETA}"]),
+                 ({"LANZ_PRINT": "1", "LANZ_BOOT": "5"}, "fallo",
+                  [f"print gui/{uid}/{ETIQUETA}", f"bootstrap gui/{uid} {plist}"]),
+                 ({"TENCA_SIN_LAUNCHCTL": "1"}, "sin-launchctl", []))
+        for extra, salida, llamadas in casos:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self.log)
+            r = correr_funciones(INSTALAR, "cargar_launchagent", dict(self.env, **extra))
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, salida), (extra, r.stderr))
+            self.assertEqual(self.llamadas(), llamadas, extra)
+
+    def test_version_de_app(self):
+        app = os.path.join(self.base, "_app")
+        os.makedirs(app)
+        r = correr_funciones(INSTALAR, 'escribir_version "$1" "$2"', self.env, app, SHA_A)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(leer(os.path.join(app, "version.txt")), time.strftime("%Y-%m-%d") + " · 0123456\n")
+        with open(os.path.join(app, "version.txt"), "w", encoding="utf-8") as f:
+            f.write("2026-12-01 · abcdef0\n")  # la que trae el código (un zip) manda
+        self.assertEqual(correr_funciones(INSTALAR, 'escribir_version "$1" "$2"', self.env, app, SHA_B).returncode, 0)
+        self.assertEqual(leer(os.path.join(app, "version.txt")), "2026-12-01 · abcdef0\n")
+        # la que lee Acerca de: la primera línea
+        sys.path.insert(0, os.path.join(REPO, "_app"))
+        try:
+            import rutas
+            with mock.patch.object(rutas, "VERSION_FILE", os.path.join(app, "version.txt")):
+                self.assertEqual(rutas.version_file(), "2026-12-01 · abcdef0")
+        finally:
+            sys.path.remove(os.path.join(REPO, "_app"))
+
+
+class DesinstalarEstaticoTests(unittest.TestCase):
+    def setUp(self):
+        self.texto = leer(DESINSTALAR)
+        self.codigo = "\n".join(lineas_de_codigo(self.texto))
+
+    def test_nunca_borra_las_reuniones(self):
+        borrados = re.findall(r"(?:rm -rf|quitar) [^\n]*", self.codigo)
+        self.assertTrue(borrados)
+        for b in borrados:
+            self.assertNotRegex(b, r'"\$RAIZ"\s*$|"\$HOME/Tenca"\s*$|~/Tenca\s*$', b)
+            self.assertNotIn("$RAIZ/*", b)
+        self.assertIn('quitar "$RAIZ/_app"', self.codigo)
+        self.assertIn('rmdir "$RAIZ"', self.codigo)  # solo si ya está vacía
+        self.assertEqual(re.findall(r"rm -rf [^\n]*", self.codigo), ['rm -rf "${1:?}" 2>/dev/null'])
+
+    def test_launchctl_solo_su_etiqueta_y_con_gancho(self):
+        usos = re.findall(r"(?<![\w.-])launchctl(?![\w.-])[^\n]*", self.codigo)
+        self.assertEqual([u.split()[1] for u in usos], ["print", "bootout"])
+        self.assertTrue(all('"$DOMINIO/$ETIQUETA"' in u for u in usos), usos)
+        self.assertIn("ETIQUETA=io.github.bastegman.tenca", self.codigo)
+        self.assertIn('[ "${TENCA_SIN_LAUNCHCTL:-}" = 1 ] && return 0', self.codigo)
+
+    @unittest.skipUnless(POSIX and shutil.which("sh"), "hace falta sh")
+    def test_descarga_el_launchagent_solo_si_esta_cargado(self):
+        """descargar_launchagent suelta, con un launchctl falso en el PATH (principal fija el PATH del sistema: las
+        pruebas del script entero van siempre con TENCA_SIN_LAUNCHCTL=1)."""
+        base = tempfile.mkdtemp(prefix="tenca-bootout-")
+        self.addCleanup(borrar, base)
+        log = os.path.join(base, "launchctl.log")
+        env = {"HOME": base, "PATH": launchctl_falso(base) + ":/usr/bin:/bin", "LANZ_LOG": log}
+        uid = os.getuid()
+        for extra, llamadas in (({"LANZ_PRINT": "0"}, [f"print gui/{uid}/{ETIQUETA}", f"bootout gui/{uid}/{ETIQUETA}"]),
+                                ({"LANZ_PRINT": "1"}, [f"print gui/{uid}/{ETIQUETA}"]),
+                                ({"LANZ_PRINT": "0", "LANZ_BOOTOUT": "5"},
+                                 [f"print gui/{uid}/{ETIQUETA}", f"bootout gui/{uid}/{ETIQUETA}"]),
+                                ({"TENCA_SIN_LAUNCHCTL": "1", "LANZ_PRINT": "0"}, [])):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(log)
+            r = correr_funciones(DESINSTALAR, "descargar_launchagent", dict(env, **extra))
+            self.assertEqual(r.returncode, 0, (extra, r.stderr))
+            self.assertEqual(leer(log).splitlines() if os.path.exists(log) else [], llamadas, extra)
+            self.assertEqual("no he podido descargar" in r.stdout, extra.get("LANZ_BOOTOUT") == "5")
+
+    def test_sh_posix_y_todo_dentro_de_principal(self):
+        self.assertTrue(self.texto.startswith("#!/bin/sh\n"))
+        self.assertEqual([ln for ln in self.texto.splitlines() if ln.strip()][-1], 'principal "$@" </dev/null')
+        for patron in (r"\[\[", r"\bfunction\b", r"\blocal\b", r"\$'", r"<<<", r"pipefail", r"\[ [^]]*=="):
+            self.assertEqual(re.findall(patron, self.codigo), [], patron)
+        for palabra in ("sudo", "osascript", "security", "killall", "pkill"):
+            self.assertNotRegex(self.codigo, rf"(?<![\w.-]){palabra}(?![\w.-])", palabra)
+        if POSIX and shutil.which("sh"):
+            r = subprocess.run(["sh", "-n", DESINSTALAR], capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_instalar_lo_copia_a_soporte(self):
+        instalar = leer(INSTALAR)
+        self.assertIn('cp "$CODIGO/mac/desinstalar.sh" "$SOPORTE/.desinstalar.sh.nuevo"', instalar)
+        self.assertIn('sh ~/Library/"Application Support"/Tenca/desinstalar.sh', instalar)
+
+
+@unittest.skipUnless(MAC_OS, "desinstalar.sh solo corre en macOS")
+class DesinstalarTests(unittest.TestCase):
+    """mac/desinstalar.sh con un HOME temporal montado como lo deja instalar.sh y un launchctl falso."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix="tenca-des-")
+        self.addCleanup(borrar, self.base)
+        self.home = os.path.join(self.base, "home")
+        h = self.home
+        self.soporte = os.path.join(h, "Library", "Application Support", "Tenca")
+        self.reunion = os.path.join(h, "Tenca", "Reunión 1", "notas.txt")
+        self.datos = os.path.join(self.soporte, "datos", "settings.json")
+        for f in (os.path.join(h, "Applications", "Tenca.app", "Contents", "MacOS", "Tenca"),
+                  os.path.join(h, "Applications", "Otra.app", "Contents", "Info.plist"),
+                  os.path.join(h, "Library", "LaunchAgents", ETIQUETA + ".plist"),
+                  os.path.join(h, "Library", "LaunchAgents", "com.otro.plist"),
+                  os.path.join(h, "Library", "Logs", "Tenca", "arranque.log"),
+                  os.path.join(self.soporte, "bin", "uv"), os.path.join(self.soporte, "venv", "bin", "python3"),
+                  os.path.join(self.soporte, "arranque.py"), os.path.join(self.soporte, "version.txt"),
+                  os.path.join(self.soporte, ".instalando.abc", "x"), self.datos,
+                  os.path.join(h, "Tenca", "_app", "server.py"), os.path.join(h, "Tenca", "_app", "static", "a.js"),
+                  self.reunion, os.path.join(h, "Tenca", "suelto.md")):
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            with open(f, "w", encoding="utf-8") as fh:
+                fh.write("no tocar\n" if "Tenca" in f and "_app" not in f else "x\n")
+        shutil.copy(DESINSTALAR, os.path.join(self.soporte, "desinstalar.sh"))  # se borra a sí mismo
+        os.chmod(os.path.join(self.soporte, "venv", "bin"), 0o555)  # una carpeta sin permiso de escritura
+        # el script fija PATH=/usr/bin:/bin:…: un launchctl falso no se usaría, así que siempre sin launchctl
+        self.env = {"HOME": h, "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TENCA_SIN_LAUNCHCTL": "1"}
+
+    def correr(self, *args, script=None, **extra):
+        return subprocess.run(["sh", script or os.path.join(self.soporte, "desinstalar.sh"), *args],
+                              env=dict(self.env, **extra), capture_output=True, text=True, encoding="utf-8",
+                              timeout=60)
+
+    def test_quita_la_app_y_deja_reuniones_y_datos(self):
+        r = self.correr()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        h = self.home
+        self.assertEqual(os.listdir(os.path.join(h, "Applications")), ["Otra.app"])
+        self.assertEqual(os.listdir(os.path.join(h, "Library", "LaunchAgents")), ["com.otro.plist"])
+        self.assertFalse(os.path.exists(os.path.join(h, "Library", "Logs", "Tenca")))
+        self.assertEqual(os.listdir(self.soporte), ["datos"])
+        self.assertEqual(leer(self.datos), "no tocar\n")
+        self.assertEqual(sorted(os.listdir(os.path.join(h, "Tenca"))), ["Reunión 1", "suelto.md"])
+        self.assertEqual(leer(self.reunion), "no tocar\n")
+        self.assertIn("siguen en ~/Tenca", r.stdout)
+        self.assertIn("--borrar-datos", r.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.soporte, "desinstalar.sh")))  # se ha borrado a sí mismo
+        # otra vez (la copia del repo): no queda nada que quitar y no falla
+        r = self.correr(script=DESINSTALAR)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_con_borrar_datos(self):
+        r = self.correr("--borrar-datos")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(self.soporte))
+        self.assertEqual(leer(self.reunion), "no tocar\n")
+        self.assertIn("También se han borrado", r.stdout)
+
+    def test_sin_reuniones_quita_la_carpeta_vacia(self):
+        shutil.rmtree(os.path.join(self.home, "Tenca", "Reunión 1"))
+        os.remove(os.path.join(self.home, "Tenca", "suelto.md"))
+        r = self.correr()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "Tenca")))
+        self.assertNotIn("siguen en ~/Tenca", r.stdout)
+
+    def test_opcion_desconocida_no_toca_nada(self):
+        r = self.correr("--todo")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no conozco la opción", r.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.home, "Tenca", "_app", "server.py")))
+        self.assertTrue(os.path.isdir(os.path.join(self.home, "Applications", "Tenca.app")))
+
+
 @unittest.skipUnless(MAC_OS and os.environ.get("TENCA_PRUEBA_INSTALAR") == "1",
                      "instalación real: solo en macOS y con TENCA_PRUEBA_INSTALAR=1 (descarga uv y Python)")
 class InstalacionRealTests(unittest.TestCase):
@@ -390,7 +666,7 @@ class InstalacionRealTests(unittest.TestCase):
         def instalar(sha, tar, zip_, sha_zip, concha="/bin/sh"):
             env = {k: v for k, v in os.environ.items() if not k.startswith(("TENCA_", "UV_", "PYTHON", "VIRTUAL_ENV"))}
             env.update(HOME=home, TENCA_NO_ABRIR="1", TENCA_TARBALL_URL="file://" + tar, TENCA_LANZADOR_ZIP=zip_,
-                       TENCA_LANZADOR_SHA256=sha_zip)
+                       TENCA_LANZADOR_SHA256=sha_zip, TENCA_SIN_LAUNCHCTL="1")
             t0 = time.monotonic()
             r = subprocess.run([concha, INSTALAR, sha], env=env, capture_output=True, text=True, encoding="utf-8",
                                timeout=1800)
@@ -428,10 +704,15 @@ class InstalacionRealTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(codigo, "server.py")))
         self.assertEqual(leer(reunion), "no tocar\n")
         self.assertEqual(sorted(os.listdir(home)), ["Applications", "Library", "Tenca"])
-        self.assertEqual(os.listdir(os.path.join(home, "Library")), ["Application Support"])
+        self.assertEqual(sorted(os.listdir(os.path.join(home, "Library"))), ["Application Support", "LaunchAgents"])
         self.assertEqual(sorted(os.listdir(soporte)),
-                         ["arranque.py", "bin", "lanzador.txt", "python", "venv", "version.txt"])
+                         ["arranque.py", "bin", "desinstalar.sh", "lanzador.txt", "python", "venv", "version.txt"])
         self.assertEqual(sorted(os.listdir(os.path.join(home, "Tenca"))), ["Reunión 1", "_app"])
+        self.assertEqual(leer(os.path.join(codigo, "version.txt")), time.strftime("%Y-%m-%d") + " · 0123456\n")
+        with open(os.path.join(home, "Library", "LaunchAgents", ETIQUETA + ".plist"), "rb") as f:
+            self.assertEqual(plistlib.load(f)["ProgramArguments"],
+                             ["/usr/bin/open", "-g", "-j", "-a", app, "--args", "--oculta"])
+        self.assertIn("ítem de segundo plano", r.stdout)
         for ruta in (app, exe, os.path.realpath(python)):  # curl, ditto y uv no ponen cuarentena
             q = subprocess.run(["xattr", "-p", "com.apple.quarantine", ruta], capture_output=True, text=True)
             self.assertNotEqual(q.returncode, 0, f"{ruta} en cuarentena: {q.stdout}")
@@ -466,7 +747,20 @@ class InstalacionRealTests(unittest.TestCase):
         self.assertIn("no es el del commit", r.stderr)
         self.assertEqual((foto(exe), os.stat(codigo).st_ino, leer(os.path.join(soporte, "version.txt"))), antes)
         self.assertEqual(sorted(os.listdir(soporte)),
-                         ["arranque.py", "bin", "lanzador.txt", "python", "venv", "version.txt"])
+                         ["arranque.py", "bin", "desinstalar.sh", "lanzador.txt", "python", "venv", "version.txt"])
+
+        # 6. desinstalar (sin launchctl): las reuniones y datos/ se quedan
+        os.makedirs(os.path.join(soporte, "datos"))
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("TENCA_", "UV_"))}
+        env.update(HOME=home, TENCA_SIN_LAUNCHCTL="1")
+        r = subprocess.run(["/bin/sh", os.path.join(soporte, "desinstalar.sh")], env=env, capture_output=True,
+                           text=True, encoding="utf-8", timeout=600)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(os.listdir(soporte), ["datos"])
+        self.assertEqual(os.listdir(os.path.join(home, "Tenca")), ["Reunión 1"])
+        self.assertEqual(leer(reunion), "no tocar\n")
+        self.assertFalse(os.path.exists(app))
+        self.assertEqual(os.listdir(os.path.join(home, "Library", "LaunchAgents")), [])
 
 
 if __name__ == "__main__":

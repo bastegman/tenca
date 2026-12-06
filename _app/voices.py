@@ -1319,7 +1319,7 @@ class Voices:
             path = path + ".bak"
         try:
             raw = read_text(path).strip()
-            text = unprotect(raw).decode("utf-8") if raw.startswith(("dpapi:", "plain:")) else raw
+            text = unprotect(raw).decode("utf-8") if raw.startswith(("dpapi:", "plain:", "keychain:")) else raw
             saved = json.loads(text)
             if not isinstance(saved, dict) or not isinstance(saved.get("personas"), list):
                 raise ValueError("formato desconocido")

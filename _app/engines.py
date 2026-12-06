@@ -2324,6 +2324,7 @@ class AgenteLocal:
     tipo = label = ""
     exe_names = ()
     win_paths = ()      # (variable de entorno, ruta relativa con comodines) de sus instaladores en Windows
+    mac_paths = ()      # rutas fijas en macOS (con ~): una app abierta por Finder o launchd no hereda el PATH del shell
     # la copia que trae la extension de un editor (respaldo si no hay programa suelto): id de la extension y ruta del
     # ejecutable dentro de su carpeta
     ext_id = ""
@@ -2361,6 +2362,10 @@ class AgenteLocal:
             for p in sorted(glob.glob(os.path.join(base, rel)), reverse=True):
                 if os.path.isfile(p):
                     return p
+        for p in (cls.mac_paths if sys.platform == "darwin" else ()):
+            p = os.path.expanduser(p)
+            if os.path.isfile(p) and os.access(p, os.X_OK):
+                return p
         return cls.find_extension()
 
     @classmethod
@@ -2581,6 +2586,8 @@ class ClaudeCode(AgenteLocal):
                  ("LOCALAPPDATA", os.path.join("Microsoft", "WinGet", "Packages", "Anthropic.ClaudeCode_*",
                                                "claude.exe")),  # winget sin enlace (sin modo desarrollador)
                  ("APPDATA", os.path.join("npm", "claude.cmd")))  # npm
+    # instalador nativo (enlace a ~/.local/share/claude/versions/…), Homebrew en Apple silicon y en Intel o npm
+    mac_paths = ("~/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude")
     ext_id = "anthropic.claude-code"  # la extension de VS Code (y Cursor, Windsurf…) trae su propia copia
     ext_bin = ("resources", "native-binary", "claude.exe" if _NT else "claude")
 
@@ -2801,7 +2808,8 @@ class ClaudeCode(AgenteLocal):
 
     def _de_editor(self):
         """La copia de una extension (VS Code…), o None: entonces no hay `claude` en PowerShell y la sesion se inicia
-        en el panel de Claude Code del editor (comparten la sesion: %USERPROFILE%\\.claude\\.credentials.json)."""
+        en el panel de Claude Code del editor (comparten la sesion: %USERPROFILE%\\.claude\\.credentials.json en
+        Windows; en macOS la guarda Claude Code en el Llavero, y Tenca no la toca)."""
         o = getattr(self, "origen_ruta", None) or ""
         return o[len(self.label) + 4:] if o.startswith(self.label + " de ") else None
 

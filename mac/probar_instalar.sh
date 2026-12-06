@@ -7,12 +7,17 @@
 # 1. tar del commit (git archive con la carpeta tenca-<GITHUB_SHA>, como el de codeload) y Tenca.app construido aquí
 #    con mac/construir_app.sh (universal2, firma ad-hoc);
 # 2. la línea de instalación tal cual (curl … | sh -s -- <sha>), con el tar y el zip por los ganchos de prueba;
+# 2b. el LaunchAgent de «arrancar al iniciar sesión»: cargado en launchctl, y su `open -g -j … --args --oculta` (que
+#    RunAtLoad lanza al cargarlo) ha abierto Tenca, con --oculta en los argumentos del servidor; se cierra con quit;
 # 3. estructura instalada, codesign --verify del lanzador y las ruedas del entorno contra el lock;
 # 4. humo: open -a, el servidor contesta HTTP y el árbol de procesos es lanzador (Tenca) -> python; reabrir (SIGUSR1,
 #    que arranque.py ignora) no lo mata; quit por Apple Event y terminan los dos procesos;
-# 5. actualización encima: _app nuevo, el lanzador intacto (mismo inodo y mtime) y las reuniones sin tocar.
+# 5. actualización encima: _app nuevo, el lanzador intacto (mismo inodo y mtime) y las reuniones sin tocar;
+# 6. desinstalar (desinstalar.sh de la carpeta de soporte): LaunchAgent descargado y borrado, la app y _app fuera, las
+#    reuniones y datos/ en su sitio.
 # Imprime cada paso; si algo falla, vuelca ~/Library/Logs/Tenca/* y el server.log de los datos.
 # Los procesos se miran con `ps -o pid=,ppid=,comm=`: nunca la línea entera de argumentos (puede llevar el entorno).
+# tiene_oculta lee los argumentos del servidor (KERN_PROCARGS2) solo para contestar «si» o «no».
 
 set -u
 if [ "${GITHUB_ACTIONS:-}" != true ]; then
@@ -28,6 +33,8 @@ APP="$HOME/Applications/Tenca.app"
 EXE="$APP/Contents/MacOS/Tenca"
 REUNION="$HOME/Tenca/Reunión de prueba/notas.txt"
 PUERTO=8765  # el de _app/api.py (HOST, PORT)
+ETIQUETA=io.github.bastegman.tenca
+PLIST="$HOME/Library/LaunchAgents/$ETIQUETA.plist"
 FALLOS=0
 LANZ_PID=
 PY_PID=
@@ -79,6 +86,41 @@ buscar_procesos() {
     [ -n "$PY_PID" ]
 }
 
+# «si» si el proceso PID lleva --oculta entre sus argumentos (no su entorno), «no» si no, «error» si no se puede leer
+tiene_oculta() {
+    "$SOPORTE/venv/bin/python3" - "$1" <<'PY'
+import ctypes
+import struct
+import sys
+
+libc = ctypes.CDLL(None)
+mib = (ctypes.c_int * 3)(1, 49, int(sys.argv[1]))  # CTL_KERN, KERN_PROCARGS2, pid
+n = ctypes.c_size_t(1 << 16)
+buf = ctypes.create_string_buffer(n.value)
+if libc.sysctl(mib, 3, buf, ctypes.byref(n), None, 0) != 0:
+    print("error")
+    sys.exit(0)
+raw = buf.raw[:n.value]
+argc = struct.unpack("i", raw[:4])[0]
+resto = raw[4:]
+resto = resto[resto.index(b"\0"):].lstrip(b"\0")  # la ruta del ejecutable y su relleno
+print("si" if b"--oculta" in resto.split(b"\0")[:argc] else "no")
+PY
+}
+
+# cierra Tenca con un Apple Event quit y espera a que terminen lanzador y servidor (20 s cada cosa)
+cerrar_con_quit() {
+    local osa fin
+    osascript -e 'quit app "Tenca"' &
+    osa=$!
+    fin=$((SECONDS + 20))
+    while kill -0 "$osa" 2>/dev/null && [ "$SECONDS" -lt "$fin" ]; do sleep 1; done
+    kill -0 "$osa" 2>/dev/null && kill "$osa" 2>/dev/null
+    fin=$((SECONDS + 20))
+    while { kill -0 "$LANZ_PID" || kill -0 "$PY_PID"; } 2>/dev/null && [ "$SECONDS" -lt "$fin" ]; do sleep 1; done
+    ! kill -0 "$LANZ_PID" 2>/dev/null && ! kill -0 "$PY_PID" 2>/dev/null
+}
+
 http_de() {
     curl -s -o /dev/null -m 2 -w '%{http_code}' "http://127.0.0.1:$PUERTO/api/ping" 2>/dev/null || true
 }
@@ -117,12 +159,44 @@ paso "2. instalación nueva"
 mkdir -p "$(dirname "$REUNION")" && echo "no tocar" >"$REUNION" || fatal "no puedo crear la reunión de prueba"
 instalar || fatal "la instalación ha fallado"
 
+paso "2b. arranque al iniciar sesión: LaunchAgent cargado y Tenca abierta por él, oculta"
+plutil -lint "$PLIST" || mal "el plist del LaunchAgent no es válido"
+if launchctl print "gui/$(id -u)/$ETIQUETA" >"$T/launchagent.txt" 2>&1; then
+    grep -E '^[[:space:]]*(state|runs|last exit code) =' "$T/launchagent.txt"
+    grep -q -- '--oculta' "$T/launchagent.txt" || mal "launchctl print no enseña --oculta en los argumentos del job"
+else
+    mal "el LaunchAgent no está cargado tras instalar"
+fi
+grep -q 'ítem de segundo plano' "$T/instalar.out" || mal "el instalador no avisa del ítem de segundo plano"
+fin=$((SECONDS + 90))
+listo=0
+while [ "$SECONDS" -lt "$fin" ]; do
+    http=$(http_de)
+    if [ "$http" != 000 ] && buscar_procesos; then
+        listo=1
+        break
+    fi
+    sleep 1
+done
+if [ "$listo" = 1 ]; then
+    echo "abierta por el LaunchAgent: lanzador $LANZ_PID -> python $PY_PID, HTTP $http"
+    oculta=$(tiene_oculta "$PY_PID")
+    [ "$oculta" = si ] || mal "el servidor que abrió el LaunchAgent no lleva --oculta ($oculta)"
+    cerrar_con_quit || { mal "tras quit siguen vivos: lanzador $LANZ_PID / python $PY_PID"; parar_todo; }
+else
+    mal "el LaunchAgent no ha abierto Tenca en 90 s (HTTP ${http:-000}, lanzador ${LANZ_PID:-ninguno})"
+    parar_todo
+fi
+
 paso "3. estructura, firma y ruedas"
 for f in "$SOPORTE/bin/uv" "$SOPORTE/venv/bin/python3" "$SOPORTE/arranque.py" "$SOPORTE/version.txt" \
-    "$SOPORTE/lanzador.txt" "$EXE" "$APP/Contents/Info.plist" "$HOME/Tenca/_app/server.py"; do
+    "$SOPORTE/lanzador.txt" "$SOPORTE/desinstalar.sh" "$EXE" "$APP/Contents/Info.plist" \
+    "$HOME/Tenca/_app/server.py" "$HOME/Tenca/_app/version.txt" "$PLIST"; do
     [ -e "$f" ] && echo "ok  $f" || mal "falta $f"
 done
 [ "$(cat "$SOPORTE/version.txt")" = "$SHA" ] || mal "version.txt no es $SHA"
+[ "$(cat "$HOME/Tenca/_app/version.txt")" = "$(date +%Y-%m-%d) · ${SHA:0:7}" ] \
+    || mal "_app/version.txt: $(cat "$HOME/Tenca/_app/version.txt")"
 [ "$(cat "$SOPORTE/lanzador.txt")" = "1 $ZIP_SHA" ] || mal "lanzador.txt: $(cat "$SOPORTE/lanzador.txt")"
 cmp -s "$SOPORTE/arranque.py" "$REPO/mac/arranque.py" || mal "arranque.py instalado distinto del del repo"
 [ "$(cat "$REUNION")" = "no tocar" ] || mal "la reunión de prueba ha cambiado"
@@ -187,6 +261,17 @@ instalar || fatal "la actualización ha fallado"
 grep -q 'te volverá a pedir' "$T/instalar.out" && mal "la actualización avisa de permisos sin cambiar el lanzador"
 [ "$(cat "$REUNION")" = "no tocar" ] || mal "la reunión de prueba ha cambiado"
 ls -la "$HOME/Tenca" "$SOPORTE"
+grep -q 'ítem de segundo plano' "$T/instalar.out" || mal "la actualización no avisa del ítem de segundo plano"
+
+paso "6. desinstalar"
+parar_todo
+sh "$SOPORTE/desinstalar.sh" </dev/null || mal "desinstalar.sh rc=$?"
+launchctl print "gui/$(id -u)/$ETIQUETA" >/dev/null 2>&1 && mal "el LaunchAgent sigue cargado tras desinstalar"
+for f in "$PLIST" "$APP" "$HOME/Tenca/_app" "$SOPORTE/venv" "$SOPORTE/desinstalar.sh"; do
+    [ -e "$f" ] && mal "sigue $f tras desinstalar"
+done
+[ "$(cat "$REUNION")" = "no tocar" ] || mal "la reunión de prueba ha cambiado al desinstalar"
+ls -la "$HOME/Tenca" "$SOPORTE" 2>&1
 
 parar_todo
 if [ "$FALLOS" -gt 0 ]; then

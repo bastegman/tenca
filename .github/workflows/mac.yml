@@ -64,6 +64,15 @@ jobs:
           "$PY" mac/comprobar_ruedas.py "$PY" --lock mac/requirements-mac.txt
           "$PY" -c "import faster_whisper, ctranslate2, onnxruntime, sherpa_onnx, av, soundcard, webview"
           "$PY" -c "import CoreAudio, keyring, cryptography; print('imports OK')"
+      - name: Sistema de Mac con las librerias de verdad (Llavero falso, AES-GCM, pyobjc)
+        if: ${{ !cancelled() }}
+        run: |
+          "$RUNNER_TEMP/venv-lock/bin/python" -m unittest discover -s tests -t tests -p test_mac_sistema.py -v
+      - name: Ventana y barra de menus de verdad (interfaz, ocultar, SIGUSR1, Salir y muerte del lanzador)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: |
+          "$RUNNER_TEMP/venv-lock/bin/python" mac/ci_ventana.py
       - name: Salida de audio (BlackHole 2ch si el runner no tiene ninguna)
         if: ${{ !cancelled() }}
         run: bash mac/ci_salida_audio.sh "$RUNNER_TEMP/venv-lock/bin/python"

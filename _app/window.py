@@ -40,6 +40,7 @@ import time
 
 from common import APP_ID, APP_NAME, WINDOWS, log, log_exc
 
+MAC = sys.platform == "darwin"  # la barra de menus (mac_ventana) hace de bandeja
 _ICONS = []  # HICON cargados con LoadImage: vivos mientras dure el proceso (Windows no los copia)
 
 
@@ -714,6 +715,9 @@ class Window:
         reiniciar o cerrar la sesion sin que la app lo impida. Ademas la app pide que Windows le avise antes que a
         los demas procesos (SetProcessShutdownParameters), para parar la grabadora antes de que la cierren a ella."""
         form = getattr(self.w, "native", None)
+        if MAC and not hasattr(form, "FormClosing"):  # NSWindow: la barra de menus (mac_ventana), en el principal
+            self._create_tray(form)
+            return False
         if self.native or form is None or not hasattr(form, "FormClosing"):
             return False
         try:
@@ -1071,6 +1075,9 @@ class Window:
     def _to_front(self):
         """Restaura si esta minimizada y la pone delante. Windows solo lo deja si este proceso tiene permiso: el acceso
         directo se lo cede (server.allow_foreground); si no, parpadea en la barra de tareas."""
+        if MAC and not hasattr(getattr(self.w, "native", None), "FormClosing"):  # NSWindow, app sin Dock: delante
+            import mac_ventana
+            mac_ventana.al_frente(self.w)
         if WINDOWS and self.hwnd:
             import ctypes
             user32 = ctypes.windll.user32

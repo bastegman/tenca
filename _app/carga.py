@@ -6,11 +6,13 @@ primer arranque tras actualizar).
 - cpu(muestra): la parte de la CPU de todo el PC ocupada durante `muestra` segundos (GetSystemTimes), de 0 a 1.
 - ocupado(): "memoria" si queda menos de MIN_LIBRE libre, "cpu" si la CPU va por encima de CPU_MAX, si no None.
 
-Fuera de Windows (desarrollo y CI de Linux/Mac) no se mide: memoria() y cpu() devuelven None y ocupado() nunca dice
-que si. Asi el trabajo de fondo funciona como antes donde no se sabe, y en Windows cede de verdad. Solo numeros: nada
-de nombres de procesos ni rutas."""
+En macOS, memoria() la mide mac_sistema (sysctl hw.memsize y host_statistics64); cpu() aun no. En los demas sistemas
+(desarrollo y CI de Linux) no se mide: memoria() y cpu() devuelven None y ocupado() nunca dice que si. Asi el trabajo
+de fondo funciona como antes donde no se sabe, y en Windows cede de verdad. Solo numeros: nada de nombres de procesos
+ni rutas."""
 import ctypes
 import os
+import sys
 import time
 
 WINDOWS = os.name == "nt"
@@ -35,7 +37,10 @@ if WINDOWS:
 
 
 def memoria():
-    """(total, disponible) en bytes, o None si no se sabe (fuera de Windows o si Windows no contesta)."""
+    """(total, disponible) en bytes, o None si no se sabe (fuera de Windows y macOS, o si el sistema no contesta)."""
+    if sys.platform == "darwin":
+        import mac_sistema
+        return mac_sistema.memoria()
     if not WINDOWS:
         return None
     try:

@@ -11,13 +11,13 @@ import threading
 import time
 import unicodedata
 
-from common import APP_NAME, ApiError, read_text
+from common import APP_NAME, ApiError, datos_base, read_text
 
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(APP_DIR, "static")
 ROOT = os.path.dirname(APP_DIR)
-DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "AudiosApp")
+DATA_DIR = datos_base()  # %LOCALAPPDATA%\AudiosApp; en macOS, ~/Library/Application Support/Tenca/datos
 
 
 def root_name():

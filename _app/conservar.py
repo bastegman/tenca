@@ -31,7 +31,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from common import WINDOWS, ApiError, fold, log, read_text
+from common import MAC, WINDOWS, ApiError, fold, log, read_text
 from rutas import AUDIO_EXT, CLOUD_ONLY, DATA_DIR, MARCA_SIN_AUDIO
 
 POLITICAS = ("guardar", "3-dias", "15-dias", "60-dias", "borrar")
@@ -448,6 +448,6 @@ def error_sin_audio(audio_abs):
         return None
     m = leer_marca(marca_de(audio_abs)) or {}
     cuando = str(m.get("borrado") or "")[:10]
-    return ApiError("El audio de esta reunión ya no está: se mandó a la papelera de Windows"
+    return ApiError("El audio de esta reunión ya no está: se mandó a la papelera" + ("" if MAC else " de Windows")
                     + (f" el {cuando[8:10]}/{cuando[5:7]}/{cuando[:4]}" if len(cuando) == 10 else "")
                     + ". Los textos siguen aquí; si lo necesitas, recupéralo de la papelera.", 409)

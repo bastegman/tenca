@@ -576,6 +576,11 @@ def main():
     if no_browser:  # para abrirla a mano (desarrollo): el token no va al log, que sale entero en el diagnostico
         log(f"  Interfaz: {URL}?t=<el contenido de {os.path.join(DATA_DIR, TOKEN_FILE)}>")
     ico = os.path.join(STATIC_DIR, "tenca.ico")
+    barra = None
+    if sys.platform == "darwin":  # la barra de menus donde Windows pone la bandeja; reabrir, salir y el lanzador
+        import mac_ventana
+        barra = mac_ventana.preparar({"abrir": tray_abrir, "grabar": tray_grabar, "salir": tray_salir}, tray_estado,
+                                     shutdown, ventana=not no_browser, apagando=apagando)
     # ocultarse al compartir pantalla: lo lee del ajuste al abrir la ventana (y Ajustes lo cambia al momento)
     WINDOW = None if no_browser else Window(ui_url(), DATA_DIR, ico,
                                             hide_from_capture=lambda: ocultar_al_compartir(Handler.app.settings.get()),
@@ -583,6 +588,8 @@ def main():
                                             tray=make_tray(ico), oculta=oculta)
     _compartir("WINDOW")
     inicio_windows_al_dia()
+    if barra is not None and WINDOW is not None:  # en Mac, la barra de menus hace de bandeja (make_tray: Windows)
+        setattr(WINDOW, "tray", barra)  # se cambia el objeto compartido, no WINDOW
     if WINDOW is not None and WINDOW.available:
         # la ventana propia exige el hilo principal: el servidor pasa a un hilo y aqui se bloquea hasta apagar
         threading.Thread(target=srv.serve_forever, daemon=True, name="http").start()

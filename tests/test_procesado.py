@@ -65,6 +65,7 @@ class ProcesadoDeTests(unittest.TestCase):
 # ----------------------------------------------------------------------------- Claude Code (engines)
 
 class ClaudeCodeTests(unittest.TestCase):
+    @mock.patch.object(engines.ClaudeCode, "mac_paths", ())  # en un Mac con Claude Code instalado lo encontraria
     def test_find_en_el_path_o_en_las_carpetas_de_windows(self):
         with mock.patch.object(engines.shutil, "which", return_value="/usr/local/bin/claude"):
             self.assertEqual(engines.ClaudeCode.find(), "/usr/local/bin/claude")

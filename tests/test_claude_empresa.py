@@ -322,7 +322,8 @@ class VSCodeTests(ConFalso):
         self.home = os.path.join(self.tmp, "perfil")
         for p in (mock.patch.dict(os.environ, {"USERPROFILE": self.home}),
                   mock.patch.object(engines.shutil, "which", return_value=None),
-                  mock.patch.object(engines.ClaudeCode, "win_paths", ())):
+                  mock.patch.object(engines.ClaudeCode, "win_paths", ()),
+                  mock.patch.object(engines.ClaudeCode, "mac_paths", ())):
             p.start()
             self.addCleanup(p.stop)
         os.environ.pop("VSCODE_PORTABLE", None)

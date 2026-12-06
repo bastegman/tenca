@@ -18,7 +18,7 @@ import plan as grabar_plan
 import voices
 from ajustes import moved_rel
 from biblioteca import carpetas_reunion, write_outputs
-from common import WINDOWS, ApiError, clean_name, fold, log, log_exc
+from common import MAC, WINDOWS, ApiError, clean_name, fold, log, log_exc
 from listas import _list_vocab, _norm_dir, _of_project, _project_dir, list_vocab, perfil_folder
 from rutas import (AUDIO_EXT, DATA_DIR, LINKS, MARCA_SIN_AUDIO, ROOT, VOCAB_LINKS, _inside, in_app_dir, rel_of,
                    root_name, safe)
@@ -363,6 +363,15 @@ def to_recycle_bin(paths, aviso_firme=False):
     Fuera de Windows (solo desarrollo) se mueven a DATA_DIR/papelera/<fecha>/. aviso_firme: si Windows fuera a borrarlo
     en firme en vez de mandarlo a la papelera (no cabe, unidad sin papelera), que pregunte en lugar de hacerlo callado
     (FOF_WANTNUKEWARNING): lo usa el borrado del audio de conservar.py, que ademas lo comprueba antes."""
+    # la Papelera de macOS, con NSFileManager (mac_sistema): se recupera con «Devolver». Con LOCALAPPDATA puesta (los
+    # tests la ponen para aislar DATA_DIR, como en common.datos_base), la de desarrollo de abajo
+    if MAC and not os.environ.get("LOCALAPPDATA"):
+        import mac_sistema
+        try:
+            return mac_sistema.a_la_papelera(paths)
+        except mac_sistema.PapeleraError as e:  # nunca en firme: sin Papelera en ese disco, no se borra
+            raise ApiError("sin_papelera" if e.sin_papelera and aviso_firme else
+                           f"No se pudo mandar a la papelera ({e}).")
     if not WINDOWS:
         dest = os.path.join(DATA_DIR, "papelera", time.strftime("%Y%m%d-%H%M%S"))
         os.makedirs(dest, exist_ok=True)
