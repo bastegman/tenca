@@ -1435,5 +1435,44 @@ class BloquesDeVerdadTests(unittest.TestCase):
                          {h: i["segundos"] for h, i in entera["hablantes"].items()})
 
 
+class SinQuienHablaTests(Base):
+    """Con «Borrar al terminar» y «Voces» activado, una reunión sin «Quién habla» (sin sidecar: falló o aún no se ha
+    hecho) no manda su audio a la papelera hasta el tope de los nombres (2 h desde que terminó): sin el audio ya no se
+    podría identificar. Con el .md que dejaba la versión anterior (`audio: borrar`, sin sidecar)."""
+
+    def setUp(self):
+        super().setUp()
+        self.a.jobs.voices_on = lambda: True
+
+    def test_espera_al_tope_y_luego_como_antes(self):
+        rel, p = self.reunion(pol="borrar")  # recién terminada, transcrita y resumida, sin sidecar
+        self.assertIsNone(self.entrada(rel).get("speakers"))
+        self.assertEqual(self.a.audio_estado(self.entrada(rel)), (False, "voces"))
+        self.assertEqual(self.a.audio_repaso(), 0)
+        self.assertTrue(os.path.isfile(p))
+        t = time.time() - conservar.NOMBRES_S - 60  # pasado el tope: como antes
+        os.utime(p, (t, t))
+        self.a.library.at = 0
+        self.assertEqual(self.a.audio_repaso(), 1)
+        self.assertFalse(os.path.exists(p))
+
+    def test_con_quien_habla_o_sin_voces_no_espera(self):
+        rel, p = self.reunion("Alfa/a.wav", pol="borrar")
+        server.voices.write_sidecar(server.voices.sidecar_path(p), {
+            "version": 1, "tramos": [{"inicio": 0, "fin": 1, "h": "h1"}],
+            "hablantes": {"h1": {"segundos": 100.0, "persona": "p1"}}})
+        rel2, p2 = self.reunion("Alfa/b.wav", pol="borrar")
+        self.a.library.at = 0
+        self.assertEqual(self.a.audio_estado(self.entrada(rel)), (True, None))
+        self.assertEqual(self.a.audio_estado(self.entrada(rel2)), (False, "voces"))
+        self.a.jobs.voices_on = lambda: False  # «Voces» apagado: nada que identificar
+        self.assertEqual(self.a.audio_estado(self.entrada(rel2)), (True, None))
+
+    def test_con_dias_no_espera(self):
+        rel, p = self.reunion(pol="3-dias", hace_dias=4)
+        self.assertEqual(self.a.audio_repaso(), 1)
+        self.assertFalse(os.path.exists(p))
+
+
 if __name__ == "__main__":
     unittest.main()
