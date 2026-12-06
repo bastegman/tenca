@@ -122,8 +122,9 @@ class Duplicates:
         self.rings, self.muted, self.cand, self.rr, self.gain = {}, {}, {}, 0, {}
         self.since, self.log, self.mixed = 0, log or (lambda msg: None), set()
 
-    def feed(self, parts):
-        """parts: {id: (n, 2)} tomados a la vez. Devuelve la suma de las que se suman."""
+    def feed(self, parts, analizar=True):
+        """parts: {id: (n, 2)} tomados a la vez. Devuelve la suma de las que se suman. analizar=False (el ultimo
+        trozo al parar, ver recorder.AllOutputs.take_window): se suma como se venia sumando, sin decidir nada."""
         n = 0
         for i, x in parts.items():
             self.rings.setdefault(i, Ring()).push(x)
@@ -134,7 +135,7 @@ class Duplicates:
                 self.muted.pop(i, None)
                 self.muted = {j: m for j, m in self.muted.items() if m[0] != i}
         self.since += n
-        if self.since >= HOP_S * SR:
+        if analizar and self.since >= HOP_S * SR:
             self.since = 0
             self.analyze()
         out = np.zeros((n, 2), np.float32)

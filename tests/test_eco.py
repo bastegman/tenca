@@ -2,6 +2,7 @@
 """Voces dobles (backlog §14): copias entre salidas, el micro en una salida y el eco de los
 altavoces en el micro (_app/eco.py). Señales sinteticas parecidas a la voz y NO periodicas: con una voz periodica
 (silabas a ritmo fijo) hay picos iguales en varios retardos y nada se confirma, que no es lo que pasa con voz real."""
+import copy
 import unittest
 
 import numpy as np
@@ -140,6 +141,24 @@ class DuplicatesTests(unittest.TestCase):
         mix = np.concatenate(blocks(lambda a, b: d.feed({"A": a, "B": b}), np.zeros_like(sigue), sigue))
         self.assertEqual(d.muted, {})
         self.assertAlmostEqual(lvl(mix, 1.0, 4.0), lvl(sigue, 1.0, 4.0), delta=0.1)  # en <= 1 s vuelve a oirse
+
+    def test_el_ultimo_trozo_al_parar_no_suelta_la_copia(self):
+        """Al parar, el ultimo trozo llega hasta «ahora» y cada salida trae lo suyo hasta donde le haya llegado: aqui a
+        la copia le faltan sus ultimos 60 ms. Analizado, eso parecia «otra cosa» y la copia se volvia a sumar en ese
+        trozo (06/12/2026: test_grabadora_eco, 1 de cada ~4 en la CI de Windows); con analizar=False, no."""
+        v = voz(9, seed=2)  # con voz en sus ultimos 60 ms (con seed=1 son una pausa: en silencio no se decide nada)
+        b = delay(v, 80)
+        d = eco.Duplicates()
+        blocks(lambda x, y: d.feed({"A": x, "B": y}), v[:8 * SR], b[:8 * SR])
+        self.assertIn("B", d.muted)
+        ultimo_a, ultimo_b = v[8 * SR:].copy(), b[8 * SR:].copy()
+        ultimo_b[-int(0.06 * SR):] = 0  # lo que aun no ha llegado
+        analizado = copy.deepcopy(d)  # el caso que se arregla: sin el, el test no probaria nada
+        analizado.feed({"A": ultimo_a, "B": ultimo_b})
+        self.assertNotIn("B", analizado.muted)
+        mix = d.feed({"A": ultimo_a, "B": ultimo_b}, analizar=False)
+        self.assertIn("B", d.muted)
+        np.testing.assert_allclose(mix, ultimo_a, atol=1e-6)  # una sola voz hasta el final
 
     def test_una_pausa_no_suelta_la_copia(self):
         """Antes, con silencio en lo ultimo mirado el residuo salia «100 % propio» y la copia se soltaba
