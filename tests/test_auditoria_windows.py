@@ -935,9 +935,10 @@ class AbrirTencaBatTests(unittest.TestCase):
         datos, port = os.path.join(tmp, "datos"), free_port()
         os.makedirs(datos)
         t0 = time.time()
+        # sin tuberías: la app (start) heredaría su extremo y run() esperaría a que se cerrara
         r = subprocess.run(f'"ABRIR TENCA.bat" --no-browser --port {port} --data "{datos}"', shell=True, cwd=raiz,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stdout[-2000:])
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(r.returncode, 0)
         self.assertLess(time.time() - t0, 30)  # cmd no espera a la app: su ventana se va
         log_path, pid = os.path.join(datos, "server.log"), None
         fin = time.time() + 90
