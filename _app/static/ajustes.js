@@ -226,7 +226,8 @@ function bindAjAlGrabar(d) {
     const pv = $('#pfVocab', d);
     // con las listas ya aquí, con lo que había (lo guardado o lo que has elegido)
     if (pv) pv.innerHTML = perfilVocabOpts(pv.value);
-    const av = $('.ag-sin-listas', d);
+    // el de Al grabar (el bloque de las listas y Proyectos ponen el suyo: con ese, este no salía)
+    const av = $('[data-secc="algrabar"] .ag-sin-listas', d);
     // aquí, en una línea (Al grabar tiene que caber en una pantalla); en Proyectos y en las listas, con su recuadro
     if (S.vocabError && !S.vocab?.length && !av) $('.ag-plan', d)?.insertAdjacentHTML('afterend', '<div class="ag-sin-listas help" style="margin-top:4px"><span class="warn-txt">No se han podido leer las listas de vocabulario: solo se puede comprobar «Sin proyecto».</span> <a href="#" data-aj-listas-otra>Probar otra vez</a></div>');
     else if (av && !S.vocabError) av.remove();

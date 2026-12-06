@@ -996,6 +996,33 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         err, red = self.limpiar(errores, red)
         self.assertEqual(err, [], (err, red))
 
+    def test_ajustes_sin_listas_llegue_antes_la_respuesta_que_llegue(self):
+        """Al abrir Ajustes salen dos /api/vocab a la vez (el bloque de las listas y Al grabar). Si fallan las dos, el
+        aviso de Al grabar sale en cualquier orden de llegada; antes, si llegaba primero la del bloque de las listas, Al
+        grabar veía el aviso de ese bloque como suyo y no ponía el suyo (ui-smoke esperaba 10 s y fallaba a veces)."""
+        for orden in ("al revés", "en orden"):
+            with self.subTest(orden):
+                pg, errores, red = self.pagina()
+                fallo = {"status": 500, "json": {"error": "OneDrive no responde"}}
+                pg.route("**/api/vocab*", lambda r: r.fulfill(**fallo))
+                pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
+                pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
+                pg.unroute("**/api/vocab*")
+                retenidas = []
+                pg.route("**/api/vocab*", lambda r: retenidas.append(r))
+                pg.click("#btnSettings")
+                pg.wait_for_selector("#modal .dialog.aj", timeout=5000)
+                fin = time.monotonic() + 10
+                while len(retenidas) < 2 and time.monotonic() < fin:
+                    pg.wait_for_timeout(50)
+                self.assertGreaterEqual(len(retenidas), 2)
+                for r in (retenidas[::-1] if orden == "al revés" else retenidas):
+                    r.fulfill(**fallo)
+                    pg.wait_for_timeout(300)  # que cada respuesta se pinte antes de soltar la siguiente
+                pg.unroute("**/api/vocab*")
+                pg.wait_for_selector("[data-secc='algrabar'] .ag-sin-listas", timeout=5000)
+                pg.close()
+
     def test_ajustes_sin_poder_leer_las_listas(self):
         """Revisión 2 de B2, P1-4: si /api/vocab falla, Proyectos no dice «Todavía no hay proyectos» (invitaba a
         crearlos otra vez): una frase con «Probar otra vez», también en las listas y en Al grabar."""
