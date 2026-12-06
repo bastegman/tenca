@@ -508,6 +508,8 @@ class Servidor:
                     pass
             time.sleep(0.3)
         self.cerrar()
+        if os.environ.get("CI"):  # en la CI es un fallo; en local, con la máquina cargada, puede tardar más de 60 s
+            raise AssertionError("el servidor de prueba no arrancó")
         raise unittest.SkipTest("el servidor de prueba no arrancó")
 
     def cabeceras(self, extra=None):
