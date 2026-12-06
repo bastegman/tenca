@@ -422,6 +422,7 @@ class Grabar:
         if r and r.alive():
             out.update(path=rel_of(r.path), started=r.started, resumen=getattr(self, "rec_resumen", ""), **r.status)
             out["sin_estado_s"] = r.sin_estado_s()  # la grabadora atascada (escritura bloqueada): la franja lo dice
+            out["atascada"] = bool(getattr(r, "atascada", False))  # pasados ATASCADA_S (_vigilar_escritura)
             # avisos de la franja del directo (B6): fuente callada y «paro en 30 s»
             out["callada"] = r.callada.estado(time.monotonic()) if getattr(r, "callada", None) else {}
             quedan = self.fin_llamada.quedan(time.monotonic())
@@ -543,6 +544,8 @@ class Grabar:
                 avisos = [aviso_disco] if aviso_disco else []
                 self.rec_body, self.rec_cadena = dict(b), cont or {"intentos": 0, "nombre": label}
                 self.rec.on_end = self._rec_terminada  # desde aqui, si se corta sola, se avisa y se sigue
+                threading.Thread(target=self._vigilar_escritura, args=(self.rec,), daemon=True,
+                                 name="vigia-escritura").start()
                 preset = b.get("preset") or self.settings.get().get("live_preset") or "medium"
                 v = find_vocab(None, None, b["vocab"]) if b.get("vocab") else None
                 props = {"proyecto": v["project"], "workstream": v["name"], "vocabulario": v["id"]} if v else {}
@@ -772,6 +775,31 @@ class Grabar:
         self._sin_seguir = r  # tambien si el corte aun no se ha apuntado: _rec_terminada ya no sigue
         log("■ Parada a mano antes de seguir en la continuación")
         return True
+
+    ATASCADA_S = 20  # sin estado de la grabadora (manda uno cada 0,25 s): se avisa también fuera de la ventana
+    VIGIA_ESCRITURA_S = 1.0
+
+    def _vigilar_escritura(self, r):
+        """La escritura del WAV bloqueada (un disco de red colgado) no falla: la grabadora deja de mandar su estado y
+        solo lo decía la franja del directo. Si sigue así ATASCADA_S, un aviso de Windows y un sonido, una vez, y
+        «atascada» en rec_status; al volver, otro aviso. Hasta que la grabación termine o sea otra."""
+        avisada = False
+        while self.rec is r and r.alive():
+            try:
+                s = r.sin_estado_s()
+                if not avisada and s >= self.ATASCADA_S:
+                    avisada = r.atascada = True
+                    log(f"⚠ La grabadora no contesta desde hace {int(s)} s: {rel_of(r.path)}")
+                    cue("error")
+                    notify("⚠ La grabadora no contesta", f"Desde hace {int(s)} s no llega nada de la grabación. "
+                           "¿Graba en un disco de red o en OneDrive? Si sigue así, para y vuelve a grabar.")
+                elif avisada and s < 2:
+                    avisada = r.atascada = False
+                    log(f"   la grabadora vuelve a contestar: {rel_of(r.path)}")
+                    notify("● La grabadora vuelve a contestar", "Sigue grabando.")
+            except Exception:
+                log_exc()
+            time.sleep(self.VIGIA_ESCRITURA_S)
 
     def toggle_continuacion(self):
         """Ctrl+Alt+R en los ~2 s antes de la continuación de una grabación cortada: lo mismo que «Parar» (ya no se

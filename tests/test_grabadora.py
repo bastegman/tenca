@@ -446,6 +446,27 @@ class CorteServidorTests(TempTree):
         a.rec_stop({})
         self.assertEqual(visto, [True])
 
+    def test_escritura_colgada_se_avisa_fuera_de_la_ventana(self):
+        # el disco de red colgado no falla: la grabadora deja de mandar su estado. Antes solo lo decía la franja del
+        # directo; ahora, pasados ATASCADA_S, un aviso de Windows (una vez) y otro al volver
+        self.ctl_(modos=["vive"])
+        sin = [0.0]
+        with mock.patch.object(recording.RecorderProcess, "sin_estado_s", lambda rp: sin[0]), \
+                mock.patch.object(type(self.a), "ATASCADA_S", 0.5, create=True), \
+                mock.patch.object(type(self.a), "VIGIA_ESCRITURA_S", 0.05, create=True):
+            self.start()
+            time.sleep(0.3)
+            self.assertFalse(any("no contesta" in t for t, _ in self.avisos))
+            sin[0] = 30.0
+            self.assertTrue(esperar(lambda: any("no contesta" in t for t, _ in self.avisos), 5), self.avisos)
+            self.assertTrue(self.a.rec_status({}).get("atascada"))
+            time.sleep(0.3)
+            self.assertEqual(sum("no contesta" in t for t, _ in self.avisos), 1)  # una vez, no en cada vuelta
+            sin[0] = 0.2
+            self.assertTrue(esperar(lambda: any("vuelve a contestar" in t for t, _ in self.avisos), 5), self.avisos)
+            self.assertFalse(self.a.rec_status({}).get("atascada"))
+            self.a.rec_stop({})
+
     def test_parar_justo_al_morir_no_sigue(self):
         # revision 2, P3: «Parar» cuando el proceso ya no esta pero el corte aun no se ha apuntado
         self.ctl_(modos=["muere", "vive"])

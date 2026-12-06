@@ -483,6 +483,10 @@ async function pollRec() {
   if (was !== !!S.rec.recording) onRecChange();
   renderRecBtn(); updateMeters(); renderMeetChip();
   renderDirectoAvisos();  // fuente callada y «paro en 30 s» (directo.js)
+  // la grabadora no contesta (escritura colgada: un disco de red) desde hace rato: en cualquier vista, no solo en la
+  // del directo; se quita sola al volver (el servidor lo dice con `atascada`)
+  franja('atascada', S.rec.recording && S.rec.atascada ? '<span><b>La grabadora no contesta</b>: puede que no se esté '
+    + 'grabando. ¿Graba en un disco de red o en OneDrive? Si sigue así, para y vuelve a grabar.</span>' : '');
   renderSiguiente();  // «Ya ha empezado «X»» al parar (hoy.js)
   tarjetaPedida();  // «Cambiar» del aviso flotante
   recTimer = setTimeout(pollRec, !ok ? 1500 : S.rec.recording || recDialog ? 300 : 1500);
