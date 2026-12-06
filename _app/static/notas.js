@@ -989,12 +989,13 @@ function groupKey(a) {
   return '';
 }
 function rowHtml(a, cols = { carpeta: true, tags: true, estado: true }) {
-  const p = a.props || {}, d = aDate(a), proy = cols.proy ? tblProyTxt(a) : '';
+  // un workstream sin proyecto va en «Sin proyecto» (el grupo y el filtro), y así lo dice su celda
+  const p = a.props || {}, d = aDate(a), proy = !cols.proy ? '' : tblProy(a) ? tblProyTxt(a) : p.workstream ? `Sin proyecto › ${p.workstream}` : '';
   return `<tr data-go="a" data-path="${esc(a.path)}" draggable="true" data-drag="${esc(a.path)}">
     <td class="nm"><span class="ticon">${iconOf(a) || I.mic}</span>${esc(titleOf(a) || longTitle(a))}${titleOf(a) ? '' : (a.label ? ` <small class="muted">${esc(nfc(a.label))}</small>` : '')}</td>
     <td class="nw">${d ? `${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}` : '—'}</td>
     <td class="nw num">${fmtDur(estDuration(a))}</td>
-    ${cols.proy ? `<td class="${proy ? '' : 'muted'}">${esc(proy || 'Sin proyecto')}</td>` : ''}
+    ${cols.proy ? `<td class="${tblProy(a) ? '' : 'muted'}">${esc(proy || 'Sin proyecto')}</td>` : ''}
     ${cols.carpeta ? `<td class="muted">${esc(homeFolder(a) ? folderName(homeFolder(a)) : 'Sin clasificar')}</td>` : ''}
     ${cols.tags ? `<td>${(p.etiquetas || []).map(x => `<span class="tag-chip sm">${esc(x)}</span>`).join('')}</td>` : ''}
     ${cols.estado ? `<td>${p.estado ? `<span class="pill ${ESTADO_CLS[p.estado] || ''}">${esc(p.estado)}</span>` : ''}</td>` : ''}
