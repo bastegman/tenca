@@ -67,6 +67,11 @@ def wav_seno(ruta, segundos, hz=440.0, amp=0.3):
 
 
 def main():
+    # crea un tap y un agregado de verdad y lee de ellos: en un Mac de desarrollo dispararia el aviso de audio del
+    # sistema a nombre de la Terminal. Solo en la CI (o pidiendolo con TENCA_CI_TAP=1)
+    if os.environ.get("GITHUB_ACTIONS") != "true" and os.environ.get("TENCA_CI_TAP") != "1":
+        print("ci_tap.py es para la CI de macOS (GITHUB_ACTIONS=true): no hago nada", file=sys.stderr)
+        sys.exit(2)
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--espera", choices=("cualquiera", "audio"), default="cualquiera")
     ap.add_argument("--segundos", type=float, default=12.0)

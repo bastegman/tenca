@@ -123,6 +123,10 @@ class LanzadorFuenteTests(unittest.TestCase):
         salir = cuerpo_de_metodo(self.m, "applicationShouldTerminate:")
         for x in ("SIGTERM", "SIGKILL", "NSTerminateLater"):
             self.assertIn(x, salir)
+        # la escalada mata el grupo entero (un servidor colgado no deja vivos a la grabadora ni a los trabajos)
+        self.assertIn("kill(-hijo, SIGKILL)", salir)
+        self.assertIn("POSIX_SPAWN_SETPGROUP", self.m)
+        self.assertIn("kill(-gGrupo, SIGTERM)", self.m)
         self.assertIn("replyToApplicationShouldTerminate:YES", self.m)
 
     def test_contrato_del_entorno_y_de_la_identificacion(self):
@@ -296,7 +300,8 @@ def nombre(h):
         "int" if h is signal.default_int_handler else "otro"
 
 
-apunta(args=sys.argv[1:], pid=os.getpid(), ppid=os.getppid(), lanzador=os.environ.get("TENCA_LANZADOR"),
+apunta(args=sys.argv[1:], pid=os.getpid(), ppid=os.getppid(), pgid=os.getpgid(0),
+       lanzador=os.environ.get("TENCA_LANZADOR"),
        lanzador_pid=os.environ.get("TENCA_LANZADOR_PID"),
        al_nacer={{s: nombre(signal.getsignal(getattr(signal, s))) for s in
                  ("SIGTERM", "SIGINT", "SIGHUP", "SIGQUIT", "SIGUSR1")}})
@@ -443,6 +448,7 @@ class LanzadorEnMacTests(unittest.TestCase):
                     self.hijos.append(inicio["pid"])
                     self.assertEqual(inicio["args"], [arranque, "--modo", "duerme", "otro"])  # sin -psn_*
                     self.assertEqual(inicio["ppid"], p.pid)  # hijo directo del lanzador
+                    self.assertEqual(inicio["pgid"], inicio["pid"])  # en su propio grupo de procesos
                     self.assertEqual(inicio["lanzador"], version_de_main_m())
                     self.assertEqual(inicio["lanzador_pid"], str(p.pid))
                     # nace con la acción por defecto en las cuatro (Python pone la suya en SIGINT) y SIGUSR1 ignorada

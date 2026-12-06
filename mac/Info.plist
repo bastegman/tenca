@@ -30,12 +30,22 @@
 	<string>13.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Tenca habla con otras apps (Outlook, Teams o el Calendario) para saber qué reunión grabas.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Tenca graba lo que suena en el Mac (la voz de los demás en la llamada) para transcribir tus reuniones, en este Mac o en la nube según tus ajustes.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Tenca lee tu calendario para proponer el nombre de la reunión que grabas.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>Tenca lee tu calendario para proponer el nombre de la reunión que grabas.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Tenca lee tus contactos para poner nombre a los participantes de la reunión.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Tenca abre los audios que eliges en el Escritorio para transcribirlos.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Tenca abre los audios que eliges en Documentos para transcribirlos.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Tenca abre los audios que eliges en Descargas para transcribirlos.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>

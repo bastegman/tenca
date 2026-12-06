@@ -66,6 +66,8 @@ Vocabulario/
 **/Vocabulario/
 # paquetes generados
 *.zip
+# el lanzador de macOS, construido y firmado una vez en la CI (job app de mac.yml)
+!/mac/Tenca.app.zip
 dist/
 # sistema
 .DS_Store

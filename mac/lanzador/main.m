@@ -13,7 +13,9 @@
 //   - falta SOPORTE/venv/bin/python3 o SOPORTE/arranque.py -> aviso «Tenca no está instalada del todo» y sale con 3;
 //   - lanza [python3, arranque.py, argumentos sin los -psn_*] con TENCA_LANZADOR y TENCA_LANZADOR_PID en el entorno;
 //   - SIGTERM, SIGINT, SIGHUP y SIGQUIT se reenvían al hijo; reabrir la app manda SIGUSR1 al hijo;
-//   - Salir (Apple Event, cierre de sesión) -> SIGTERM al hijo, y SIGKILL si a los 10 s sigue vivo;
+//   - Salir (Apple Event, cierre de sesión) -> SIGTERM al hijo, y SIGKILL a su grupo si a los 10 s sigue vivo;
+//   - el hijo va en su propio grupo de procesos: al terminar él, lo que quede de su grupo (la grabadora, un
+//     trabajo) recibe SIGTERM, para no dejar huérfano un proceso con el micro o el tap abiertos;
 //   - sale con el código del hijo (128 + señal si murió por una señal); si el hijo sale con 3, el mismo aviso.
 // Con TENCA_SIN_DIALOGO en el entorno los avisos van solo a stderr (tests y CI: nada de ventanas).
 
@@ -50,6 +52,7 @@ static const int64_t kSegundosAntesDeMatar = 10;
 static int gArgc;
 static char **gArgv;
 static pid_t gHijo = 0;         // 0: aún no hay hijo o ya terminó
+static pid_t gGrupo = 0;        // grupo de procesos del hijo (su pid): el servidor y lo que lance
 static BOOL gSaliendo = NO;     // applicationShouldTerminate: contestó NSTerminateLater
 static int gCodigo = 0;         // código con el que sale el lanzador
 // Los dispatch sources viven mientras el lanzador: referencias fuertes (con ARC, una variable local los soltaría).
@@ -83,6 +86,7 @@ static void __attribute__((noreturn)) InstalacionIncompleta(const char *detalle)
 
 static void HijoTerminado(int estado) {
     gHijo = 0;
+    if (gGrupo > 0) kill(-gGrupo, SIGTERM);  // lo que quede del grupo (si no queda nada, ESRCH y ya está)
     gCodigo = WIFEXITED(estado) ? WEXITSTATUS(estado) : WIFSIGNALED(estado) ? 128 + WTERMSIG(estado) : 1;
     if (gSaliendo) {
         // Contesta al «Salir» pendiente: AppKit sigue con applicationWillTerminate:, que sale con gCodigo.
@@ -154,7 +158,10 @@ static void LanzarHijo(void) {
     sigemptyset(&vacia);
     posix_spawnattr_setsigdefault(&atributos, &por_defecto);
     posix_spawnattr_setsigmask(&atributos, &vacia);
-    posix_spawnattr_setflags(&atributos, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
+    // Grupo propio (pgid = pid del hijo): la escalada de «Salir» y la limpieza al terminar llegan también a los
+    // procesos que lance el servidor. No cambia el proceso responsable de los permisos (eso va por proceso).
+    posix_spawnattr_setpgroup(&atributos, 0);
+    posix_spawnattr_setflags(&atributos, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETPGROUP);
     pid_t hijo = 0;
     int error = posix_spawn(&hijo, python, NULL, &atributos, args, environ);
     posix_spawnattr_destroy(&atributos);
@@ -165,6 +172,7 @@ static void LanzarHijo(void) {
         InstalacionIncompleta(detalle);
     }
     gHijo = hijo;
+    gGrupo = hijo;
     VigilarHijo();
 }
 
@@ -211,7 +219,8 @@ static void PrepararSenales(void) {
     kill(hijo, SIGTERM);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kSegundosAntesDeMatar * (int64_t)NSEC_PER_SEC),
                    dispatch_get_main_queue(), ^{
-                       if (gHijo == hijo) kill(hijo, SIGKILL);
+                       if (gHijo == hijo) kill(-hijo, SIGKILL);  // el grupo entero: un servidor colgado no
+                                                                // deja vivos a sus hijos
                    });
     return NSTerminateLater;
 }
