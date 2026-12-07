@@ -2765,7 +2765,7 @@ function openSettings(opts) {
       ${ac.donar ? `<a class="aj-cafe" id="ajCafe" href="${esc(ac.donar)}" title="${esc(APP_NAME)} es gratis. Si te sirve, puedes invitar al autor a un café (PayPal)">${I.cafe}Invitar a un café</a>` : ''}</div>
     <div class="aj-main">
     ${S.config.settings_broken ? `<div class="notice">${settingsBrokenHtml(S.config.settings_broken)}</div>` : ''}
-    ${S.config.secretos_sin_guardar ? `<div class="notice" data-sin-guardar>${I.info}${esc(S.config.secretos_sin_guardar)}</div>` : ''}
+    ${sinGuardarHtml(S.config)}
     <section data-secc="algrabar"${sec === 'algrabar' ? '' : ' hidden'}>
     ${ajAlGrabarHtml()}
     </section>
@@ -3484,6 +3484,8 @@ function txtPlatVigilar(plataforma) {
   txtObservador.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true,
                                          attributeFilter: TXT_ATRIBUTOS });
 }
+/* macOS: un secreto que no se ha podido guardar en el Llavero (/api/config → secretos_sin_guardar), arriba de Ajustes */
+const sinGuardarHtml = c => (c && c.secretos_sin_guardar ? `<div class="notice" data-sin-guardar>${I.info}${esc(c.secretos_sin_guardar)}</div>` : '');
 function setConfig(c) {
   // macOS: un secreto que no se ha podido guardar en el Llavero (en disco sigue el de antes): se dice al momento
   const sinGuardar = c.secretos_sin_guardar && c.secretos_sin_guardar !== S.config?.secretos_sin_guardar;

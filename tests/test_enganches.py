@@ -183,18 +183,28 @@ class RehacerAlArrancarTests(RehacerBase):
         ahora = {p["nombre"]: p for p in leer_voces(self.voces)["personas"]}
         self.assertEqual((len(ahora["Yo"]["huellas"]), len(ahora["Persona Alfa"]["huellas"])), (1, 1))
 
-    def test_con_la_grabadora_en_marcha_espera(self):
+    def esperando(self):
+        """rehacer_huellas en su hilo con la grabadora en marcha, ya parado en la espera («(grabando)» en el log). Lo
+        que haga el test despues pasa mientras espera, tarde lo que tarde en llegar ahi: con 0,5 s fijos, en Windows
+        (3.13, CI del 07/12/2026) aun no lo habia dicho. Devuelve el hilo y el interruptor de la grabadora."""
         grabando = [True]
         self.app.rec = types.SimpleNamespace(alive=lambda: grabando[0])
         t = threading.Thread(target=self.app.rehacer_huellas, daemon=True)
         with mock.patch.object(app_voces, "log") as log:
             t.start()
-            time.sleep(0.5)
-            self.assertEqual(self.calculadas, [])  # nada mientras se graba
-            self.assertTrue(t.is_alive())
-            self.assertIn("(grabando)", " ".join(str(c.args[0]) for c in log.call_args_list))
-            grabando[0] = False
-            t.join(10)
+            fin = time.monotonic() + 60
+            while "(grabando)" not in " ".join(str(c.args[0]) for c in list(log.call_args_list)):
+                self.assertTrue(t.is_alive(), "el hilo ha terminado sin esperar a la grabadora")
+                self.assertLess(time.monotonic(), fin, "en 60 s no ha llegado a esperar a la grabadora")
+                time.sleep(0.02)
+        return t, grabando
+
+    def test_con_la_grabadora_en_marcha_espera(self):
+        t, grabando = self.esperando()
+        self.assertEqual(self.calculadas, [])  # nada mientras se graba
+        self.assertTrue(t.is_alive())
+        grabando[0] = False
+        t.join(10)
         self.assertFalse(t.is_alive())
         self.assertEqual(len(self.calculadas), 2)
 
@@ -213,11 +223,7 @@ class RehacerAlArrancarTests(RehacerBase):
     def test_lo_que_se_lee_es_el_sidecar_de_despues_de_esperar(self):
         """Se espera antes de leer el sidecar y elegir el hablante: si entretanto se volvió a identificar y h1 sigue
         siendo «Yo» puesto a mano (carry_manual lo conserva), se calcula sobre la identificación de ahora."""
-        grabando = [True]
-        self.app.rec = types.SimpleNamespace(alive=lambda: grabando[0])
-        t = threading.Thread(target=self.app.rehacer_huellas, daemon=True)
-        t.start()
-        time.sleep(0.3)
+        t, grabando = self.esperando()
         side = voices.sidecar_path(os.path.join(self.root, "2026-11-01 Semanal.wav"))
         data = voices.read_sidecar(side)
         data["creado"] = "2026-11-15T22:00:00"
@@ -246,11 +252,7 @@ class RehacerAlArrancarTests(RehacerBase):
     def corregir_mientras_espera(self, rel, cambio):
         """Con la grabadora en marcha el hilo espera; mientras, el usuario corrige un hablante de esa reunión (sin
         volver a identificar: el «creado» no cambia). Al parar de grabar, se sigue."""
-        grabando = [True]
-        self.app.rec = types.SimpleNamespace(alive=lambda: grabando[0])
-        t = threading.Thread(target=self.app.rehacer_huellas, daemon=True)
-        t.start()
-        time.sleep(0.4)
+        t, grabando = self.esperando()
         self.assertEqual(self.calculadas, [])
         side = voices.sidecar_path(os.path.join(self.root, rel))
         d = voices.read_sidecar(side)

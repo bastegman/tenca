@@ -87,7 +87,8 @@ class Store:
                     else:
                         log(f"   no se pudo descifrar {'.'.join(keys)} de settings.json ({e}): "
                             "vuelve a pegarla en Ajustes")
-            d[keys[-1]] = [x for x in out if x] if isinstance(v, list) else out[0]
+            # una clave repetida (la dejaba asi volver a pegar una ilegible, antes del 07/12/2026), una sola vez
+            d[keys[-1]] = list(dict.fromkeys(x for x in out if x)) if isinstance(v, list) else out[0]
             if pasajero:
                 self._cifrados[keys] = (copy.deepcopy(v), copy.deepcopy(d[keys[-1]]), ilegibles)
 
@@ -211,6 +212,7 @@ class Store:
                 if not isinstance(d, dict):
                     continue
                 valor, guardado = d.get(keys[-1]), self._cifrados.get(keys)
+                ilegibles = []
                 if guardado and valor == guardado[1]:
                     d[keys[-1]] = copy.deepcopy(guardado[0])  # sin tocar en Ajustes: lo de disco, tal cual
                     continue
@@ -219,9 +221,10 @@ class Store:
                         nuevo = protect(valor)
                     elif isinstance(valor, list):
                         # las que no se pudieron leer al arrancar (el Llavero no contestaba) siguen, cifradas, delante
-                        # de las de ahora: añadir una no borra las de antes (se leen en el proximo arranque)
-                        nuevo = list(guardado[2] if guardado else []) + [protect(x) for x in valor
-                                                                         if isinstance(x, str) and x]
+                        # de las de ahora: añadir una no borra las de antes (se leen en el proximo arranque). Salvo
+                        # la que ya se puede leer y se ha vuelto a pegar (lo que pide la interfaz): esa, una vez
+                        ilegibles = [c for c in (guardado[2] if guardado else []) if _legible(c) not in valor]
+                        nuevo = ilegibles + [protect(x) for x in valor if isinstance(x, str) and x]
                     else:
                         nuevo = valor
                 except OSError as e:  # macOS: el Llavero no contesta (protect nunca guarda en claro en Mac)
@@ -237,8 +240,8 @@ class Store:
                     continue
                 d[keys[-1]] = nuevo
                 self.sin_guardar.pop(".".join(keys), None)
-                if guardado and isinstance(valor, list) and guardado[2]:  # las ilegibles siguen hasta poder leerlas
-                    self._cifrados[keys] = (copy.deepcopy(nuevo), copy.deepcopy(valor), guardado[2])
+                if guardado and isinstance(valor, list) and ilegibles:  # las ilegibles siguen hasta poder leerlas
+                    self._cifrados[keys] = (copy.deepcopy(nuevo), copy.deepcopy(valor), ilegibles)
                 else:
                     self._cifrados.pop(keys, None)  # cambiado en Ajustes: manda lo nuevo
             if self.frozen:  # settings.json ilegible y sin copia: escribir encima perderia lo que tenga
@@ -264,6 +267,14 @@ class Store:
                                  for k in sorted(self.sin_guardar)))
         return (f"No se ha podido guardar {' ni '.join(que)} en el Llavero de macOS: se conserva lo de antes. Vuelve "
                 f"a guardarlo cuando macOS deje a {APP_NAME} usar el Llavero (si lo pregunta, «Permitir siempre»).")
+
+
+def _legible(cifrada):
+    """El texto de una clave cifrada, o None si (todavia) no se puede leer."""
+    try:
+        return unprotect(cifrada).decode("utf-8")
+    except (OSError, ValueError):
+        return None
 
 
 DEFAULT_SETTINGS = {

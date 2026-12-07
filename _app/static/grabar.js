@@ -136,9 +136,13 @@ function grPedir(extra = {}) {
   g.pendiente = p;
   return p;
 }
+/* el de esta tarjeta: si se cierra antes de los 250 ms, ni se pide ni se toca G (ya es null: «Cannot set properties of
+   null (setting 'timer')», ui-smoke del 07/12/2026) */
 function grPedirLuego() {
-  clearTimeout(G.timer);
-  G.timer = setTimeout(() => { G.timer = null; grPedir(); }, 250);
+  const g = G;
+  if (!g) return;
+  clearTimeout(g.timer);
+  g.timer = setTimeout(() => { g.timer = null; if (G === g) grPedir(); }, 250);
 }
 
 /* ---------------------------------------------------------------- pintar */

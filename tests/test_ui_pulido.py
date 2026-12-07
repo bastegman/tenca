@@ -340,6 +340,25 @@ class PulidoTests(unittest.TestCase):
         self.assertIn("ImportError: DLL load failed", pg.inner_text("#vzModels .vz-why code"))
         self.assertEqual(self.limpio(errores, red), ([], []))
 
+    def test_lo_que_el_llavero_no_deja_guardar_se_ve(self):
+        """macOS con el Llavero sin contestar: lo que no se ha podido guardar se ve arriba de Ajustes (las claves) y
+        encima de la lista de Ajustes › Voces (las personas), con el texto del servidor."""
+        def config(route):
+            r = route.fetch()
+            c = r.json()
+            c["secretos_sin_guardar"] = "No se ha podido guardar la API key <prueba>"
+            route.fulfill(response=r, json=c)
+        rutas = {"**/api/config": config}
+        rutas.update(self.voces_estado(sin_guardar="No se han podido guardar los últimos cambios de Voces <prueba>"))
+        pg, errores, red = self.pagina(rutas)
+        self.ajustes(pg, "voces")
+        pg.wait_for_selector("#modal [data-sin-guardar]", timeout=5000)
+        self.assertIn("No se ha podido guardar la API key <prueba>", pg.inner_text("#modal [data-sin-guardar]"))
+        pg.wait_for_selector("#vzPeople [data-vz-sin-guardar]", timeout=5000)
+        self.assertIn("No se han podido guardar los últimos cambios de Voces <prueba>",
+                      pg.inner_text("#vzPeople [data-vz-sin-guardar]"))
+        self.assertEqual(self.limpio(errores, red), ([], []))
+
     def test_voces_huellas_por_rehacer(self):
         """Ajustes › Voces no decía nada de las huellas por rehacer (de un modelo de voz anterior), aunque el servidor
         da `por_rehacer` por persona; ni de las personas sin huella, que no se reconocen solas."""

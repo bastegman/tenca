@@ -264,6 +264,7 @@ async function qhGuardarFila(a, fila, bloque) {
    Tenca), el nombre se guarda ya y la huella se calcula en segundo plano (`guardando`):
    se dice así, sin hacer esperar. Si falla, sale en Ajustes › Voces (huellas_errores) */
 function huellaTxt(nombre, r, mas = '') {
+  if (r?.sin_guardar) return `🗣 ${esc(nombre)}: ⚠ ${esc(r.sin_guardar)}${mas ? ' ' + mas : ''}`;
   return r && r.guardando ? `🗣 ${esc(nombre)}: guardando su huella de voz… (si falla, lo verás en Ajustes › Voces)${mas ? ' ' + mas : ''}`
     : `🗣 ${esc(nombre)}: huella guardada (${r?.huellas ?? 1}).${mas ? ' ' + mas : ''}`;
 }
@@ -568,6 +569,11 @@ function vzErroresHtml(st) {
   if (!es.length) return '';
   return `<div class="help vz-errores" style="margin-top:6px;color:var(--err)">${es.map(e => `⚠ No se pudo guardar la huella de ${esc(e.nombre || 'una persona')}${e.reunion ? ` (de «${esc(String(e.reunion).split('/').pop().replace(/\.[^.]+$/, ''))}»)` : ''}: ${esc(e.error || 'error desconocido')}. Vuelve a pulsar «Recordar» en esa reunión.`).join('<br>')}</div>`;
 }
+/* macOS con el Llavero sin contestar: lo de Voces no llega a disco (voices_state → sin_guardar). Arriba del todo, para
+   que se vea antes de seguir cambiando cosas */
+function vzSinGuardarHtml(st) {
+  return st && st.sin_guardar ? `<div class="notice vz-sin-guardar" data-vz-sin-guardar>⚠ ${esc(st.sin_guardar)}</div>` : '';
+}
 /* huellas guardadas con un modelo de voz anterior (`por_rehacer`): se rehacen solas desde el audio de sus reuniones; sin
    ninguna huella (ni por rehacer) no se reconoce sola en otras reuniones. En la celda, corto; debajo de la tabla, una
    línea que lo explica (vzHuellasAyuda) */
@@ -595,7 +601,7 @@ function bindVocesSettings(d) {
     else m.innerHTML = 'Modelos pendientes de descarga.';
     const ps = st.personas || [];
     vzProys = vzProyectos(ps);
-    p.innerHTML = `${ps.length ? `<table class="vtable vz-table"><tr><th>Persona</th><th>Tú</th><th title="Una persona de un proyecto solo se busca en las reuniones de ese proyecto">Se reconoce en</th><th>Huellas</th><th>Última vez</th><th></th></tr>${ps.map(x => `<tr>
+    p.innerHTML = `${vzSinGuardarHtml(st)}${ps.length ? `<table class="vtable vz-table"><tr><th>Persona</th><th>Tú</th><th title="Una persona de un proyecto solo se busca en las reuniones de ese proyecto">Se reconoce en</th><th>Huellas</th><th>Última vez</th><th></th></tr>${ps.map(x => `<tr>
         <td><input class="input sm" data-vzname="${esc(x.id)}" value="${esc(x.nombre)}" spellcheck="false"></td>
         <td>${x.es_usuario ? '✓' : `<button class="btn ghost sm" type="button" data-vzme="${esc(x.id)}" title="Esta persona soy yo">Soy yo</button>`}</td>
         <td>${vzProyectoHtml(x)}</td>
@@ -651,7 +657,11 @@ function bindVocesSettings(d) {
     // con destinos de salida reescribe los documentos de sus reuniones: si tarda, que se vea (fix-lento)
     n.disabled = true;
     const lento = setTimeout(() => toast('Guardando el nombre…'), 400);
-    try { await api('/api/voces/persona', { id: n.dataset.vzname, nombre: n.value }); toast('Nombre guardado: las reuniones pasadas y futuras lo usan'); } catch (err) { toast(esc(err.message), 'err'); poll(); }
+    try {
+      const r = await api('/api/voces/persona', { id: n.dataset.vzname, nombre: n.value });
+      if (r?.sin_guardar) { toast('⚠ ' + esc(r.sin_guardar), 'err'); poll(); }
+      else toast('Nombre guardado: las reuniones pasadas y futuras lo usan');
+    } catch (err) { toast(esc(err.message), 'err'); poll(); }
     finally { clearTimeout(lento); n.disabled = false; }
   });
   d.addEventListener('click', async e => {
@@ -661,7 +671,7 @@ function bindVocesSettings(d) {
       else if (fg) { if (confirm(txtPlat('¿Olvidar esta persona? Se borran su nombre y sus huellas de voz de este PC.'))) { await api('/api/voces/olvidar', { id: fg.dataset.vzforget }); poll(); } }
       else if (all) { if (confirm(txtPlat('¿Olvidar TODAS las personas y sus huellas de voz? No se puede deshacer.'))) { await api('/api/voces/olvidar', { all: true }); poll(); } }
       else if (rt) { await api('/api/voces/activar', { on: true }); poll(); }
-    } catch (err) { toast(esc(err.message), 'err'); }
+    } catch (err) { toast(esc(err.message), 'err'); poll(); }
   });
 }
 

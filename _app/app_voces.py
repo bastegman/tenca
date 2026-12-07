@@ -15,7 +15,7 @@ import voces_directo
 import voices
 from biblioteca import Transcripts
 from carpetas import display_rel
-from common import ApiError, log, log_exc, save_text
+from common import APP_NAME, ApiError, log, log_exc, save_text
 from rutas import DATA_DIR, LINKS, ROOT, alias_of, rel_of, safe
 
 
@@ -109,6 +109,21 @@ def _legible(path):
 
 class Voces:
     # --- quien habla (voces)
+    def voces_sin_guardar(self):
+        """Para la interfaz (Ajustes › Voces y el aviso de «Recordar»): None, o por que lo de Voces no esta llegando a
+        disco. Solo pasa en macOS, con el Llavero sin contestar: al abrir (solo_lectura) o al guardar (sin_guardar)."""
+        v = self.jobs.voices
+        permitir = (f"cuando macOS deje a {APP_NAME} usar el Llavero (si lo pregunta, «Permitir siempre»)")
+        if getattr(v, "solo_lectura", None):
+            return (f"No se han podido abrir las personas guardadas: el Llavero de macOS no ha contestado. Siguen en "
+                    f"disco, cifradas, y vuelven al abrir {APP_NAME} otra vez {permitir}. Hasta entonces, lo que "
+                    "cambies aquí no se guarda.")
+        if getattr(v, "sin_guardar", None):
+            return (f"No se han podido guardar los últimos cambios de Voces: el Llavero de macOS no contesta y las "
+                    f"huellas de voz nunca se guardan sin cifrar. En disco sigue lo de antes, y lo cambiado se pierde "
+                    f"al cerrar {APP_NAME}. Vuelve a hacerlo {permitir}.")
+        return None
+
     def voices_state(self, q=None):
         st = self.settings.get()
         on = bool(st.get("voices_enabled"))
@@ -120,7 +135,10 @@ class Voces:
                            "error": (dl or {}).get("error")},
                 "personas": self.jobs.voices.public() if on else [],
                 "usuario": (self.jobs.voices.user() or {}).get("id") if on else None,
-                "store_error": self.jobs.voices.error if on else None, "umbral": voices.UMBRAL,
+                # (abierto sin poder descifrarlo no es «no se pudo leer y se aparto»: eso lo dice sin_guardar)
+                "store_error": (self.jobs.voices.error if on and not getattr(self.jobs.voices, "solo_lectura", None)
+                                else None),
+                "sin_guardar": self.voces_sin_guardar() if on else None, "umbral": voices.UMBRAL,
                 "huellas_guardando": self.huellas_en_fondo()["guardando"] if on else [],
                 "huellas_errores": self.huellas_en_fondo()["errores"] if on else []}
 
@@ -646,7 +664,8 @@ class Voces:
             else:  # en un subproceso (segundos o más en un portátil): en segundo plano, sin esperar
                 self._recordar_en_fondo(pid, rel, h)
                 remembered, guardando = len((v.find(pid) or {}).get("huellas") or []), True
-        return {"id": pid, "huellas": remembered, "guardando": guardando, "personas": v.public()}
+        return {"id": pid, "huellas": remembered, "guardando": guardando, "personas": v.public(),
+                "sin_guardar": self.voces_sin_guardar()}
 
     # --- «Recordar» sin esperar: sin la huella en memoria (tras reiniciar), se calcula en segundo plano
     def _recordar(self, pid, rel, h):
@@ -814,6 +833,11 @@ class Voces:
                 v.forget(b.get("id"))
             except KeyError:
                 raise ApiError("Esa persona ya no existe.")
+            except voices.NoSeGuarda:
+                raise ApiError(f"No se ha podido olvidar a esta persona: el Llavero de macOS no contesta y, sin él, "
+                               f"{APP_NAME} no puede guardar el cambio (las huellas de voz nunca se guardan sin "
+                               "cifrar). Sigue en la lista y se la sigue reconociendo. Vuelve a intentarlo cuando "
+                               f"macOS deje a {APP_NAME} usar el Llavero (si lo pregunta, «Permitir siempre»).")
             log("🗣 persona olvidada")
             self.jobs.outputs_for_persona(b.get("id"))
         self.library.at = 0

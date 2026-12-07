@@ -80,10 +80,11 @@ def pcm_de(path):
 class GrabacionEnCurso:
     """Como OBS o la grabadora: WAV con la cabecera abierta (0xFFFFFFFF) que crece a trozos de 0,5 s, al ritmo real,
     y sigue abierto (con silencio) hasta cerrar(): entonces se escriben sus tamaños, como al parar de grabar. Así el
-    vigilante de la app (cada 3 s) la ve «grabándose» y arranca el directo solo."""
+    vigilante de la app (cada 3 s) la ve «grabándose» y arranca el directo solo. Sin cerrar(), se cierra sola tras
+    `silencio_s` de silencio."""
 
-    def __init__(self, path, pcm):
-        self.path, self.pcm, self.fin = path, pcm, threading.Event()
+    def __init__(self, path, pcm, silencio_s=60):
+        self.path, self.pcm, self.fin, self.silencio_s = path, pcm, threading.Event(), silencio_s
         self.hilo = threading.Thread(target=self._run, daemon=True)
         self.hilo.start()
 
@@ -99,7 +100,7 @@ class GrabacionEnCurso:
                 f.flush()
                 n += len(datos[i:i + 16000])
                 time.sleep(0.5)
-            tope = time.time() + 60
+            tope = time.time() + self.silencio_s
             while not self.fin.is_set() and time.time() < tope:  # silencio hasta que la prueba diga «parar»
                 f.write(bytes(16000))
                 f.flush()
@@ -449,7 +450,10 @@ class TresModosE2E(unittest.TestCase):
         # pausa); y la propuesta nunca sale de un trozo suelto (directo_avisos.SEGUIDOS). La voz de SAPI (Windows) trae
         # su silencio: alli, pegadas, como siempre (y se sigue probando la voz seguida)
         pausa = bytes(25600) if sys.platform == "darwin" else b""
-        grab = GrabacionEnCurso(os.path.join(self.root, rel), (self.pcm + pausa) * 6)
+        # abierta hasta el final (finally): con los 60 s de silencio de siempre se cerraba sola y, si la propuesta
+        # llegaba justo entonces (macos-15, 07/12/2026: propuesta a las 05:26:45 y «directo terminado» a las 05:26:46),
+        # la franja del directo ya no estaba cuando se iba a mirar
+        grab = GrabacionEnCurso(os.path.join(self.root, rel), (self.pcm + pausa) * 6, silencio_s=900)
         try:
             self.abrir(rel)
             fin, j = time.time() + 60, []

@@ -1368,6 +1368,11 @@ def _candado(path):
         return _CANDADOS.setdefault(key, threading.RLock())
 
 
+class NoSeGuarda(OSError):
+    """macOS con el Llavero sin contestar: voces.json no se ha podido escribir (con personas nunca va sin cifrar), asi
+    que lo de disco sigue como estaba."""
+
+
 class Voices:
     """DATA_DIR/voces.json: personas con sus huellas. Cifrado con DPAPI (ambito usuario) en Windows; escritura
     atomica con copia .bak (que se elimina al olvidar o fusionar: ninguna copia con huellas sobrevive a un borrado).
@@ -1544,14 +1549,15 @@ class Voices:
     def save(self, backup=True):
         """backup=False al olvidar o fusionar: el .bak (y un .ilegible apartado) guardarian huellas ya borradas.
         Un .tmp propio por escritura y la copia .bak copiando (no moviendo): voces.json nunca falta, ni con dos
-        escrituras a la vez (antes, dos Voices() a la vez podian dejar solo el .bak)."""
+        escrituras a la vez (antes, dos Voices() a la vez podian dejar solo el .bak). True si se ha escrito; False si
+        no (abierto sin poder descifrarlo, o el Llavero no contesta: `sin_guardar`)."""
         with self.lock:
             # abierto sin poder descifrarlo: guardar pisaria las huellas de disco con lo de memoria (vacio al abrir; un
             # olvidar de una persona creada despues lo dejaria vacio y borraria las copias). Solo forget_all lo quita
             if self.solo_lectura:
                 log(f"   voces.json no se guarda: no se pudo descifrar al abrirlo ({self.solo_lectura}); "
                     "se conserva el de disco")
-                return
+                return False
             texto = json.dumps(self.data, ensure_ascii=False)
             try:
                 body = protect(texto.encode("utf-8"))
@@ -1560,7 +1566,7 @@ class Voices:
                 if self.data.get("personas"):
                     self.sin_guardar = motivo
                     log(f"   voces.json no se guarda: el Llavero no contesta ({motivo}); se conserva el de disco")
-                    return
+                    return False
                 # sin ninguna persona (olvidar todas, o la ultima) no queda nada personal que proteger: se escribe tal
                 # cual, para que lo olvidado no vuelva al arrancar (y el contador de ids no vuelva a 0)
                 log(f"   voces.json sin ninguna persona: se guarda sin cifrar (no lleva huellas ni nombres; el Llavero "
@@ -1592,6 +1598,7 @@ class Voices:
                         os.remove(extra)
                     except OSError:
                         pass
+            return True
 
     # --- lectura
     def personas(self):
@@ -1752,12 +1759,17 @@ class Voices:
             return other
 
     def forget(self, pid):
+        """NoSeGuarda si el Llavero no contesta y quedan otras personas: la olvidada seguiria en disco (cifrada) y
+        volveria al arrancar, asi que no se hace como que se ha olvidado: se queda como estaba. Abierto sin poder
+        descifrarlo (solo_lectura), si se olvida: las de memoria se crearon despues y no estan en disco."""
         with self.lock:
-            before = len(self.data["personas"])
-            self.data["personas"] = [p for p in self.data["personas"] if p["id"] != pid]
-            if len(self.data["personas"]) == before:
+            antes = self.data["personas"]
+            self.data["personas"] = [p for p in antes if p["id"] != pid]
+            if len(self.data["personas"]) == len(antes):
                 raise KeyError(pid)
-            self.save(backup=False)
+            if not self.save(backup=False) and not self.solo_lectura:
+                self.data["personas"] = antes
+                raise NoSeGuarda(self.sin_guardar or "no se ha podido guardar voces.json")
 
     def forget_all(self):
         with self.lock:

@@ -10,9 +10,13 @@ test_mac_sistema (nunca el de verdad). Corren igual en Linux, Windows y Mac.
 - Con el Llavero sin contestar al GUARDAR, nada en claro: protect lanza OSError, settings.json
   conserva el secreto de antes (y la interfaz lo dice), voces.json no se escribe con huellas (sin ninguna persona, si:
   no lleva nada personal) y el diagnostico dice «sin guardar». Añadir una clave adicional no borra las que no se
-  pudieron leer al arrancar.
+  pudieron leer al arrancar, y volver a pegar una de esas no la duplica.
+- La interfaz lo ve: /api/config (secretos_sin_guardar) y su aviso en Ajustes; en Voces, voices_state (sin_guardar),
+  su aviso en Ajustes › Voces y el de «Recordar». «Olvidar» una persona que no se puede guardar lo dice y no hace como
+  que la ha olvidado.
 """
 import base64
+import copy
 import json
 import os
 import shutil
@@ -28,10 +32,16 @@ from unittest import mock
 from support import APP  # noqa: F401 (prepara sys.path y LOCALAPPDATA e importa el servidor)
 
 import ajustes  # noqa: E402
+import app_voces  # noqa: E402
 import common  # noqa: E402
 import diagnostico  # noqa: E402
+import engines  # noqa: E402
 import mac_secretos  # noqa: E402
+import server  # noqa: E402
 import voices  # noqa: E402
+from support import bare_jobs  # noqa: E402
+from test_frontend import js_defs  # noqa: E402  (ayudante, no tests)
+from test_frontend import read as estatico  # noqa: E402
 from test_mac_sistema import ConLlaveroFalso, LlaveroFalso  # noqa: E402
 
 DEF = {"cloud": {"api_key": "", "extra_keys": []}, "tema": "claro"}
@@ -40,6 +50,14 @@ DEF = {"cloud": {"api_key": "", "extra_keys": []}, "tema": "claro"}
 def leer(path):
     with open(path, "rb") as f:
         return f.read()
+
+
+def node(codigo):
+    """Lo que imprime node con ese codigo (las funciones de la interfaz, sacadas tal cual de los .js)."""
+    r = subprocess.run(["node", "-e", codigo], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    if r.returncode:
+        raise AssertionError(r.stderr)
+    return r.stdout
 
 
 @unittest.skipIf(sys.platform == "win32", "simula macOS; en Windows protect va por DPAPI")
@@ -129,6 +147,36 @@ class LlaveroTransitorioVocesTests(ConLlaveroFalso):
         self.assertTrue(leer(nuevo).startswith(b"keychain:"))
         self.assertIsNone(v.sin_guardar)
 
+    def test_olvidar_con_el_llavero_caido_no_hace_como_que_olvida(self):
+        """Con otras personas en la lista no se puede escribir sin cifrar: la olvidada seguiria en disco y volveria al
+        arrancar (y se la volveria a reconocer por la voz). Se queda como estaba y lo dice (NoSeGuarda)."""
+        v = voices.Voices(self.path)  # se lee bien
+        bea = v.create("Bea")["id"]  # con el Llavero bien: en disco, Ana y Bea
+        antes = leer(self.path)
+        mac_secretos.olvidar()
+        self.llavero.falla = RuntimeError("errSecInteractionNotAllowed")
+        with self.assertRaises(voices.NoSeGuarda) as cm:
+            v.forget(1)
+        self.assertIn("LlaveroNoDisponible", str(cm.exception))
+        self.assertEqual([p["nombre"] for p in v.data["personas"]], ["Ana", "Bea"])  # en memoria, como en disco
+        self.assertEqual(leer(self.path), antes)
+        self.assertEqual(sorted(os.listdir(self.d)), ["voces.json", "voces.json.bak"])  # ni .tmp ni nada en claro
+        self.assertIn("LlaveroNoDisponible", v.sin_guardar)
+        self.assertEqual([p["nombre"] for p in self.vuelve().data["personas"]], ["Ana", "Bea"])
+        v.forget(bea)  # con el Llavero de vuelta, si
+        self.assertIsNone(v.sin_guardar)
+        self.assertEqual([p["nombre"] for p in self.vuelve().data["personas"]], ["Ana"])
+
+    def test_olvidar_a_la_ultima_con_el_llavero_caido_si(self):
+        """Sin nadie mas no queda nada personal que cifrar: se olvida de verdad (y no vuelve al arrancar)."""
+        v = voices.Voices(self.path)
+        mac_secretos.olvidar()
+        self.llavero.falla = RuntimeError("errSecInteractionNotAllowed")
+        v.forget(1)
+        self.assertEqual(json.loads(leer(self.path))["personas"], [])
+        self.assertFalse(os.path.exists(self.path + ".bak"))
+        self.assertEqual(self.vuelve().data["personas"], [])
+
     def test_sin_la_clave_se_aparta_como_siempre(self):
         """Otro Mac u otra cuenta (el Llavero contesta, pero sin la clave): no es pasajero, se aparta."""
         with mock.patch.object(mac_secretos, "_keyring", lambda: LlaveroFalso()):
@@ -192,8 +240,9 @@ class LlaveroTransitorioAjustesTests(ConLlaveroFalso):
         return json.loads(texto)["cloud"]
 
     def test_pegar_otra_con_el_llavero_caido_conserva_la_de_antes(self):
-        """Con el Llavero sin contestar, la clave nueva no va a disco en claro: se queda la de antes, cifrada,
-        y la interfaz lo dice (/api/config: secretos_sin_guardar). En memoria vale la nueva en esta sesion."""
+        """Con el Llavero sin contestar, la clave nueva no va a disco en claro: se queda la de antes, cifrada, y
+        sin_guardar_texto lo cuenta (lo que /api/config lleva a la interfaz: AvisoDeAjustesTests). En memoria vale la
+        nueva en esta sesion."""
         self.llavero.falla = RuntimeError("errSecAuthFailed")
         s = ajustes.Store(self.p, DEF)
         s.update(lambda x: x["cloud"].__setitem__("api_key", "gsk_NUEVA"))
@@ -204,6 +253,47 @@ class LlaveroTransitorioAjustesTests(ConLlaveroFalso):
         self.assertIn("sin guardar", common.estado_secretos())
         self.assertEqual(common.EN_CLARO, [])
         self.assertEqual(self.recargar()["api_key"], "gsk_SECRETA")
+
+    def test_se_conserva_lo_ultimo_guardado_no_lo_del_arranque(self):
+        """Lo de antes es lo ultimo escrito: arranque con la de setUp, se guarda otra con el Llavero bien, el Llavero
+        cae y se pega una tercera. En disco tiene que quedar la segunda, no volver a la del arranque."""
+        s = ajustes.Store(self.p, DEF)  # se lee bien
+        s.update(lambda x: x["cloud"].__setitem__("api_key", "gsk_SEGUNDA"))
+        segunda = self.en_disco()["api_key"]
+        self.assertNotEqual(segunda, self.disco["api_key"])
+        mac_secretos.olvidar()
+        self.llavero.falla = RuntimeError("errSecInteractionNotAllowed")
+        s.update(lambda x: x["cloud"].__setitem__("api_key", "gsk_TERCERA"))
+        self.assertEqual(self.en_disco()["api_key"], segunda)
+        self.assertEqual(self.recargar()["api_key"], "gsk_SEGUNDA")
+
+    def test_volver_a_pegar_la_que_no_se_pudo_leer_no_la_duplica(self):
+        """El Llavero no contesta al arrancar (la interfaz pide volver a pegar las claves: lost), vuelve, y el usuario
+        pega la misma adicional: una sola vez, en disco y en Ajustes."""
+        self.llavero.falla = RuntimeError("errSecAuthFailed")
+        s = ajustes.Store(self.p, DEF)
+        self.assertIn("cloud.extra_keys", s.lost)
+        self.llavero.falla = None
+        s.update(lambda x: x["cloud"].__setitem__("extra_keys", ["gsk_otra"]))
+        self.assertEqual(len(self.en_disco()["extra_keys"]), 1)
+        s.update(lambda x: x.__setitem__("tema", "oscuro"))  # ni con otro cambio despues
+        self.assertEqual(len(self.en_disco()["extra_keys"]), 1)
+        self.assertEqual(self.recargar()["extra_keys"], ["gsk_otra"])
+
+    def test_una_repetida_de_antes_se_ve_una_vez(self):
+        """El settings.json que dejaba la version anterior al volver a pegarla: la misma clave adicional dos veces,
+        cifrada dos veces. En Ajustes, una; y al guardar, una en disco."""
+        with open(self.p, encoding="utf-8") as f:
+            data = json.load(f)
+        data["cloud"]["extra_keys"] = [self.disco["extra_keys"][0], common.protect("gsk_otra")]
+        with open(self.p, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        mac_secretos.olvidar()
+        s = ajustes.Store(self.p, DEF)
+        self.assertEqual(s.get()["cloud"]["extra_keys"], ["gsk_otra"])
+        s.update(lambda x: x.__setitem__("tema", "oscuro"))
+        self.assertEqual(len(self.en_disco()["extra_keys"]), 1)
+        self.assertEqual(self.recargar()["extra_keys"], ["gsk_otra"])
 
     def test_con_el_llavero_bien_al_abrir_y_caido_al_guardar(self):
         s = ajustes.Store(self.p, DEF)  # se lee bien (la clave queda en memoria)
@@ -242,6 +332,141 @@ class LlaveroTransitorioAjustesTests(ConLlaveroFalso):
         self.assertEqual(s._cifrados, {})
         s.update(lambda x: x.__setitem__("tema", "oscuro"))
         self.assertEqual(self.recargar()["api_key"], "")
+
+
+@unittest.skipIf(sys.platform == "win32", "simula macOS; en Windows protect va por DPAPI")
+class AvisoDeAjustesTests(ConLlaveroFalso):
+    """El aviso de Ajustes, sin navegador: lo que lleva /api/config (el handler de verdad, App.config) y la plantilla
+    del aviso (sinGuardarHtml de app.js, ejecutada con node)."""
+
+    def setUp(self):
+        super().setUp()
+        d = tempfile.mkdtemp(prefix="tenca-aviso-")
+        self.addCleanup(shutil.rmtree, d, True)
+        for p in (mock.patch.object(ajustes, "log"), mock.patch.object(common, "log"),
+                  mock.patch.object(common, "SIN_GUARDAR", []), mock.patch.object(common, "EN_CLARO", [])):
+            p.start()
+            self.addCleanup(p.stop)
+        self.st = ajustes.Store(os.path.join(d, "settings.json"), copy.deepcopy(ajustes.DEFAULT_SETTINGS))
+        self.st.update(lambda x: x["cloud"].__setitem__("api_key", "gsk_SECRETA"))
+        mac_secretos.olvidar()
+
+    def config(self):
+        a = server.App.__new__(server.App)
+        a.settings = self.st
+        a.jobs = bare_jobs([])
+        a.jobs.settings = self.st
+        a.jobs.cloud = None
+        a.hotkey = types.SimpleNamespace(ok=True, error=None)
+        with mock.patch.object(engines, "model_cached", lambda m: False):
+            return a.config({})
+
+    def test_api_config_lo_lleva_y_deja_de_llevarlo(self):
+        self.assertIsNone(self.config()["secretos_sin_guardar"])
+        self.llavero.falla = RuntimeError("errSecAuthFailed")
+        self.st.update(lambda x: x["cloud"].__setitem__("api_key", "gsk_NUEVA"))
+        texto = self.config()["secretos_sin_guardar"]
+        self.assertEqual(texto, self.st.sin_guardar_texto())
+        self.assertIn("No se ha podido guardar la API key en el Llavero de macOS", texto)
+        self.llavero.falla = None  # vuelve: el siguiente guardado la cifra y el aviso se va
+        self.st.update(lambda x: x.__setitem__("tema", "oscuro"))
+        self.assertIsNone(self.config()["secretos_sin_guardar"])
+
+    @unittest.skipUnless(shutil.which("node"), "node no instalado")
+    def test_la_plantilla_del_aviso(self):
+        app = estatico("app.js")
+        defs = "const I = {info: '[i]'};\n" + js_defs(app, ["esc", "sinGuardarHtml"])
+        out = node(defs + "\nconsole.log(JSON.stringify([sinGuardarHtml({secretos_sin_guardar: 'No <b>'}), "
+                          "sinGuardarHtml({secretos_sin_guardar: null}), sinGuardarHtml(undefined)]))")
+        con, sin, nada = json.loads(out)
+        self.assertEqual(con, '<div class="notice" data-sin-guardar>[i]No &lt;b&gt;</div>')
+        self.assertEqual((sin, nada), ("", ""))
+        # se pinta arriba de Ajustes y, al llegar uno nuevo con /api/config, sale tambien como aviso
+        self.assertIn("    ${sinGuardarHtml(S.config)}\n    <section data-secc=\"algrabar\"", app)
+        self.assertIn("const sinGuardar = c.secretos_sin_guardar && c.secretos_sin_guardar !== "
+                      "S.config?.secretos_sin_guardar;", app)
+        self.assertIn("if (sinGuardar) toast(I.info + esc(c.secretos_sin_guardar), 'err', openSettings", app)
+
+
+@unittest.skipIf(sys.platform == "win32", "simula macOS; en Windows protect va por DPAPI")
+class AvisoDeVocesTests(ConLlaveroFalso):
+    """Voces con el Llavero sin contestar, desde la interfaz: voices_state y «Recordar» llevan sin_guardar, «Olvidar»
+    da un error que lo explica, y voces.js lo pinta (vzSinGuardarHtml, ejecutada con node)."""
+
+    def setUp(self):
+        super().setUp()
+        self.d = tempfile.mkdtemp(prefix="tenca-aviso-voces-")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.path = os.path.join(self.d, "voces.json")
+        for p in (mock.patch.object(voices, "log"), mock.patch.object(common, "log"),
+                  mock.patch.object(app_voces, "log"), mock.patch.object(voices, "available", lambda: (True, None))):
+            p.start()
+            self.addCleanup(p.stop)
+        v = voices.Voices(self.path)
+        self.ana, self.bea = v.create("Ana")["id"], v.create("Bea")["id"]
+        mac_secretos.olvidar()  # otro arranque
+
+    def app(self):
+        a = app_voces.Voces.__new__(app_voces.Voces)
+        a.jobs = types.SimpleNamespace(voices=voices.Voices(self.path), voices_on=lambda: True,
+                                       outputs_for_persona=lambda pid: None)
+        a.settings = types.SimpleNamespace(get=lambda: {"voices_enabled": True})
+        a.voices_dl, a.library = None, types.SimpleNamespace(at=1)
+        return a
+
+    def test_con_el_llavero_bien_nada(self):
+        a = self.app()
+        st = a.voices_state()
+        self.assertEqual((st["sin_guardar"], st["store_error"], len(st["personas"])), (None, None, 2))
+        self.assertIsNone(a.voices_person({"id": self.bea, "nombre": "Beatriz"})["sin_guardar"])
+
+    def test_caido_al_guardar(self):
+        a = self.app()  # se lee bien
+        mac_secretos.olvidar()
+        self.llavero.falla = RuntimeError("errSecInteractionNotAllowed")
+        with self.assertRaises(common.ApiError) as cm:
+            a.voices_forget({"id": self.ana})
+        self.assertIn("No se ha podido olvidar a esta persona: el Llavero de macOS no contesta", str(cm.exception))
+        self.assertIn("Sigue en la lista y se la sigue reconociendo", str(cm.exception))
+        st = a.voices_state()
+        self.assertEqual(len(st["personas"]), 2)  # la interfaz la sigue enseñando: no se ha olvidado
+        self.assertIn("No se han podido guardar los últimos cambios de Voces: el Llavero de macOS no contesta",
+                      st["sin_guardar"])
+        r = a.voices_person({"id": self.bea, "nombre": "Beatriz"})  # otro cambio: tampoco llega a disco
+        self.assertEqual(r["sin_guardar"], st["sin_guardar"])
+        self.llavero.falla = None  # vuelve: el siguiente cambio se guarda y el aviso se va
+        r = a.voices_person({"id": self.bea, "nombre": "Bea"})
+        self.assertIsNone(r["sin_guardar"])
+        a.voices_forget({"id": self.ana})
+        self.assertIsNone(a.voices_state()["sin_guardar"])
+        mac_secretos.olvidar()
+        self.assertEqual([p["nombre"] for p in voices.Voices(self.path).data["personas"]], ["Bea"])
+
+    def test_caido_al_abrir(self):
+        self.llavero.falla = RuntimeError("errSecInteractionNotAllowed")
+        a = self.app()
+        st = a.voices_state()
+        self.assertIn("No se han podido abrir las personas guardadas: el Llavero de macOS no ha contestado",
+                      st["sin_guardar"])
+        self.assertIsNone(st["store_error"])  # no es «no se pudo leer y se apartó»: sigue en disco
+        pid = a.voices_person({"nombre": "Carla"})["id"]  # creada despues: no esta en disco
+        a.voices_forget({"id": pid})  # olvidarla si se aplica (no hay nada en disco que la traiga de vuelta)
+        self.assertEqual(a.voices_state()["personas"], [])
+
+    @unittest.skipUnless(shutil.which("node"), "node no instalado")
+    def test_voces_js_lo_pinta(self):
+        js = estatico("voces.js")
+        defs = js_defs(estatico("app.js"), ["esc"]) + "\n" + js_defs(js, ["vzSinGuardarHtml"])
+        out = node(defs + "\nconsole.log(JSON.stringify([vzSinGuardarHtml({sin_guardar: 'No <b>'}), "
+                          "vzSinGuardarHtml({sin_guardar: null}), vzSinGuardarHtml(undefined)]))")
+        con, sin, nada = json.loads(out)
+        self.assertEqual(con, '<div class="notice vz-sin-guardar" data-vz-sin-guardar>⚠ No &lt;b&gt;</div>')
+        self.assertEqual((sin, nada), ("", ""))
+        for s in ("p.innerHTML = `${vzSinGuardarHtml(st)}${ps.length ?",  # arriba de la lista, tambien vacia
+                  "if (r?.sin_guardar) return `🗣 ${esc(nombre)}: ⚠ ${esc(r.sin_guardar)}",  # «Recordar»
+                  "if (r?.sin_guardar) { toast('⚠ ' + esc(r.sin_guardar), 'err'); poll(); }",  # el nombre
+                  "} catch (err) { toast(esc(err.message), 'err'); poll(); }\n  });\n}"):  # «Olvidar» que falla
+            self.assertIn(s, js, s)
 
 
 @unittest.skipIf(sys.platform == "win32", "simula macOS; en Windows protect va por DPAPI")

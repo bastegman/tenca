@@ -100,3 +100,28 @@ console.log(J(paragraphs(segs)), J(paragraphs(segs, ['h1', 'h1', 'h2', 'h2'])),
             self.assertIn(s, js, s)
         for s in ("vocesFieldsetHtml()", "bindVocesSettings(d)", "onVoicesJobs(prev)", "loadSpeakers(a)", 'id="aVoz"'):
             self.assertIn(s, app, s)
+
+
+@unittest.skipUnless(shutil.which("node"), "node no instalado")
+class GrabarTarjetaTests(unittest.TestCase):
+    def test_pedir_luego_con_la_tarjeta_ya_cerrada(self):
+        """grPedirLuego (un cambio en la tarjeta de grabar: el plan se pide a los 250 ms). Si la tarjeta se cierra (o se
+        abre otra) antes, su temporizador no toca G, que ya es null («Cannot set properties of null (setting
+        'timer')», ui-smoke del 07/12/2026, test_ui_dialogos), ni pide el plan. Con un reloj falso, sin esperar."""
+        code = """
+let G = {timer: null}, pedidos = 0;
+const grPedir = () => { pedidos++; };
+const cola = [];
+const setTimeout = fn => cola.push(fn), clearTimeout = () => { };
+""" + js_defs(read("grabar.js"), ["grPedirLuego"]) + """
+grPedirLuego(); cola.shift()();  // abierta: lo pide
+const vieja = G;
+grPedirLuego(); G = null; cola.shift()();  // cerrada antes de los 250 ms
+grPedirLuego();  // y un cambio con la tarjeta ya cerrada: nada
+const otra = G = {timer: null};
+G = vieja; grPedirLuego(); G = otra; cola.shift()();  // la de antes vence con otra tarjeta abierta
+console.log(JSON.stringify([pedidos, vieja.timer, cola.length]));
+"""
+        r = subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "[1,null,0]")
