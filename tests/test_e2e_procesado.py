@@ -339,26 +339,30 @@ class TresModosE2E(unittest.TestCase):
         self.fail(f"sin «{palabra}» en {tope} s; texto: {t!r}; trabajos: {self.api('/api/jobs')['jobs'][-3:]}")
 
     def directo(self, nombre):
-        """Una grabación en curso que la app pasa sola a transcribir en directo (live_auto); devuelve su ruta y el
-        texto que se ve junto a «Modelo» mientras transcribe, y las etapas que se han visto."""
+        """Una grabación en curso que la app pasa sola a transcribir en directo (live_auto); devuelve su ruta, el
+        texto que se ve junto a «Modelo» mientras transcribe, el trabajo, las etapas que se han visto y la cabecera
+        del directo ({"label": .lh-label, "modo": la línea del modo}), leída con el directo en marcha: al cerrar la
+        grabación la página pasa a la de la reunión terminada y esa cabecera ya no está."""
         rel = "Pruebas/" + time.strftime("%Y-%m-%d %H-%M-%S") + f" - {nombre}.wav"
         grab = GrabacionEnCurso(os.path.join(self.root, rel), self.pcm)
         self.abrir(rel)
         # los modelos del directo van detrás de «Cambiar» (la línea del modo se ve; ellos, en el DOM)
         self.pg.wait_for_selector(".lh-label .motor", state="attached", timeout=30000)
-        etapas, motor, j = set(), None, []
+        etapas, motor, j, cabecera = set(), None, [], {}
         fin = time.time() + 30
         while time.time() < fin:  # el directo arranca solo en ~3 s; se mira lo que enseña la cabecera
             j = [x for x in self.api("/api/jobs")["jobs"] if x["path"] == rel and x.get("live")]
             if j:
                 motor = self.pg.text_content(".lh-label .motor")  # el texto, no su aspecto (.lh-label va en mayúsculas)
+                cabecera = {"label": self.pg.text_content(".lh-label"),
+                            "modo": self.pg.inner_text("#lHero [data-modo-linea]")}
                 etapas.add(j[-1]["stage"])
                 break
             time.sleep(0.5)
         time.sleep(len(self.pcm) / 32000 + 1.5)  # que llegue toda la voz antes de parar
         grab.cerrar()
         self.assertTrue(j, "el directo no ha arrancado solo")
-        return rel, motor, j[-1], etapas
+        return rel, motor, j[-1], etapas, cabecera
 
     # --- los tres modos, en orden
     def test_1_solo_en_este_pc(self):
@@ -393,10 +397,10 @@ class TresModosE2E(unittest.TestCase):
         print(f"\n   progreso visto en Ajustes: {sorted(pcts)} % · último {visto.splitlines()[-1]!r}", flush=True)
         self.foto("1-ajustes-local")
         pg.keyboard.press("Escape")
-        rel, motor, job, etapas = self.directo("Directo local")
+        rel, motor, job, etapas, cabecera = self.directo("Directo local")
         self.foto("1-directo-local")
         self.assertEqual(motor, f"en este {EQUIPO} · Whisper medium")
-        self.assertNotIn("groq", pg.text_content(".lh-label").lower())
+        self.assertNotIn("groq", cabecera["label"].lower())
         self.assertEqual((job["preset"], job["engine"]), ("medium", "live"))
         t = self.esperar_texto(rel, "test", 300)
         print(f"   directo local: {t!r}", flush=True)
@@ -493,13 +497,13 @@ class TresModosE2E(unittest.TestCase):
         s = self.api("/api/summary?path=" + urllib.request.quote(self.wav))
         self.assertTrue(s.get("exists"), s)
         self.assertIn("Claude Code falso", json.dumps(s, ensure_ascii=False))
-        rel, motor, job, _ = self.directo("Directo con Claude")
+        rel, motor, job, _, cabecera = self.directo("Directo con Claude")
         self.foto("2-directo-claude")
         self.assertEqual(motor, f"en este {EQUIPO} · Whisper medium")  # Claude no transcribe: Whisper en el PC
         # la línea del modo (configurar.js, 07/11/2026) dice dónde se transcribe y quién resume
         self.assertIn(f"Se transcribe en este {EQUIPO} (Normal) y al terminar la resume Claude con tu cuenta",
-                      pg.inner_text("#lHero [data-modo-linea]"))
-        self.assertNotIn("groq", pg.text_content(".lh-label").lower())
+                      cabecera["modo"])
+        self.assertNotIn("groq", cabecera["label"].lower())
         self.esperar_texto(rel, "test", 300)
         self.assertFalse([p for p in self.groq.peticiones], "con Claude no puede salir nada hacia la API")
 
@@ -512,7 +516,7 @@ class TresModosE2E(unittest.TestCase):
         pg.wait_for_function("document.querySelector('#modal').classList.contains('hidden')", timeout=10000)
         c = self.api("/api/config")
         self.assertEqual((c["procesado"], c["live_preset"], c["preset"]), ("api", "nube", "nube"))
-        rel, motor, job, _ = self.directo("Directo Groq")
+        rel, motor, job, _, _ = self.directo("Directo Groq")
         self.foto("3-directo-groq")
         self.assertEqual(motor, "en la nube · Groq")
         self.assertEqual(job["preset"], "nube")

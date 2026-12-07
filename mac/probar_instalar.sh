@@ -230,7 +230,17 @@ sleep 5
 buscar_procesos || mal "tras reabrir no está el par lanzador -> python"
 [ "$PY_PID" = "$PRIMER_PY" ] || mal "el servidor ha cambiado de pid al reabrir ($PRIMER_PY -> ${PY_PID:-ninguno})"
 [ "$(pgrep -x Tenca | wc -l | tr -d ' ')" = 1 ] || mal "hay más de un lanzador tras reabrir"
-[ "$(http_de)" != 000 ] || mal "el servidor no contesta tras reabrir"
+# que siga contestando, con hasta 30 s: recien arrancada (3 s antes), en la VM Intel de macOS 15 de la CI una sola
+# peticion con 2 s de tope se quedo sin respuesta con el mismo servidor vivo (06/12/2026); lo que se mide es que
+# reabrir no lo cuelga ni lo mata, no que conteste en 2 s mientras termina de arrancar
+fin=$((SECONDS + 30))
+http=$(http_de)
+while [ "$http" = 000 ] && [ "$SECONDS" -lt "$fin" ] && kill -0 "$PRIMER_PY" 2>/dev/null; do
+    sleep 1
+    http=$(http_de)
+done
+[ "$http" != 000 ] || mal "el servidor no contesta tras reabrir (30 s)"
+echo "tras reabrir: HTTP $http en $((SECONDS - fin + 30)) s"
 
 paso "4c. salir (Apple Event quit)"
 osascript -e 'quit app "Tenca"' &

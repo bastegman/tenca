@@ -22,10 +22,12 @@ PY="$VENV/bin/python"
 
 mkdir -p "$ART" || exit 1
 "$UV" venv "$VENV" --python 3.12 || exit 1
-"$UV" pip sync --python "$PY" --require-hashes "$RAIZ/mac/requirements-mac.txt" || exit 1
-"$UV" pip install --python "$PY" "playwright==$PLAYWRIGHT_VERSION" || exit 1
+# la red de las VM de la CI a veces se cae un minuto: cada instalacion, hasta 3 intentos (ci_reintentar.sh)
+REINTENTAR=(bash "$RAIZ/mac/ci_reintentar.sh")
+"${REINTENTAR[@]}" "$UV" pip sync --python "$PY" --require-hashes "$RAIZ/mac/requirements-mac.txt" || exit 1
+"${REINTENTAR[@]}" "$UV" pip install --python "$PY" "playwright==$PLAYWRIGHT_VERSION" || exit 1
 # solo el Chromium sin interfaz: launch() sin headless=False no usa otro, y son ~100 MB menos que el completo
-"$PY" -m playwright install --only-shell chromium || exit 1
+"${REINTENTAR[@]}" "$PY" -m playwright install --only-shell chromium || exit 1
 
 echo "== voces inglesas del sistema (la E2E usa Samantha, Alex, Daniel o Karen, o la de por defecto)"
 say -v '?' | grep -E "^[^#]*en_(US|GB|AU)" | head -12

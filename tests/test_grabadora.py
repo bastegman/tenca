@@ -104,15 +104,17 @@ class GrabadoraFallosTests(unittest.TestCase):
                     for f, b in ((p.stdout, out), (p.stderr, err))]
         for t in lectores:
             t.start()
-        t0 = time.time()
+        t0 = time.monotonic()
 
         def estados():
             res = []
             for line in b"".join(out).splitlines():
                 try:
-                    res.append(json.loads(line))
+                    x = json.loads(line)
                 except ValueError:
-                    pass
+                    continue
+                if isinstance(x, dict):
+                    res.append(x)
             return res
         listo = {
             # «stop» con la escritura ya fallando (en Windows arrancar tarda: CI 3.12)
@@ -123,10 +125,13 @@ class GrabadoraFallosTests(unittest.TestCase):
             # ya ha dicho cuánto disco queda
             "disco": lambda: any(x.get("disco_min") is not None for x in estados()),
         }.get(c["stop_s"])
+        espera = None  # por que se dejo de esperar: «listo», «tope» o «termino» (la grabadora ya habia acabado)
         if listo:
-            fin = time.time() + 60
-            while time.time() < fin and not listo() and p.poll() is None:
+            # reloj monotono: un salto de la hora del sistema (VM de la CI) no corta la espera antes de tiempo
+            fin = time.monotonic() + 60
+            while time.monotonic() < fin and not listo() and p.poll() is None:
                 time.sleep(0.1)
+            espera = "listo" if listo() else ("termino" if p.poll() is not None else "tope")
         if c["stop_s"]:
             try:
                 p.stdin.write(b"stop\n")
@@ -141,12 +146,19 @@ class GrabadoraFallosTests(unittest.TestCase):
         for t in lectores:
             t.join(10)
         lines = [json.loads(x) for x in b"".join(out).decode("utf-8", "replace").splitlines() if x.strip()]
-        cls.res[k] = {"rc": p.returncode, "s": time.time() - t0, "lines": lines, "wav": wav,
+        cls.res[k] = {"rc": p.returncode, "s": time.monotonic() - t0, "lines": lines, "wav": wav, "espera": espera,
                       "log": b"".join(err).decode("utf-8", "replace")}
+
+    def diag(self, r):
+        """Para los mensajes de fallo: por que se dejo de esperar, cuanto tardo, los ultimos estados y el log."""
+        return (f"espera={r['espera']} en {r['s']:.1f} s; rc={r['rc']}; ultimos estados: {r['lines'][-3:]}; "
+                f"log:\n{r['log'][-2000:]}")
 
     def test_fallo_pasajero_no_pierde_audio(self):
         r = self.res["pasajero"]
-        self.assertEqual(r["rc"], 0, r["log"])
+        self.assertEqual(r["rc"], 0, self.diag(r))
+        # «stop» solo con el fallo ya pasado y mas de 5 s grabados (si no, lo de abajo no mide lo que dice)
+        self.assertEqual(r["espera"], "listo", self.diag(r))
         self.assertIn("se guarda en memoria", r["log"])
         self.assertIn("se vuelve a escribir la grabacion", r["log"])
         # mientras fallaba, el estado lo dice (la franja del directo: «N s de audio esperando en memoria»)
@@ -156,7 +168,7 @@ class GrabadoraFallosTests(unittest.TestCase):
         self.assertIsNotNone(info["data_size"])  # cabecera cerrada
         # todo lo que se dio por escrito esta en el fichero: nada se perdio durante los 2 s del fallo
         self.assertAlmostEqual(info["data_size"] / recorder.WAV_BYTES_S, done["t"], delta=0.01)
-        self.assertGreater(done["t"], 4.0)
+        self.assertGreater(done["t"], 4.0, self.diag(r))
 
     def test_disco_lleno_para_con_el_motivo_y_la_cabecera_cerrada(self):
         r = self.res["lleno"]
@@ -172,7 +184,8 @@ class GrabadoraFallosTests(unittest.TestCase):
 
     def test_parar_mientras_falla_no_tira_lo_pendiente(self):
         r = self.res["parar"]
-        self.assertEqual(r["rc"], 0, r["log"])
+        self.assertEqual(r["rc"], 0, self.diag(r))
+        self.assertEqual(r["espera"], "listo", self.diag(r))  # «stop» con la escritura ya fallando
         done = [x for x in r["lines"] if x.get("done")][-1]
         info = live.wav_info(r["wav"])
         self.assertAlmostEqual(info["data_size"] / recorder.WAV_BYTES_S, done["t"], delta=0.01)

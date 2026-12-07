@@ -1206,8 +1206,9 @@ class DiarizeBloquesTests(TempTree):
             visto.update(n=len(samples), rejilla=rejilla, cache=cache)
             return {"tramos": [{"inicio": 0, "fin": 1, "h": "h1"}], "hablantes": {"h1": {"segundos": 1.0}},
                     "huellas": {}, "duracion_s": len(samples) / voices.SR}
+        # main() llama siempre a ensure_models: sin parchearlo, cada vuelta bajaba ~35 MB de GitHub y Hugging Face
         with mock.patch.object(voices, "diarize", diar), mock.patch.object(voices, "models_ready", return_value=True), \
-                mock.patch("sys.stdout"):
+                mock.patch.object(voices, "ensure_models"), mock.patch("sys.stdout"):
             rc = voices.main(["--diarize", wav, "--out", out, "--data", self.data_dir, "--rejilla", "--cache",
                               self.cache, "--hasta", "20"])
         self.assertEqual(rc, 0)

@@ -1139,7 +1139,9 @@ class MainPistasTests(Tmp):
 
     def main(self, *args):
         out = []
+        # main() llama siempre a ensure_models: sin parchearlo, cada vuelta bajaba ~35 MB de GitHub y Hugging Face
         with mock.patch.object(voices, "models_ready", return_value=True), \
+                mock.patch.object(voices, "ensure_models"), \
                 mock.patch.object(os, "dup2"), mock.patch.object(os, "fdopen") as fd:
             fd.return_value.write = lambda b: out.append(b)
             rc = voices.main(["--diarize", self.wav, "--out", self.side, "--data", self.tmp, *args])

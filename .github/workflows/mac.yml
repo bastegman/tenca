@@ -60,7 +60,8 @@ jobs:
         run: |
           PY="$RUNNER_TEMP/venv-lock/bin/python"
           uv venv "$RUNNER_TEMP/venv-lock" --python 3.12
-          uv pip sync --python "$PY" --require-hashes mac/requirements-mac.txt
+          # la red de las VM a veces se cae un minuto: hasta 3 intentos (mac/ci_reintentar.sh, solo aqui en la CI)
+          bash mac/ci_reintentar.sh uv pip sync --python "$PY" --require-hashes mac/requirements-mac.txt
           "$PY" mac/comprobar_ruedas.py "$PY" --lock mac/requirements-mac.txt
           "$PY" -c "import faster_whisper, ctranslate2, onnxruntime, sherpa_onnx, av, soundcard, webview"
           "$PY" -c "import CoreAudio, keyring, cryptography; print('imports OK')"
@@ -103,11 +104,27 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 30
         run: bash mac/ci_e2e.sh "$RUNNER_TEMP/venv-e2e" "$RUNNER_TEMP/artefactos-e2e"
-      - name: Textos de Mac en la interfaz (Chromium sin ventana)
+      - name: Playwright y su Chromium sin interfaz para los textos de Mac (en el venv de la E2E; si no esta, se hace)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          PY="$RUNNER_TEMP/venv-e2e/bin/python"
+          if ! [ -x "$PY" ]; then
+            uv venv "$RUNNER_TEMP/venv-e2e" --python 3.12
+            bash mac/ci_reintentar.sh uv pip sync --python "$PY" --require-hashes mac/requirements-mac.txt
+          fi
+          # los mismos que instala mac/ci_e2e.sh (si ya estan, no baja nada)
+          bash mac/ci_reintentar.sh uv pip install --python "$PY" "playwright==1.64.1"
+          bash mac/ci_reintentar.sh "$PY" -m playwright install --only-shell chromium
+      - name: Textos de Mac en la interfaz (Chromium sin ventana; falla si el test se salta)
         if: ${{ !cancelled() }}
         timeout-minutes: 10
+        working-directory: tests
         run: |
-          "$RUNNER_TEMP/venv-e2e/bin/python" -m unittest discover -s tests -t tests -p test_mac_textos.py -v
+          export PATH="$RUNNER_TEMP/venv-e2e/bin:$PATH"
+          python -m unittest -v test_mac_textos 2>&1 | tee "$RUNNER_TEMP/salida-textos.txt"
+          test ${PIPESTATUS[0]} -eq 0
+          if grep -q "skipped" "$RUNNER_TEMP/salida-textos.txt"; then echo "::error::test_mac_textos se ha saltado"; exit 1; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: ${{ !cancelled() }}
         with:

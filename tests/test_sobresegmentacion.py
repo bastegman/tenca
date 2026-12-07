@@ -585,6 +585,9 @@ import numpy as np
 import voices
 voices.load_audio_16k = lambda path, cancelled=None, en_disco=None: np.zeros(16000, np.int16)
 voices.models_ready = lambda data_dir: True  # sin bajar los modelos (main() los baja si faltan)
+# main() llama siempre a ensure_models (comprueba el sha256 del modelo de huellas): sin esto, cada vuelta bajaba
+# ~6 MB de github.com y el test fallaba sin red o con la red lenta de la VM (CI de Mac Intel, 06/12/2026: DNS caido)
+voices.ensure_models = lambda data_dir, progress=None, cancelled=None: None
 def diarize(samples, data_dir, threads=2, progress=None, **kw):
     json.dump(kw, open({visto!r}, "w"))
     return {{"tramos": [], "hablantes": {{}}, "huellas": {{}}, "duracion_s": 1.0}}

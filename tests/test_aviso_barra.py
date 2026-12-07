@@ -87,6 +87,13 @@ class BarraFinLlamadaTests(unittest.TestCase):
         self.assertEqual(json.loads(out.strip().splitlines()[-1])["resultado"], "tiempo")
 
 
+# En macOS nada lanza aviso.py (el aviso de Tk es el de Windows): pregunta_de_tenca solo se usa en Windows (en Mac,
+# «Salir» pregunta con mac_ventana.pregunta), notify y tell solo avisan en Windows y el fin de llamada no se detecta
+# fuera de Windows (recording.llamada_mic_estado: «duda»). Aqui, el clic justo al cerrarse se queda colgado 30 s
+# (Mac Intel con macOS 26.5.1, 07/12/2026); el aviso de Mac sera nativo
+SOLO_TK = unittest.skipIf(sys.platform == "darwin", "el aviso flotante de macOS no es el de Tk")
+
+
 class _Lento(BaseHTTPRequestHandler):
     """/api/rec/status: sin grabar; los POST («Cambiar», «Grabar») contestan al cabo de `lento` s."""
 
@@ -114,6 +121,7 @@ class _Lento(BaseHTTPRequestHandler):
         self._json({"tarjeta": 1} if self.path == "/api/rec/elegir" else {"path": "x.wav", "workstream": ""})
 
 
+@SOLO_TK
 class ClicJustoAlCerrarseTests(unittest.TestCase):
     """Un clic en «Cambiar» o «Grabar» justo antes de que el aviso se cierre solo (los 20 s): se cerraba igual, con la
     petición a medias, y el clic se perdía («tiempo»). Ahora lo cierra la respuesta."""
@@ -155,6 +163,7 @@ class ClicJustoAlCerrarseTests(unittest.TestCase):
         self.assertEqual(self.srv.posts, [])
 
 
+@SOLO_TK
 class PreguntaDeTencaTests(unittest.TestCase):
     """aviso.py --pregunta: el Sí/No de salir con trabajos en marcha, con la cara de Tenca (cabecera, tema y un botón
     que dice sí; la ✕ o el tiempo dicen no), en vez del MessageBox de Windows. Tk de verdad."""
