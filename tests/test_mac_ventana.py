@@ -415,10 +415,16 @@ class SalirMacosTests(Silencio):
         self.assertEqual(barra, [1])  # la barra se quita antes, en el hilo principal
 
     def test_espera_al_apagado_con_tope_y_luego_deja_cerrar(self):
-        with mock.patch.object(mv, "_APAGAR", [lambda motivo: None]):
-            t0 = time.monotonic()
-            self.assertTrue(mv.salir_pedido(None, ak=ak_con_evento(AE(*mv.AE_SALIR)), espera=0.2))
-        self.assertGreaterEqual(time.monotonic() - t0, 0.19)
+        """Espera al apagado como mucho `espera` s (SALIR_ESPERA_S si no se dice) y luego deja cerrar. Se mira con
+        que tope espera, no cuanto tarda: en Windows el reloj va a saltos de ~15 ms y una espera de 0,2 s medida con
+        time.monotonic dio 0,187 (CI de Windows 3.11, 07/12/2026)."""
+        for espera, tope in ((0.2, 0.2), (None, mv.SALIR_ESPERA_S)):
+            esperas = []
+            parar = mock.Mock(wait=esperas.append)
+            with mock.patch.object(mv, "_APAGAR", [lambda motivo: None]):
+                self.assertTrue(mv.salir_pedido(None, ak=ak_con_evento(AE(*mv.AE_SALIR)), espera=espera,
+                                                parar=parar))
+            self.assertEqual(esperas, [tope])
 
     def test_el_boton_de_la_ventana_no_apaga(self):
         apagados, barra = [], []
