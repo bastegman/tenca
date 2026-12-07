@@ -27,6 +27,7 @@ from unittest import mock
 
 from support import APP, REPO, server  # noqa: F401 (pone _app en sys.path)
 import inicio_windows  # noqa: E402
+import instancia  # noqa: E402
 import window  # noqa: E402
 from test_tenca import lnk_real  # noqa: E402
 import test_doble_apertura as doble  # noqa: E402
@@ -746,17 +747,24 @@ class LnkDeVerdadWindowsTests(unittest.TestCase):
 
 
 # ----------------------------------------------------------------------------- de punta a punta (server.py)
-LAUNCHER = doble.LAUNCHER.replace(
+# CHULETA_FALSO_ANTES: s que tarda el intérprete antes de `import server` (un runner cargado, los .pyc en frío)
+LAUNCHER = 'import os, time\ntime.sleep(float(os.environ.get("CHULETA_FALSO_ANTES") or 0))\n' + doble.LAUNCHER.replace(
     '"--data", os.environ["CHULETA_FALSO_DATOS"]]',
     '"--data", os.environ["CHULETA_FALSO_DATOS"]] + os.environ.get("CHULETA_FALSO_ARGS", "").split()').replace(
     "def open_ui(token=None):", "def open_ui(token=None, inicio=False):")  # también el Edge del arranque
+# CHULETA_FALSO_IMPORTAR_HASTA: importar pywebview no acaba hasta que existe ese fichero (la prueba abre la puerta
+# cuando le toca, en vez de apostar por un plazo)
+_IMPORTAR = 'time.sleep(_d("CHULETA_FALSO_IMPORTAR"))'
 FAKE = doble.FAKE_WEBVIEW.replace(
     "    w = Window(title, url)\n",
-    "    w = Window(title, url)\n    _rec(\"oculta\" if kw.get(\"hidden\") else \"visible\")\n")
+    "    w = Window(title, url)\n    _rec(\"oculta\" if kw.get(\"hidden\") else \"visible\")\n").replace(
+    _IMPORTAR, "_hasta, _fin = os.environ.get(\"CHULETA_FALSO_IMPORTAR_HASTA\"), time.time() + 180\n"
+    "while _hasta and not os.path.exists(_hasta) and time.time() < _fin:\n    time.sleep(0.05)\n" + _IMPORTAR)
 
 
 # si cambian los de test_doble_apertura, que se vea aquí
 assert "inicio=False" in LAUNCHER and "CHULETA_FALSO_ARGS" in LAUNCHER and FAKE != doble.FAKE_WEBVIEW
+assert "CHULETA_FALSO_IMPORTAR_HASTA" in FAKE and "server.main()" in LAUNCHER
 
 
 class _Arranques(doble.Arranques):
@@ -833,12 +841,25 @@ class ArranqueOcultoE2ETests(unittest.TestCase):
 
     def test_a_mano_mientras_la_oculta_aun_no_contesta(self):
         """Al entrar en Windows la copia oculta tarda más de lo que espera el acceso directo (8 s) en
-        contestar; el clic a mano no se pierde: la ventana sale al crearse."""
+        contestar; el clic a mano no se pierde: la ventana sale al crearse.
+
+        Sin plazos: la copia a mano se lanza cuando la oculta YA tiene la marca de instancia, y la oculta no contesta
+        hasta que la a mano ha terminado (la puerta). Antes se lanzaba 1 s después y, en un runner lento (los .pyc en
+        frío los compila la primera copia), la a mano cogía la marca primero: la oculta salía con «ya estaba abierta»
+        y la a mano se quedaba como la app, sin terminar (runs 47801020003 y 47837531463). CHULETA_FALSO_ANTES lo
+        reproduce en cada pasada: con la espera de 1 s, esta prueba cae siempre."""
         a = self.arranques()
-        p1 = a.lanzar(chuleta_falso_args="--oculta", chuleta_falso_importar=14)  # importar pywebview, lento
-        time.sleep(1.0)
+        puerta = os.path.join(a.dir, "importar.sigue")
+        p1 = a.lanzar(chuleta_falso_args="--oculta", chuleta_falso_antes=2, chuleta_falso_importar_hasta=puerta)
+        self.assertTrue(a.esperar(lambda: instancia.instance_holder(a.datos, a.port)[0] == p1.pid, 90),
+                        a.log()[-3000:])
         p2 = a.lanzar()  # el menú Inicio, a mano
         self.assertTrue(a.esperar(lambda: p2.poll() is not None, 60), a.log()[-3000:])
+        self.assertEqual(p2.returncode, 0, a.log()[-3000:])
+        self.assertIn("otra copia tiene la marca y no contesta", a.log())
+        self.assertEqual(a.eventos_de("ventana"), [])  # la oculta aún no ha creado su ventana
+        with open(puerta, "w", encoding="utf-8"):
+            pass
         self.assertTrue(a.esperar(lambda: a.eventos_de("ventana"), 90), a.log()[-3000:])
         self.assertTrue(a.esperar(lambda: a.eventos_de("show"), 20), a.log()[-3000:])
         self.assertEqual(len(a.eventos_de("oculta")), 1)
