@@ -26,7 +26,7 @@ from rutas import DATA_DIR, VERSION
 
 def ui_url(token=None):
     """La direccion con la que se abre la interfaz: con ?t=<token> el servidor entrega la cookie de sesion y redirige a
-    "/" (P1-02). Sin token (el de esta copia si no se pasa otro), la de siempre."""
+    "/". Sin token (el de esta copia si no se pasa otro), la de siempre."""
     token = Handler.token if token is None else token
     return URL + (f"?t={token}" if token else "")
 
@@ -63,7 +63,7 @@ def open_ui(token=None, inicio=False):
 
 
 def _local_request(path, token, data=None, timeout=1.5):
-    """Peticion a la copia que corre en este puerto: sin proxy (P1-13) y con el token de DATA_DIR (P1-02)."""
+    """Peticion a la copia que corre en este puerto: sin proxy y con el token de DATA_DIR."""
     headers = {TOKEN_HEADER: token} if token else {}
     if data is not None:
         headers.update({"X-Audios": "1", "Content-Type": "application/json"})
@@ -195,6 +195,55 @@ def allow_foreground(pid=None):
         user32.AllowSetForegroundWindow.argtypes = [ctypes.c_ulong]
         return bool(user32.AllowSetForegroundWindow(int(pid) if pid else 0xFFFFFFFF))
     except Exception:
+        return False
+
+
+def es_ventana_de_edge(titulo, clase, app=APP_NAME):
+    """¿Es la ventana de Edge (modo app) con la interfaz? Su titulo es el de la pagina: «Tenca», o «(42 %) Tenca»
+    con un trabajo en marcha; la clase, la de las ventanas de Chromium. Una carpeta «Tenca» del Explorador o una
+    pestana normal de Edge («Tenca - Perfil - Microsoft Edge») no lo son."""
+    t = str(titulo or "")
+    return clase == "Chrome_WidgetWin_1" and (t == app or (t.startswith("(") and t.endswith(") " + app))
+                                              or t == f"{app} · apagada")
+
+
+def traer_edge():
+    """Sin ventana propia: la de Edge con la interfaz, delante (restaurada si estaba minimizada). Windows lo deja si
+    quien acaba de recibir el clic ha cedido el permiso (el aviso flotante: aviso.ceder_primer_plano). True si queda
+    delante; solo Windows."""
+    if not WINDOWS:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.GetForegroundWindow.restype = wintypes.HWND
+        halladas = []
+
+        def cb(h, _l):
+            if u.IsWindowVisible(h):
+                titulo, clase = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(64)
+                u.GetWindowTextW(h, titulo, 256)
+                u.GetClassNameW(h, clase, 64)
+                if es_ventana_de_edge(titulo.value, clase.value):
+                    halladas.append(h)
+            return True
+        proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        u.EnumWindows.argtypes = [proc, wintypes.LPARAM]
+        u.EnumWindows(proc(cb), 0)
+        if not halladas:
+            return False
+        h = halladas[0]  # EnumWindows va de delante atras: la ultima que se uso
+        for fn in (u.IsIconic, u.ShowWindow, u.SetForegroundWindow):
+            fn.argtypes = [wintypes.HWND] + ([ctypes.c_int] if fn is u.ShowWindow else [])
+        if u.IsIconic(h):
+            u.ShowWindow(h, 9)  # SW_RESTORE
+        u.SetForegroundWindow(h)
+        delante = u.GetForegroundWindow() == h
+        log(f"   Edge con la interfaz: {'delante' if delante else 'Windows no la deja ponerse delante'}")
+        return bool(delante)
+    except Exception:
+        log_exc()
         return False
 
 
@@ -368,7 +417,7 @@ PORT_WAIT = 20.0  # s que se espera a otra copia que arranca a la vez (doble cli
 
 
 def reserve_port(wait=None):
-    """P1-13: abre el puerto ANTES de crear App() (y sus hilos: atajo Ctrl+Alt+R, vigilante de reuniones, directo).
+    """Abre el puerto ANTES de crear App() (y sus hilos: atajo Ctrl+Alt+R, vigilante de reuniones, directo).
     Si ya lo tiene otra copia que esta arrancando a la vez, espera a que conteste y devuelve None (la llamada le pide
     su ventana); si lo tiene otro programa, el aviso de siempre y fuera."""
     end = time.time() + (PORT_WAIT if wait is None else wait)
@@ -409,7 +458,7 @@ def remove_token(data_dir, token):
 
 
 def start_session(data_dir):
-    """P1-02: un token nuevo en cada arranque. Lo exige el Handler en /api/* y /media, y lo leen de DATA_DIR el acceso
+    """Un token nuevo en cada arranque. Lo exige el Handler en /api/* y /media, y lo leen de DATA_DIR el acceso
     directo, el aviso flotante, el instalador y las pruebas."""
     token = secrets.token_urlsafe(32)
     write_token(data_dir, token)

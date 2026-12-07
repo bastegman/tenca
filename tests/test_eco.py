@@ -2,6 +2,7 @@
 """Voces dobles (backlog §14): copias entre salidas, el micro en una salida y el eco de los
 altavoces en el micro (_app/eco.py). Señales sinteticas parecidas a la voz y NO periodicas: con una voz periodica
 (silabas a ritmo fijo) hay picos iguales en varios retardos y nada se confirma, que no es lo que pasa con voz real."""
+import copy
 import unittest
 
 import numpy as np
@@ -111,7 +112,7 @@ class DuplicatesTests(unittest.TestCase):
         self.assertEqual(d.muted, {})
 
     def test_copia_con_algo_propio_no_se_silencia(self):
-        """Refutador D7: la misma reunion con 200 ms y ademas una voz solo en B. Silenciar B borraba esa voz."""
+        """La misma reunion con 200 ms y ademas una voz solo en B. Silenciar B borraba esa voz."""
         v, extra = voz(20, seed=1), voz(20, f0=210, seed=11)
         for gain in (1.0, 0.5, 0.25):  # la voz propia de B a 0, -6 y -12 dB
             logs = []
@@ -124,7 +125,7 @@ class DuplicatesTests(unittest.TestCase):
 
     def test_se_queda_la_mas_fuerte(self):
         """La copia que suena antes puede ser bastante mas floja (aqui 12 dB): se queda la fuerte (la mezcla no se
-        hunde; refutador: con la que sonaba antes, 25 dB mas floja, la mezcla bajaba de -20,9 a -45,9 dB)."""
+        hunde; antes, con la que sonaba antes, 25 dB mas floja, la mezcla bajaba de -20,9 a -45,9 dB)."""
         v = voz(10, seed=1)
         d = eco.Duplicates()
         mix = np.concatenate(blocks(lambda x, y: d.feed({"A": x, "B": y}), v * 0.25, delay(v, 80)))
@@ -141,8 +142,26 @@ class DuplicatesTests(unittest.TestCase):
         self.assertEqual(d.muted, {})
         self.assertAlmostEqual(lvl(mix, 1.0, 4.0), lvl(sigue, 1.0, 4.0), delta=0.1)  # en <= 1 s vuelve a oirse
 
+    def test_el_ultimo_trozo_al_parar_no_suelta_la_copia(self):
+        """Al parar, el ultimo trozo llega hasta «ahora» y cada salida trae lo suyo hasta donde le haya llegado: aqui a
+        la copia le faltan sus ultimos 60 ms. Analizado, eso parecia «otra cosa» y la copia se volvia a sumar en ese
+        trozo (06/12/2026: test_grabadora_eco, 1 de cada ~4 en la CI de Windows); con analizar=False, no."""
+        v = voz(9, seed=2)  # con voz en sus ultimos 60 ms (con seed=1 son una pausa: en silencio no se decide nada)
+        b = delay(v, 80)
+        d = eco.Duplicates()
+        blocks(lambda x, y: d.feed({"A": x, "B": y}), v[:8 * SR], b[:8 * SR])
+        self.assertIn("B", d.muted)
+        ultimo_a, ultimo_b = v[8 * SR:].copy(), b[8 * SR:].copy()
+        ultimo_b[-int(0.06 * SR):] = 0  # lo que aun no ha llegado
+        analizado = copy.deepcopy(d)  # el caso que se arregla: sin el, el test no probaria nada
+        analizado.feed({"A": ultimo_a, "B": ultimo_b})
+        self.assertNotIn("B", analizado.muted)
+        mix = d.feed({"A": ultimo_a, "B": ultimo_b}, analizar=False)
+        self.assertIn("B", d.muted)
+        np.testing.assert_allclose(mix, ultimo_a, atol=1e-6)  # una sola voz hasta el final
+
     def test_una_pausa_no_suelta_la_copia(self):
-        """Refutador, 2.ª ronda: con silencio en lo ultimo mirado el residuo salia «100 % propio» y la copia se soltaba
+        """Antes, con silencio en lo ultimo mirado el residuo salia «100 % propio» y la copia se soltaba
         en cada pausa (voz doble 1-2 s)."""
         v = voz(14, seed=1, on=lambda t: ((t % 5) < 3).astype(float))  # 3 s de voz, 2 s de pausa
         logs = []

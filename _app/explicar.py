@@ -33,6 +33,15 @@ SIN_MEMORIA = ("bad allocation", "bad_alloc", "unable to allocate", "out of memo
                "cannot allocate memory", "not enough memory", "insufficient memory", "memoria insuficiente")
 CLAUDE_FALLO = ("claude code ha fallado", "no responde a --version", "ha contestado algo inesperado",
                 "no se ha podido lanzar claude code", "no ha devuelto texto")
+# un error de programa que no se reconoce (el nombre de la excepción, una traza, un [Errno …] o los textos de Python):
+# frase propia y el original en «tecnico». Lo que ya es una frase (de engines o de la app) no lo parece y se queda
+DE_PROGRAMA = re.compile(r"^[A-Za-z_.]*(?:Error|Exception|Exit|Interrupt|Warning)\b|traceback \(most recent call|"
+                         r"\[(?:winerror|errno) -?\d+\]|object has no attribute|object is not "
+                         r"(?:subscriptable|callable|iterable)|index out of range|unsupported operand|"
+                         r"invalid literal for|referenced before assignment|is not defined$|division by zero|"
+                         r"unhashable type|takes \d+ positional", re.I)
+PROGRAMA = {"KeyError", "IndexError", "AttributeError", "TypeError", "NameError", "ZeroDivisionError",
+            "AssertionError", "UnboundLocalError", "RecursionError", "StopIteration"}
 
 
 def _accion(tipo, url=None, host=None):
@@ -163,4 +172,10 @@ def explicar(err, proveedor=None):
     if any(k in low for k in ("vuelve a probar", "está fallando", "pide esperar", "comprueba la conexión",
                               "otra red", "no contesta")):
         out["accion"] = _accion("reintentar")
+        return out
+    # --- sin reconocer: si es un error de programa, una frase nuestra en vez del texto técnico (que queda en tecnico)
+    if names & PROGRAMA or DE_PROGRAMA.search(tecnico):
+        out["frase"] = (f"Algo ha fallado dentro de {APP_NAME}: vuelve a probar y, si se repite, copia el diagnóstico "
+                        "en Ajustes → Ayuda.")
+        out["accion"] = _accion("diagnostico")
     return out

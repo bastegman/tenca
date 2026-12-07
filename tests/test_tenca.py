@@ -37,9 +37,8 @@ PS_LEGADO = re.compile(r"^\s*\$(LegacyNames|LegacyArranque|LegacyFolders|LegacyL
 # Python: las tuplas con los nombres anteriores (common.APP_FORMER_NAMES y el que tuvo «Arrancar con Windows»)
 LEGADO_PY = ("APP_FORMER_NAMES", "ARRANQUE_ANTIGUOS")
 # el aviso de la migración en el LEEME y el README (lo único que puede nombrar a Chuleta en un texto para el usuario)
-AVISO_LEEME = ("cuando se llamaba Chuleta o Notas", "Si venías de Chuleta (el nombre anterior)",
-               "C:\\Users\\<tu usuario>\\Chuleta)", "...\\Chuleta si venías de ahí",
-               '("Se guarda en Chuleta\\...")')
+# (cada frase tiene que estar en algún LEEME: test_aviso_leeme_sin_frases_de_mas)
+AVISO_LEEME = ("Si venías de Chuleta (el nombre anterior)",)
 AVISO_README = ("app, «Chuleta» y «Notas»", "Instalada encima de Chuleta, no queda nada con ese nombre",
                 "su `ABRIR CHULETA.bat` se quitan", "(`%USERPROFILE%\\Chuleta`: renombrarla",
                 "o `%USERPROFILE%\\Chuleta` si venía de ahí", "(«Se guarda en Chuleta\\…»)")
@@ -168,6 +167,22 @@ class SinElNombreViejoTests(unittest.TestCase):
                 malos += [f"{n}: {ln[:100]}" for ln in text.split("\n") if restos(ln)]
         self.assertEqual(malos, [])
 
+    def test_manual_de_uso_con_comillas_y_rutas_de_menu_como_la_app(self):
+        """El «Manual de uso» del README escribe los textos de la app entre «» y las rutas de menú con ›, como la
+        interfaz (fuera del código: ahí van tal cual)."""
+        with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
+            texto = f.read()
+        manual = texto[texto.index("## Manual de uso"):texto.index("## Privacidad")]
+        fuera_de_codigo = re.sub(r"`[^`\n]*`", "", manual)
+        self.assertEqual([ln for ln in fuera_de_codigo.split("\n") if '"' in ln or re.search(r" >( |$)", ln)], [])
+
+    def test_aviso_leeme_sin_frases_de_mas(self):
+        """Lo que se permite en los LEEME sigue estando en alguno (una frase que ya no está es una excepción de más)."""
+        leemes = [re.sub(r"\s+", " ", self.zip.read(n).decode("utf-8-sig"))
+                  for n in self.names if n.endswith("LEEME.txt")]
+        self.assertTrue(leemes)
+        self.assertEqual([fr for fr in AVISO_LEEME if not any(fr in t for t in leemes)], [])
+
     def test_readme(self):
         with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
             plano = re.sub(r"\s+", " ", f.read())
@@ -212,7 +227,7 @@ class InstaladorTextoTests(unittest.TestCase):
 
     def test_arranque_solo_con_chuleta(self):
         """La carpeta Inicio de Windows solo puede tener una copia de la app con el nombre Chuleta (el arranque nació
-        con ella): un Notas.lnk de allí es de otro programa (revisión de 977f8b0)."""
+        con ella): un Notas.lnk de allí es de otro programa."""
         self.assertEqual(tuple(self.lista(self.ps1, "LegacyArranque")), common.ARRANQUE_ANTIGUOS)
         self.assertEqual(common.ARRANQUE_ANTIGUOS, ("Chuleta",))
         self.assertIn("Get-LnkAntiguos $startup $appDir $LegacyArranque", function_body(self.ps1, "Update-Arranque"))
@@ -323,7 +338,7 @@ def lnk_real(workdir="", args="", icon="", unicode=True, idlist=b"", linkinfo=b"
 
 
 class LnkFormatoTests(unittest.TestCase):
-    """Revisión de b7b9bea (P2): con la barra final, un acceso directo cuya única ruta de la _app es la carpeta de
+    """Con la barra final, un acceso directo cuya única ruta de la _app es la carpeta de
     trabajo (uno a Tenca.bat sin argumentos, con el icono guardado con %USERPROFILE%) dejaba de ser de esta copia. Ahora
     se leen las cadenas del .lnk: la carpeta de trabajo exacta, o una ruta de dentro en los argumentos o el icono."""
 
@@ -410,7 +425,7 @@ class ArranqueConNombreAnteriorTests(unittest.TestCase):
         self.assertIs(server.inicio_windows_leer(), True)
 
     def test_al_arrancar_copia_lo_de_aplicaciones_de_inicio(self):
-        """P2 de la revisión de 977f8b0: si migra la app (el instalador no pudo), «desactivado» en Aplicaciones de
+        """Si migra la app (el instalador no pudo), «desactivado» en Aplicaciones de
         inicio (StartupApproved, por nombre de fichero) pasa también a Tenca.lnk; con Tenca.lnk ya puesto, nada."""
         self.write(self.origen, b"lnk-tenca")
         self.write(self.viejo, self.nuestro)
@@ -438,7 +453,7 @@ class ArranqueConNombreAnteriorTests(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.startup)), ["Tenca.lnk"])
 
     def test_lo_ajeno_no_se_toca_ni_cuenta(self):
-        """Revisión de 53d0103 (P0): un Notas.lnk de otro programa y un Chuleta.lnk de otra copia (u otro programa)
+        """Un Notas.lnk de otro programa y un Chuleta.lnk de otra copia (u otro programa)
         en la carpeta Inicio ni se borran ni encienden «Arrancar con Windows»."""
         self.write(self.origen, b"lnk-tenca")
         notas = os.path.join(self.startup, "Notas.lnk")
@@ -454,7 +469,7 @@ class ArranqueConNombreAnteriorTests(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.startup)), ["Chuleta.lnk", "Notas.lnk", "Tenca.lnk"])
 
     def test_otra_carpeta_que_empieza_igual_no_es_esta(self):
-        """P2 de la revisión de 977f8b0: la ruta de la _app se buscaba como subcadena y «…\\_app» casaba con
+        """La ruta de la _app se buscaba como subcadena y «…\\_app» casaba con
         «…\\_app2»."""
         self.write(self.origen, b"lnk-tenca")
         self.write(self.viejo, lnk_de(server.APP_DIR + "2"))
@@ -499,7 +514,7 @@ class ArranqueConNombreAnteriorTests(unittest.TestCase):
 
 
 class AjustesDelProyectoDeLaRaizTests(unittest.TestCase):
-    """Revisión de 53d0103 (P1) y P2 del 09/11/2026: la carpeta y el idioma asignados al proyecto de las listas de la
+    """La carpeta y el idioma asignados al proyecto de las listas de la
     raíz se guardan por su nombre. Hasta Chuleta era el de la app («Chuleta»); con 4553b9c, «Tenca»; ahora, el de su
     carpeta en el disco (server.root_name(): «Chuleta» en una instalación encima de Chuleta, «Tenca» en una nueva)."""
 
@@ -545,7 +560,7 @@ class AjustesDelProyectoDeLaRaizTests(unittest.TestCase):
         self.assertEqual(d["project_folders"], {"tenca": "R"})
 
     def test_una_sola_vez(self):
-        """Revisión de 977f8b0 (P1): si después se quita la asignación de la raíz, no vuelve en el siguiente
+        """Si después se quita la asignación de la raíz, no vuelve en el siguiente
         arranque."""
         d = {"project_folders": {"Chuleta": "raiz"}}
         server.migrate_app_name(d, "Tenca")
@@ -562,7 +577,7 @@ class AjustesDelProyectoDeLaRaizTests(unittest.TestCase):
         self.assertEqual(d["project_folders"], {"Chuleta": "la suya", "Tenca": "de 4553b9c"})
 
     def test_notas_no(self):
-        """Revisión de 977f8b0 (P1): solo el nombre de la versión anterior (Chuleta, con el que se buscaban); «Notas» ya
+        """Solo el nombre de la versión anterior (Chuleta, con el que se buscaban); «Notas» ya
         no se usaba y puede ser un proyecto de verdad."""
         d = {"project_folders": {"Notas": "Notas/Reuniones", "Chuleta": "de Chuleta"}, "project_langs": {"Notas": "de"}}
         self.assertEqual(server.migrate_app_name(d, "Tenca"), [("project_folders", "Chuleta")])
@@ -600,7 +615,7 @@ class AjustesDelProyectoDeLaRaizTests(unittest.TestCase):
 
 
 class CompartirSinLoViejoTests(unittest.TestCase):
-    """Revisión de 53d0103 (P1): «Compartir Tenca» desde una copia instalada encima de Chuleta (el instalador no borra
+    """«Compartir Tenca» desde una copia instalada encima de Chuleta (el instalador no borra
     nada de _app) no lleva al zip ABRIR CHULETA.bat, Chuleta.bat ni chuleta.ico/png."""
 
     def test_el_zip_no_lleva_los_restos(self):
@@ -781,7 +796,7 @@ class MigracionWindowsTests(unittest.TestCase):
         self.assertNotIn("ya no abría nada", out)
 
     def test_un_bat_ajeno_que_existe_no_es_roto(self):
-        """P2 de la revisión de 3029a55: un Notas.lnk o Chuleta.lnk que abre un Notas.bat/Chuleta.bat que existe pero
+        """Un Notas.lnk o Chuleta.lnk que abre un Notas.bat/Chuleta.bat que existe pero
         sin server.py al lado (de otro programa) no es «roto»: se queda. Uno a un .bat que ya no existe, sí lo es."""
         desk = os.path.join(self.base, "Escritorio")
         ajeno = os.path.join(self.base, "Apuntes", "Notas.bat")
@@ -801,7 +816,7 @@ class MigracionWindowsTests(unittest.TestCase):
         self.assertFalse(server._lnk_apunta_a(lnk, self.otra))
 
     def test_la_app_reconoce_un_lnk_a_su_bat_sin_argumentos(self):
-        """Revisión de b7b9bea (P2): un .lnk de verdad a _app\\Chuleta.bat, sin argumentos (sin pythonw), es de esta
+        """Un .lnk de verdad a _app\\Chuleta.bat, sin argumentos (sin pythonw), es de esta
         copia por su carpeta de trabajo; el de otra copia, no."""
         bat = os.path.join(self.app, "Chuleta.bat")
         write(bat, "@echo off")
@@ -825,7 +840,7 @@ class MigracionWindowsTests(unittest.TestCase):
         self.assertIn("sigue activado", out)
 
     def test_arranque_no_toca_un_notas_lnk(self):
-        """Revisión de 977f8b0 (P2): en la carpeta Inicio, un Notas.lnk que parezca de la app (roto) es de otro
+        """En la carpeta Inicio, un Notas.lnk que parezca de la app (roto) es de otro
         programa: el arranque nació con Chuleta."""
         progs, startup = os.path.join(self.base, "Programas"), os.path.join(self.base, "Inicio")
         self.lnk_app(os.path.join(progs, "Tenca.lnk"), self.app)
@@ -895,9 +910,9 @@ class MigracionWindowsTests(unittest.TestCase):
         self.assertFalse(existe())
 
     def test_arranque_desactivado_en_el_administrador_de_tareas_sigue_desactivado(self):
-        """Revisión de 53d0103 (P2): Aplicaciones de inicio guarda «desactivado» por nombre de fichero
+        """Aplicaciones de inicio guarda «desactivado» por nombre de fichero
         (StartupApproved\\StartupFolder): el valor de Chuleta.lnk se copia a Tenca.lnk (el viejo se deja: sin su .lnk
-        no hace nada, y si el .lnk no se pudiera quitar, sigue desactivado; revisión de 977f8b0)."""
+        no hace nada, y si el .lnk no se pudiera quitar, sigue desactivado)."""
         import winreg
         clave = "Software\\TencaTest-%d\\StartupFolder" % os.getpid()
 

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""El PC despierto mientras se graba o se transcribe (punto 30 del review del 14/11/2026).
+"""El PC despierto mientras se graba o se transcribe.
 
 Sin esto, Windows podia suspender el PC por inactividad con una grabacion presencial en marcha (sin teclado ni raton
 durante la reunion) o con la cola de transcripcion local a medias: al volver, la reunion no estaba transcrita. Ahora,

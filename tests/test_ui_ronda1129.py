@@ -1,19 +1,19 @@
 # -*- coding: utf-8 -*-
-"""Ronda del 29/11/2026, parte de interfaz, en un navegador real (Playwright + Chromium):
+"""Varias piezas de la interfaz, en un navegador real (Playwright + Chromium):
 
-- 15: «Copiar ruta» y «Copiar ruta del resumen» en el menú «⋯» de la reunión, con la ruta completa entre comillas y el
+- «Copiar ruta» y «Copiar ruta del resumen» en el menú «⋯» de la reunión, con la ruta completa entre comillas y el
   aviso «Ruta copiada».
-- 11: el límite del vocabulario a la vista, en términos (no en tokens), desde que se abre: el editor de listas y el
+- el límite del vocabulario a la vista, en términos (no en tokens), desde que se abre: el editor de listas y el
   vocabulario de las reuniones sin proyecto de Ajustes.
-- 2: «Estado» fuera de la tabla de Reuniones y de Detalles (lo guardado no se toca).
-- 13 (la parte de Ajustes): «Audios» con el valor de serie y, aparte, la confirmación para las reuniones de antes. El
-  motor (audio_defecto, /api/conservar/*) es de la otra rama: aquí se simula con page.route, con su contrato
-  (COORDINACION.md de la ronda).
-- 10: «Quién habla» de la que más habla a la que menos, con minutos y %, y las que hablan poco plegadas y sin nombre.
-- 5: «Oír» una voz no mueve la página (antes bajaba hasta esa frase y se perdía el bloque).
-- 8: Reuniones por días, de lo más antiguo a lo que viene (las citas de Outlook), y se abre en «Hoy».
-- 7 (la parte visual): ordenar carpetas arrastrando (o con ↑ ↓), ocultarlas del panel, y una reunión, una línea.
-- Integración con el motor (rama r1129-integ), sin simular el servidor: el tema de Ajustes › Aspecto en la
+- «Estado» fuera de la tabla de Reuniones y de Detalles (lo guardado no se toca).
+- Ajustes: «Audios» con el valor de serie y, aparte, la confirmación para las reuniones de antes. El
+  motor (audio_defecto, /api/conservar/*) tiene sus propios tests: aquí se simula con page.route, con su
+  contrato.
+- «Quién habla» de la que más habla a la que menos, con minutos y %, y las que hablan poco plegadas y sin nombre.
+- «Oír» una voz no mueve la página (antes bajaba hasta esa frase y se perdía el bloque).
+- Reuniones por días, de lo más antiguo a lo que viene (las citas de Outlook), y se abre en «Hoy».
+- ordenar carpetas arrastrando (o con ↑ ↓), ocultarlas del panel, y una reunión, una línea.
+- Integración con el motor, sin simular el servidor: el tema de Ajustes › Aspecto en la
   ventana, «Parar al colgar», el aviso de Outlook de serie, el `corte` de «Aplicarles también», «N voces sin nombre»
   igual en Hoy y en la reunión, el resumen y la transcripción con nombres que cambian al nombrar, y «Copiar ruta» del
   documento final (con los nombres de quién habla).
@@ -111,7 +111,7 @@ class Ronda1129Tests(unittest.TestCase):
     @classmethod
     def reuniones(cls):
         """Dos reuniones en una carpeta con espacios: una con transcripción y resumen, otra solo con transcripción. La
-        primera lleva «Estado» en su cabecera (lo de antes del punto 2)."""
+        primera lleva «Estado» en su cabecera (lo de antes)."""
         d = os.path.join(cls.root, "Carpeta con espacios")
         os.makedirs(d)
         for nombre, resumen in (("2026-11-27 10-00-00 Con resumen", True), ("2026-11-28 10-00-00 Sin resumen", False)):
@@ -181,7 +181,7 @@ class Ronda1129Tests(unittest.TestCase):
             f.write('---\nmodelo: m\ngenerado: 2026-11-25 10:00\nvoces: {"h1": "Persona 1", "h2": "Persona 2"}\n---\n'
                     "## Resumen\n\nPersona 1 propone el plan y Persona 2 está de acuerdo.\n")
         cls.plan, cls.plan_abs = "Voces/2026-11-25 09-00-00 Plan.wav", base
-        # una del proyecto «Alfa» (su .md), para las personas por proyecto (punto 4)
+        # una del proyecto «Alfa» (su .md), para las personas por proyecto
         base = os.path.join(d, "2026-11-24 09-00-00 Seguimiento Alfa")
         with open(base + ".wav", "wb") as f:
             f.write(wav_bytes(120.0, rate=8000, channels=1))
@@ -522,7 +522,7 @@ class Ronda1129Tests(unittest.TestCase):
     def test_una_reunion_una_linea(self):
         """La carpeta que la app crea para una reunión se ve como la reunión aunque lleve un documento al lado; el
         documento se ve en la página de la reunión. Los documentos sueltos (de ninguna reunión) se ven en el panel de
-        serie, como antes, y «Ver también los documentos» los quita (revisión de la integración, P1)."""
+        serie, como antes, y «Ver también los documentos» los quita."""
         def arbol(route):
             r = route.fetch()
             j = r.json()
@@ -624,6 +624,9 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertIn("12 reuniones anteriores", dialogo)
         self.assertIn("3,2 GB", dialogo)
         self.assertIn("borra para siempre lo más antiguo", dialogo)
+        # las que se marcaron «Guardar» antes de que quedara apuntado van dentro: se dice y cómo dejarlas fuera
+        self.assertIn("marcaste «Guardar» en una versión anterior", dialogo)
+        self.assertIn("ponle «No borrar» en su página", dialogo)
         self.captura(pg, "13_confirmar_anteriores")
         pg.click("text=Sí, a las 12")
         self.toast_con(pg, "Ha cambiado el número")
@@ -642,9 +645,9 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertEqual([r for r in red if not any(p in r for p in PERMITIDAS)], [])
         self.assertEqual([e for e in errores if "Failed to load resource" not in e], [])
 
-    # ------------------------------------------------------------------ petición 1 (el interruptor de Ajustes)
+    # ------------------------------------------------------------------ parar al colgar (el interruptor de Ajustes)
     def test_parar_al_colgar_en_ajustes(self):
-        """El motor (parar_al_colgar) es de la otra rama: aquí, con /api/config y /api/settings simulados."""
+        """El motor (parar_al_colgar) tiene sus propios tests: aquí, con /api/config y /api/settings simulados."""
         estado = {"parar": True, "mandado": []}
 
         def config(route):
@@ -694,7 +697,7 @@ class Ronda1129Tests(unittest.TestCase):
             self.assertIn("estado: Revisada", f.read())
         self.assertEqual(self.limpio(errores, red), ([], []))
 
-    # ------------------------------------------------------------------ integración con el motor (r1129-integ)
+    # ------------------------------------------------------------------ integración con el motor
     def test_tema_claro_oscuro_y_como_windows(self):
         """Ajustes › Aspecto › Tema: la ventana va con el elegido aunque Windows (prefers-color-scheme) diga otro; el
         servidor lo pone ya en el HTML (sin parpadeo al abrir); «Como Windows» sigue al sistema."""
@@ -771,7 +774,7 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     def test_aviso_de_outlook_de_serie_una_vez(self):
-        """Outlook de serie (punto 14): un aviso en Inicio, una vez; «Entendido» lo cierra en el servidor. Se fuerza
+        """Outlook de serie: un aviso en Inicio, una vez; «Entendido» lo cierra en el servidor. Se fuerza
         `pendiente` (el orden de los tests no importa) y lo de los convocados con «pregunta»."""
         mandado = []
 
@@ -839,7 +842,7 @@ class Ronda1129Tests(unittest.TestCase):
 
     def test_aplicar_borrar_al_terminar_a_las_de_antes_no_habla_de_plazo(self):
         """Con «Borrar al terminar» no hay plazo: la confirmación dice cuántas tienen ya transcripción y resumen (antes,
-        «cumplen ya el plazo»; revisión de la integración del 29/11/2026)."""
+        «cumplen ya el plazo»)."""
         def config(route):
             r = route.fetch()
             j = r.json()
@@ -923,7 +926,7 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     def test_huellas_en_segundo_plano_y_sus_fallos_en_ajustes(self):
-        """«Recordar» sin la huella en memoria responde `guardando` (punto 3): el aviso no dice «guardada», y si falla
+        """«Recordar» sin la huella en memoria responde `guardando`: el aviso no dice «guardada», y si falla
         en segundo plano, Ajustes › Voces lo dice. /api/voces, con una persona simulada que se está guardando y un
         fallo."""
         def voces(route):
@@ -1006,7 +1009,7 @@ class Ronda1129Tests(unittest.TestCase):
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     def test_resumen_desactualizado_y_que_espera_a_los_nombres(self):
-        """Lo que dice el motor del resumen (punto 12): `desactualizado` invita a «Regenerar»; sin resumen y con
+        """Lo que dice el motor del resumen: `desactualizado` invita a «Regenerar»; sin resumen y con
         `espera_nombres`, «Resumir ya» y hasta qué hora espera. /api/summary, simulado con los dos casos."""
         hora = datetime.now().replace(hour=23, minute=59).strftime("%Y-%m-%dT%H:%M")
 

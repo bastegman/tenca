@@ -152,7 +152,7 @@ class HilosTests(unittest.TestCase):
         self.assertIn(voices.hilos(), (2, 3, 4))
 
     def test_el_servidor_los_usa(self):
-        # (salvo quien pide otros: «Quién habla» mientras se graba usa 1 hilo, voces_directo.HILOS; punto 56)
+        # (salvo quien pide otros: «Quién habla» mientras se graba usa 1 hilo, voces_directo.HILOS)
         self.assertIn('"--threads", str(hilos or voices.hilos())', codigo_del_servidor())
 
 
@@ -213,7 +213,7 @@ class DecodeTopesTests(unittest.TestCase):
         self.assertEqual(len(y), 301 * 1600 + 200 * 1600)
 
     def test_las_tramas_cortas_siempre_y_el_tope_solo_para_paquetes_largos(self):
-        """Revisión 2 (P1): un AMR con DTX puede ser casi todo tramas que no se leen (20 ms): son la línea de tiempo y
+        """Un AMR con DTX puede ser casi todo tramas que no se leen (20 ms): son la línea de tiempo y
         se rellenan siempre, aunque pasen de SILENCIO_LIBRE_S y de lo leído. El tope total es para los paquetes que
         dicen durar más que cualquier trama (TRAMA_MAX_S). Con audio real: test_subir_audio (dtx.amr)."""
         paquetes = [True] * 10 + [0.02] * 2000 + [True] * 10  # 1 s leído, 40 s de tramas sin leer, 1 s leído
@@ -416,7 +416,7 @@ class AvisoTests(unittest.TestCase):
         self.assertEqual(r["accion"]["tipo"], "diagnostico")
 
     def test_no_le_roba_la_frase_a_otras(self):
-        """Revisión: las reglas nuevas iban delante de la de instalación y de la de descarga de modelos."""
+        """Antes, las reglas nuevas iban delante de la de instalación y de la de descarga de modelos."""
         for err in ("sherpa-onnx no esta disponible: ImportError: DLL load failed while importing _sherpa_onnx: "
                     "onnxruntime.dll no se encuentra", "No module named 'onnxruntime'",
                     ImportError("DLL load failed while importing onnxruntime_pybind11_state")):

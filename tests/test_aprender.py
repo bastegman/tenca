@@ -87,18 +87,18 @@ class PropuestasTests(unittest.TestCase):
                                                        "Banco del Norte"]))
 
     def test_dos_nombres_con_y_son_dos_y_los_largos_enteros(self):
-        """Revisión 2: «y», «e», «and» no unen dos nombres en uno; y un nombre largo se junta entero."""
+        """«y», «e», «and» no unen dos nombres en uno; y un nombre largo se junta entero."""
         self.assertEqual(terminos(A.propuestas(segs("con ana y pedro hoy"), segs("con Ana y Pedro hoy"))),
                          ["Ana", "Pedro"])
         self.assertEqual(terminos(A.propuestas(segs("el banco del norte de orvalia"),
                                                segs("el Banco del Norte de Orvalia"))), ["Banco del Norte de Orvalia"])
-        # más largo que MAX_NUEVO: se corta en dos nombres, no se pierde (revisión 3)
+        # más largo que MAX_NUEVO: se corta en dos nombres, no se pierde
         self.assertEqual(terminos(A.propuestas(segs("la universidad de los robles de villa de orvalia"),
                                                segs("la Universidad de los Robles de Villa de Orvalia"))),
                          ["Universidad de los Robles", "Villa de Orvalia"])
 
     def test_la_mayuscula_de_la_frase_no_es_un_nombre(self):
-        """Revisión 2: «efectivamente» → «Efectivamente» al empezar frase es la mayúscula de la frase."""
+        """«efectivamente» → «Efectivamente» al empezar frase es la mayúscula de la frase."""
         self.assertEqual(A.propuestas(segs("efectivamente el cliente lo pidió", "obviamente sí"),
                                       segs("Efectivamente el cliente lo pidió", "Obviamente sí")), [])
 
@@ -198,7 +198,7 @@ class AplicarTests(unittest.TestCase):
             self.assertEqual(t[x["pos"]:x["pos"] + len(x["a"])], x["a"])
 
     def test_lo_correcto_con_otras_tildes_tampoco(self):
-        """Revisión 2: «Quimica Tech» ya contiene «Química Tech» sin la tilde: no se duplica «Tech»."""
+        """«Quimica Tech» ya contiene «Química Tech» sin la tilde: no se duplica «Tech»."""
         self.assertEqual(A.aplicar("con Quimica Tech", [{"de": "quimica", "a": "Química Tech"}]),
                          ("con Quimica Tech", []))
         self.assertEqual(A._plano("Ñandú ß"), "nandu ß")
@@ -209,7 +209,7 @@ class AplicarTests(unittest.TestCase):
 
     def test_lo_ya_correcto_no_se_toca(self):
         self.assertEqual(A.aplicar("con SAP", [{"de": "sap", "a": "SAP"}]), ("con SAP", []))
-        # una regla de solo mayúsculas sí cambia lo que está en minúsculas (revisión 1: no se aplicaba nunca)
+        # una regla de solo mayúsculas sí cambia lo que está en minúsculas (no se aplicaba nunca)
         t, h = A.aplicar("hablamos del kpi y del KPI", [{"de": "kpi", "a": "KPI"}])
         self.assertEqual((t, [x["de"] for x in h]), ("hablamos del KPI y del KPI", ["kpi"]))
         t, h = A.aplicar("con S/4 HANA y hana", [{"de": "hana", "a": "S/4 HANA"}])
@@ -488,7 +488,7 @@ class ServidorTests(TempTree):
         out = self.app.aprender_anadir({"path": rel, "termino": "TSA", "lista": fin["id"], "reglas": []})
         self.assertEqual(out["reglas"], 0)
         self.assertEqual(self.app.aprender_get({"path": rel})["propuestas"], [])
-        # la casilla desmarcada no es un «no» para siempre que no se vea (revisión 2): solo no se pregunta aquí
+        # la casilla desmarcada no es un «no» para siempre que no se vea: solo no se pregunta aquí
         self.assertEqual(server.aprendido_de(self.app.settings.get())["no_reglas"], [])
         self.assertEqual(server.registro_aprendido(rel)["respondidas"], ["orvalia", "tsa"])
 
@@ -526,7 +526,7 @@ class ServidorTests(TempTree):
         self.assertEqual(self.app.aprender_get({"path": rel})["propuestas"], [])
 
     def test_al_vocabulario_general_desde_una_reunion_con_tema_no_se_repite(self):
-        """Revisión 1: tras añadirlo al vocabulario general, al volver a la reunión se proponía otra vez para su
+        """Tras añadirlo al vocabulario general, al volver a la reunión se proponía otra vez para su
         lista."""
         rel = "Cliente Alfa/r1.wav"
         self.reunion(rel, ["con orbalia"])
@@ -593,7 +593,7 @@ class ServidorTests(TempTree):
         self.assertEqual(server.aprendido_de(self.app.settings.get())["reglas"][0]["proyecto"], "Listas")
 
     def test_la_lista_de_la_reunion_sin_conexion(self):
-        """Revisión 1: con su carpeta de listas sin conexión, la propuesta se iba en silencio al vocabulario general
+        """Con su carpeta de listas sin conexión, la propuesta se iba en silencio al vocabulario general
         y «Añadir» decía «ya no existe»."""
         ext = os.path.join(self.tmp, "OneDrive", "Listas")
         os.makedirs(ext)
@@ -664,7 +664,7 @@ class ServidorTests(TempTree):
         self.assertEqual((m["pos"], m["len"]), (len("👍 con ".encode("utf-16-le")) // 2, 7))  # 7, no 6
 
     def test_dos_frases_con_el_mismo_inicio_no_se_tocan(self):
-        """Revisión 1: se cambiaban sin marca ni «Deshacer» (las marcas van por el inicio de la frase)."""
+        """Se cambiaban sin marca ni «Deshacer» (las marcas van por el inicio de la frase)."""
         rel = "Cliente Alfa/r1.wav"
         b = self.reunion(rel, ["x"])
         with open(b + ".srt", "w", encoding="utf-8") as f:
@@ -706,7 +706,7 @@ class ServidorTests(TempTree):
             self.assertEqual(f.read(), audio)
 
     def test_una_regla_que_no_es_segura_no_se_aplica(self):
-        """Revisión 2: una regla de solo mayúsculas en una palabra corriente («plan» → «Plan»), de settings.json o de
+        """Una regla de solo mayúsculas en una palabra corriente («plan» → «Plan»), de settings.json o de
         una versión anterior, no se aplica."""
         rel = "Cliente Alfa/r1.wav"
         b = self.reunion(rel, ["el plan de hoy con orbalia"])
@@ -782,10 +782,72 @@ class ServidorTests(TempTree):
                 ("↺ Comité.wav: 1 cambio aprendido deshecho", "↺ <texto>: 1 cambio aprendido deshecho")):
             self.assertEqual(server.diag_line(linea), esperado)
 
+    # --- «Volver a transcribir» avisa de que se pierden las correcciones solo si son tuyas (a_mano)
+    def test_a_mano_no_cuenta_lo_que_cambio_tenca(self):
+        rel = "Cliente Alfa/r1.wav"
+        b = self.reunion(rel, ["Hoy con orbalia.", "Nada que ver."])
+        self.assertFalse(self.app.transcript({"path": rel})["a_mano"])  # sin copia del original
+        self.reglas(REGLA)
+        self.assertEqual(server.aplicar_aprendido(rel, self.app.settings.get()), 1)
+        t = self.app.transcript({"path": rel})
+        self.assertTrue(t["has_backup"])
+        self.assertFalse(t["a_mano"])  # solo lo de Tenca: se vuelve a aplicar al transcribir
+        # una frase que se añade al continuar (no está en la copia del original) tampoco cuenta
+        with open(b + ".srt", "a", encoding="utf-8") as f:
+            f.write("\n" + srt_text([(20.0, 24.0, "Una frase nueva.")]).replace("1\n", "3\n", 1))
+        self.assertEqual(self.textos(b)[-1], "Una frase nueva.")
+        self.assertFalse(self.app.transcript({"path": rel})["a_mano"])
+        # una corrección a mano, sí: también en esa frase nueva (no hay copia suya; lo apunta meta.json)
+        self.corregir(rel, ["Hoy con Orvalia.", "Nada que ver.", "Una frase nueva, corregida."])
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+
+    def test_a_mano_en_una_frase_que_cambio_tenca(self):
+        rel = "Cliente Alfa/r1.wav"
+        self.reunion(rel, ["Hoy con orbalia.", "Nada que ver."])
+        self.reglas(REGLA)
+        server.aplicar_aprendido(rel, self.app.settings.get())
+        self.corregir(rel, ["Hoy con Orvalia y más.", "Nada que ver."])
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+
+    def test_a_mano_con_lo_que_dejo_la_version_anterior(self):
+        """Una copia de Tenca (auto) corregida a mano por la versión anterior no lleva «a_mano» en meta.json: cuenta
+        el texto (una frase de Whisper cambiada que no es de Tenca, o borrada)."""
+        rel = "Cliente Alfa/r1.wav"
+        b = self.reunion(rel, ["Hoy con orbalia.", "Nada que ver."])
+        self.reglas(REGLA)
+        server.aplicar_aprendido(rel, self.app.settings.get())
+        with open(os.path.join(server.backup_dir(rel), "meta.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f).get("auto"), True)
+        with open(b + ".srt", "w", encoding="utf-8") as f:  # como la escribía la versión anterior al corregir
+            f.write(srt_text([(0.0, 4.0, "Hoy con Orvalia."), (5.0, 9.0, "Nada que ver, corregido.")]))
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+        with open(b + ".srt", "w", encoding="utf-8") as f:  # lo de Tenca, vuelto a mano a lo de Whisper
+            f.write(srt_text([(0.0, 4.0, "Hoy con orbalia."), (5.0, 9.0, "Nada que ver.")]))
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+        with open(b + ".srt", "w", encoding="utf-8") as f:  # una frase de Whisper borrada
+            f.write(srt_text([(0.0, 4.0, "Hoy con Orvalia.")]))
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+        with open(os.path.join(server.backup_dir(rel), "meta.json"), "w", encoding="utf-8") as f:
+            f.write("{roto")  # meta ilegible: ante la duda, sí
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])
+
+    def test_a_mano_deshacer_y_solo_a_mano(self):
+        rel = "Cliente Alfa/r1.wav"
+        self.reunion(rel, ["Hoy con orbalia.", "Nada que ver."])
+        self.reglas(REGLA)
+        server.aplicar_aprendido(rel, self.app.settings.get())
+        self.app.aprender_deshacer({"path": rel, "de": "orbalia", "a": "Orvalia"})
+        self.assertTrue(self.app.transcript({"path": rel})["a_mano"])  # el «Deshacer» se perdería
+        rel2 = "Cliente Alfa/r2.wav"
+        self.reunion(rel2, ["Uno.", "Dos."])
+        self.corregir(rel2, ["Uno.", "Tres."])
+        t = self.app.transcript({"path": rel2})
+        self.assertEqual((t["has_backup"], t["a_mano"]), (True, True))
+
 
 class ColaTests(TempTree):
     """Jobs._run de verdad con un motor de mentira, como test_privacidad: la regla llega al texto al terminar una
-    transcripción y también cuando el repaso final falla y se queda el texto del directo (revisión 1)."""
+    transcripción y también cuando el repaso final falla y se queda el texto del directo."""
     REL = "Cliente Alfa/r.wav"
 
     def setUp(self):

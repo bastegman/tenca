@@ -118,7 +118,8 @@ class RehacerAlArrancarTests(RehacerBase):
 
     def test_se_rehacen_sin_perder_nombres_soy_yo_ni_consentimiento(self):
         res = self.app.rehacer_huellas()
-        self.assertEqual(res, {"rehechas": 2, "sin_audio": 2, "fallidas": 0})
+        # la del 5 ya no esta; la del 3 si, pero Beta solo estaba propuesta por la app (no a mano): «corregidas»
+        self.assertEqual(res, {"rehechas": 2, "sin_audio": 1, "fallidas": 0, "corregidas": 1})
         self.assertEqual(self.calculadas, [("2026-11-01 Semanal.wav", "h1"),
                                            ("Proyecto/2026-11-02 Proyecto.wav", "h2")])
         ahora = {p["id"]: p for p in leer_voces(self.voces)["personas"]}  # lo escrito en disco
@@ -260,7 +261,7 @@ class RehacerAlArrancarTests(RehacerBase):
         self.assertFalse(t.is_alive())
 
     def test_un_hablante_corregido_mientras_espera_no_da_su_huella(self):
-        """Revisión 1 (P1-1): h1 de la semanal era «Yo»; mientras se graba, el usuario dice que es Gamma. Su voz no
+        """h1 de la semanal era «Yo»; mientras se graba, el usuario dice que es Gamma. Su voz no
         puede acabar en «Yo»."""
         self.corregir_mientras_espera("2026-11-01 Semanal.wav",
                                       lambda d: voices.assign(d, "h1", self.ids["Persona Gamma"], self.ids["Yo"]))
@@ -288,7 +289,7 @@ class RehacerAlArrancarTests(RehacerBase):
         self.assertEqual(len(self.persona("Persona Alfa")["huellas"]), 1)
 
     def test_una_grabacion_que_empieza_mientras_se_calcula_lo_corta(self):
-        """Revisión 1 (P2-1): el cálculo en marcha se corta en cuanto empieza a grabarse (cancel) y se rehace al
+        """El cálculo en marcha se corta en cuanto empieza a grabarse (cancel) y se rehace al
         terminar, en la misma pasada."""
         grabando, cortes = [False], []
 
@@ -319,7 +320,7 @@ class RehacerAlArrancarTests(RehacerBase):
         self.assertEqual((len(self.persona("Yo")["huellas"]), len(self.persona("Persona Alfa")["huellas"])), (1, 1))
 
     def test_con_una_transcripcion_en_marcha_tambien_espera(self):
-        """Revisión 1 (P2-2): Whisper en el PC, y lo que encadena al acabar, también ocupan el PC. Un resumen no."""
+        """Whisper en el PC, y lo que encadena al acabar, también ocupan el PC. Un resumen no."""
         self.app.jobs.list = [types.SimpleNamespace(path="x.wav", kind="transcribe", status="running", live=False)]
         self.assertEqual(self.app._rehacer_ocupado(), "transcribiendo")
         self.app.jobs.list = [types.SimpleNamespace(path="x.wav", kind="summary", status="running", live=False)]
@@ -328,16 +329,16 @@ class RehacerAlArrancarTests(RehacerBase):
         self.assertEqual(self.app._rehacer_ocupado(), "transcribiendo")
 
     def test_un_resumen_en_marcha_no_hace_esperar(self):
-        """Revisión 2 (P2-A): el hilo de la cola retiene la reunión (held) también mientras resume."""
+        """El hilo de la cola retiene la reunión (held) también mientras resume."""
         jobs = self.app.jobs
         jobs.list = [types.SimpleNamespace(path="x.wav", kind="summary", status="running", live=False)]
-        jobs._hold("x.wav")  # lo que hace Jobs._worker antes de _run_summary
+        jobs._hold("x.wav", resumen=True)  # lo que hace Jobs._worker antes de _run_summary
         self.assertIsNone(self.app._rehacer_ocupado())
         jobs._hold("y.wav")  # otra reunión retenida sin resumen (lo que encadena una transcripción): sí
         self.assertEqual(self.app._rehacer_ocupado(), "transcribiendo")
 
     def test_la_misma_reunion_dos_veces_y_un_corte_da_una_huella(self):
-        """Revisión 2 (P2-B): «Recordar» dos veces en la misma reunión (dos huellas de antes por rehacer) y la primera
+        """«Recordar» dos veces en la misma reunión (dos huellas de antes por rehacer) y la primera
         cortada por una grabación: una sola huella, también tras la vuelta extra."""
         d = leer_voces(self.voces)
         yo = next(p for p in d["personas"] if p["nombre"] == "Yo")
@@ -361,7 +362,7 @@ class RehacerAlArrancarTests(RehacerBase):
         self.assertEqual(([h["reunion"] for h in yo["huellas"]], yo.get("rehacer")), (["2026-11-01 Semanal.wav"], None))
 
     def test_un_cambio_en_como_se_puso_el_hablante_tampoco(self):
-        """Revisión 2 (P2-D): la persona es la misma pero ya no es «a mano» (o es provisional): no vale."""
+        """La persona es la misma pero ya no es «a mano» (o es provisional): no vale."""
         side = voices.sidecar_path(os.path.join(self.root, "2026-11-01 Semanal.wav"))
         for cambio in ({"provisional": True}, {"origen": "huella"}):
             with self.subTest(cambio):
@@ -379,7 +380,7 @@ class RehacerAlArrancarTests(RehacerBase):
                 voices.write_sidecar(side, d)
 
     def test_un_sidecar_tocado_a_mano_no_tumba_nada(self):
-        """Revisión 2 (P2-E): «hablantes» que no es un objeto."""
+        """«hablantes» que no es un objeto."""
         side = voices.sidecar_path(os.path.join(self.root, "2026-11-01 Semanal.wav"))
         self.assertFalse(app_voces.Voces._rehacer_mismo(os.path.join(self.root, "2026-11-01 Semanal.wav"), "h1",
                                                         {"hablantes": ["raro"]}))
@@ -568,7 +569,12 @@ class DiagnosticoVocesTests(unittest.TestCase):
         ("   huellas por rehacer: sin los modelos de voces (HTTP 403: Omega); se intentará la próxima vez",
          "   huellas por rehacer: sin los modelos de voces (<texto> (HTTP 403)); se intentará la próxima vez"),
         ("🗣 huellas de voz con el modelo nuevo: 2 rehechas, 1 sin su reunión, 0 por reintentar", None),
+        ("   huellas rehechas con el modelo nuevo: {'rehechas': 2, 'sin_audio': 1, 'fallidas': 0, 'corregidas': 1}",
+         None),
+        ("🗣 huellas de voz con el modelo nuevo: 2 rehechas, 1 sin su reunión, 1 con el hablante corregido, 0 por "
+         "reintentar", None),
         ("   voces.json no está; se recupera de voces.json.bak", None),
+        ("   huella por rehacer sin su reunión desde hace 91 días: deja de buscarse", None),
         ("   idioma: es-en-pt (80%)", None),
         ("   directo: idioma es-en-pt desde el siguiente trozo", None),
     ]
@@ -735,6 +741,16 @@ class ErroresInternosTests(unittest.TestCase):
         code, r = self.s.pedir("/api/cloud/test", {})
         self.assertEqual((code, r["detalle"]), (500, "RemoteDisconnected: cortada"))
 
+    def test_un_error_de_conexion_dentro_de_un_get_es_un_500(self):
+        """Lo mismo en un GET (antes se tragaba: la página se quedaba sin respuesta)."""
+        self.app.modelos_state.side_effect = http.client.RemoteDisconnected("cortada")
+        code, r = self.s.pedir("/api/modelos")
+        self.assertEqual((code, r["detalle"]), (500, "RemoteDisconnected: cortada"))
+        self.assertEqual(self.log_exc.call_count, 1)
+        self.app.modelos_state.side_effect = None
+        self.app.modelos_state.return_value = {"ok": True}  # y un GET normal, igual que antes
+        self.assertEqual(self.s.pedir("/api/modelos"), (200, {"ok": True}))
+
     def test_quien_ya_se_fue_no_deja_traza(self):
         """El aviso flotante manda su POST y se cierra: escribir la respuesta da ConnectionResetError (en Windows,
         WinError 10054). Antes, log_exc dejaba la traza en server.log en cada ✕."""
@@ -789,7 +805,7 @@ class SinProyectoTests(TempTree):
         self.assertEqual(self.md()["workstream"], "General")
 
     def test_una_reunion_con_proyecto_no_es_de_ninguno(self):
-        """Revisión 1 (P2-6): con su proyecto (workstream, lo que mira Hoy) ya puesto, un «ninguno» que llegue (la
+        """Con su proyecto (workstream, lo que mira Hoy) ya puesto, un «ninguno» que llegue (la
         migración de lo apuntado en el PC, otra ventana) no se guarda."""
         self.write("Alfa/Vocabulario/General.txt", "alfa\n")
         a = self.app()
@@ -853,7 +869,7 @@ class AvisoSiguienteTests(unittest.TestCase):
         self.assertEqual(a.vigia.cerrados, 1)
 
 
-# ----------------------------------------------------------------------------- B8: la muestra de una voz
+# ----------------------------------------------------------------------------- la muestra de una voz
 
 class MuestraTests(TempTree):
     def test_lo_mas_largo_de_esa_voz_sola(self):
@@ -886,7 +902,7 @@ class MuestraTests(TempTree):
         self.assertEqual(s.pedir("/api/hablantes/muestra?path=r.wav&h=h2")[1]["inicio"], 10.0)
 
 
-# ----------------------------------------------------------------------------- B5: quién hizo el resumen
+# ----------------------------------------------------------------------------- quién hizo el resumen
 
 class ProveedorDelResumenTests(TempTree):
     def jobs(self, **st):
@@ -1000,6 +1016,8 @@ class ArranqueConVocesViejasTests(unittest.TestCase):
             except (OSError, ValueError):
                 time.sleep(0.3)
         if estado is None:
+            if os.environ.get("CI"):  # en la CI es un fallo; en local, con la máquina cargada, puede tardar más de 60 s
+                self.fail("el servidor de prueba no arrancó")
             self.skipTest("el servidor de prueba no arrancó")
         antes = {p["id"]: p for p in leer_voces(VIEJO)["personas"]}
         ahora = {p["id"]: p for p in estado["personas"]}

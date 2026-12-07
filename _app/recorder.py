@@ -542,14 +542,18 @@ class AllOutputs:
         for i in set(self.sources) - ids:
             self.sources.pop(i).stopping = True
 
-    def take_window(self, w0, n):
+    def take_window(self, w0, n, final=False):
+        """final: el ultimo trozo al parar. Llega hasta «ahora» y cada salida trae lo suyo hasta donde le haya llegado
+        (unos ms distintos): con eso una copia exacta parecia llevar «otra cosa» (7 % propio con 60 ms de diferencia),
+        se volvia a sumar en ese ultimo trozo y la ultima linea de estado ya no decia «igual que…» (06/12/2026, CI de
+        Windows). Ese trozo se suma como se venia sumando, sin decidir nada."""
         import numpy as np
         if time.time() - self.scanned > self.SCAN_S:
             self.scan()
         parts = {i: s.take_window(w0, n) for i, s in list(self.sources.items())}
         if self.dups is not None:
             try:
-                return self.dups.feed(parts)
+                return self.dups.feed(parts, analizar=not final)
             except Exception as e:  # un fallo aqui no puede parar la grabacion: se sigue sumando todo
                 self.dups = None
                 self.log(f"✖ salidas duplicadas: {e.__class__.__name__}: {e}: se desactiva (se suman todas)")
@@ -769,7 +773,8 @@ def main():
             if n > 0:
                 # la misma ventana de la linea de tiempo de todas las fuentes (se toma aunque el micro este
                 # silenciado, para no acumular nada)
-                parts = {k: s.take_window(base + written, n) for k, s in sources.items()}
+                parts = {k: s.take_window(base + written, n, final) if isinstance(s, AllOutputs)
+                         else s.take_window(base + written, n) for k, s in sources.items()}
                 if gates[0] and not muted["mic"]:
                     try:  # solo miden (act=False): devuelven las partes tal cual
                         parts["sys"], _ = mon(parts["sys"], parts["mic"])

@@ -445,8 +445,8 @@ class CopiarSigueCopiandoTests(CarpetaTests):
         self.assertEqual(os.listdir(self.ext), ["Infra.txt"])
 
 
-class RefutadorTests(RutasTests):
-    """Lo que encontró la revisión independiente de f6d2bdd (07-nov)."""
+class RevisionTests(RutasTests):
+    """Casos límite del vocabulario desde una carpeta conectada."""
 
     def test_cambiar_el_proyecto_de_una_conectada_no_la_saca_de_su_carpeta(self):
         p = write(os.path.join(self.ext, "Infra.txt"), "VPN\n")
@@ -560,7 +560,7 @@ class RefutadorTests(RutasTests):
 class SugerenciaConUnaListaIlegibleTests(CarpetaTests):
     """Con el calendario (fix-calendario), una lista de la carpeta conectada que no se puede leer en ese momento
     (OneDrive a medio sincronizar, sin VPN) se salta y la sugerencia de la reunión sigue: nombre, tema y participantes
-    (revisión de la integración del 08/11/2026: tumbaba la sugerencia entera y /api/reunion/actual daba 500)."""
+    (tumbaba la sugerencia entera y /api/reunion/actual daba 500)."""
 
     def test_se_salta_la_lista(self):
         self.write("Alfa/Vocabulario/General.txt", "Alfa, Comité\n")

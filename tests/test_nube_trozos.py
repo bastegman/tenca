@@ -143,7 +143,7 @@ class CupoTests(TempTree):
         self.assertGreater(pool.reserve(k, "whisper"), espera)
 
     def test_la_que_sale_sin_esperar_no_se_queda_un_hueco(self):
-        """Revision 2, P3-3: tras un 429 de otra peticion mientras esta esperaba, con mas de max_wait por delante (el
+        """Tras un 429 de otra peticion mientras esta esperaba, con mas de max_wait por delante (el
         directo) sale ya; antes se quedaba ademas un hueco detras del plazo y retrasaba la siguiente de la cola."""
         cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
         k = self.CFG["api_key"]
@@ -163,7 +163,7 @@ class CupoTests(TempTree):
         self.assertEqual(cloud.keys._st(k, "whisper", "m")["last_request"], st["last"])
 
     def test_las_que_esperaban_no_salen_todas_a_la_vez(self):
-        """Revision 1, P1-1: al vencer el Retry-After, las que esperaban (y el reintento de la del 429) salen con el
+        """Al vencer el Retry-After, las que esperaban (y el reintento de la del 429) salen con el
         ritmo de siempre, no todas en el mismo instante (otra vez 429 cada una)."""
         cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
         envios, lock = [], threading.Lock()
@@ -197,6 +197,144 @@ class CupoTests(TempTree):
         # macOS, que dieron 0,246 s
         # (en las VM de macOS un hueco salio de 0,217 s y el siguiente de 0,371: el ritmo medio se mantiene)
         self.assertTrue(all(g >= 0.15 for g in huecos) and sum(huecos) >= 0.5, huecos)
+
+
+class RitmoTras429Tests(TempTree):
+    """Un 429 corto (otro consumidor con la misma clave) alarga el hueco entre las peticiones siguientes de esa clave;
+    las respuestas buenas lo devuelven al de siempre. El Retry-After se sigue respetando."""
+    CFG = {"provider": "custom", "api_key": "clave_pruebas_0000000000"}
+    K = "clave_pruebas_0000000000"
+
+    def setUp(self):
+        super().setUp()
+        self.parte = os.path.join(self.data_dir, "parte.flac")
+        with open(self.parte, "wb") as f:
+            f.write(b"fLaC" + b"\0" * 64)
+
+    def pool(self):
+        pool = engines.KeyPool()
+        reloj = [1000.0]
+        pool.clock = lambda: reloj[0]
+        return pool, reloj
+
+    def hueco(self, pool, reloj):
+        """Segundos entre dos peticiones seguidas, una vez pasado cualquier plazo."""
+        reloj[0] += 100.0
+        pool.reserve(self.K, "whisper")
+        return pool.reserve(self.K, "whisper")
+
+    def test_tras_un_429_corto_las_siguientes_mas_espaciadas(self):
+        pool, reloj = self.pool()
+        base = self.hueco(pool, reloj)
+        self.assertAlmostEqual(base, engines.RATE_SPACING["whisper"])
+        pool.note(self.K, "whisper", 429, {"retry-after": "2"})
+        self.assertGreaterEqual(pool.wait_left(self.K, "whisper"), 1.99)  # el Retry-After, como siempre
+        self.assertAlmostEqual(self.hueco(pool, reloj), base * engines.PACE_UP)
+
+    def test_los_429_que_ya_iban_de_camino_no_lo_alargan_otra_vez(self):
+        pool, reloj = self.pool()
+        for _ in range(3):  # tres partes en paralelo reciben el 429 a la vez
+            pool.note(self.K, "whisper", 429, {"retry-after": "2"})
+        self.assertAlmostEqual(self.hueco(pool, reloj), engines.RATE_SPACING["whisper"] * engines.PACE_UP)
+
+    def test_los_de_camino_que_vuelven_tras_el_plazo_tampoco(self):
+        """Cuatro partes mandadas a la vez, con subidas lentas: sus 429 vuelven pasado el Retry-After del primero.
+        Ya iban de camino (mandadas antes del ajuste): no lo alargan otra vez. Una mandada despues, si."""
+        pool, reloj = self.pool()
+        enviada = reloj[0]
+        for t in (8.0, 8.5, 11.0, 11.5):
+            reloj[0] = enviada + t
+            pool.note(self.K, "whisper", 429, {"retry-after": "2"}, sent=enviada)
+        self.assertAlmostEqual(self.hueco(pool, reloj), engines.RATE_SPACING["whisper"] * engines.PACE_UP)
+        nueva = reloj[0]
+        reloj[0] += 1.0
+        pool.note(self.K, "whisper", 429, {"retry-after": "2"}, sent=nueva)
+        self.assertAlmostEqual(self.hueco(pool, reloj), engines.RATE_SPACING["whisper"] * engines.PACE_UP ** 2)
+
+    def test_en_la_transcripcion_por_partes_los_de_camino_no_lo_alargan(self):
+        """Lo mismo con CloudEngine._post de verdad: dos partes salen a la vez; el 429 de la segunda vuelve pasado el
+        Retry-After del de la primera (su subida tarda mas). El ritmo sube una vez, no dos."""
+        cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
+        n, lock = [0], threading.Lock()
+
+        def post(url, timeout, headers=None, data=None, files=None):
+            with lock:
+                n[0] += 1
+                i = n[0]
+            time.sleep(0.5 if i == 1 else 2.0)  # la primera vuelve antes; la segunda, pasado el Retry-After (1 s)
+            return Resp(429, {"retry-after": "1"})
+
+        def parte():
+            try:
+                cloud._post(self.CFG, self.parte, "es", "", lambda **kw: None, lambda: False, attempts=1)
+            except engines.EngineError:
+                pass
+        with mock.patch.object(engines.HTTP, "post", post), \
+                mock.patch.dict(engines.RATE_SPACING, {"whisper": 0.05}), \
+                mock.patch.object(cloud, "endpoint", lambda cfg, key=None, model=None: ("http://x", {}, "m")):
+            hilos = [threading.Thread(target=parte) for _ in range(2)]
+            for h in hilos:
+                h.start()
+            for h in hilos:
+                h.join(15)
+        self.assertEqual(n[0], 2)
+        self.assertAlmostEqual(cloud.keys._st(self.K, "whisper", "m")["pace"], engines.PACE_UP)
+
+    def test_las_buenas_lo_devuelven_al_de_siempre_y_tiene_tope(self):
+        pool, reloj = self.pool()
+        base = engines.RATE_SPACING["whisper"]
+        for _ in range(20):  # 429 tras 429 (cada uno despues del plazo del anterior): con tope
+            reloj[0] += 10.0
+            pool.note(self.K, "whisper", 429, {})
+        self.assertAlmostEqual(self.hueco(pool, reloj), base * engines.PACE_MAX)
+        for _ in range(200):
+            pool.note(self.K, "whisper", 200, {})
+        self.assertAlmostEqual(self.hueco(pool, reloj), base)
+        pool.note(self.K, "whisper", 429, {})
+        reloj[0] += engines.PACE_FORGET + 1  # sin 429 en un buen rato: el de siempre
+        self.assertAlmostEqual(self.hueco(pool, reloj), base)
+
+    def test_un_429_largo_no_cambia_el_ritmo(self):
+        pool, reloj = self.pool()
+        pool.note(self.K, "whisper", 429, {"retry-after": str(engines.ROTATE_RETRY_AFTER + 60)})
+        reloj[0] += engines.ROTATE_RETRY_AFTER + 100
+        self.assertAlmostEqual(self.hueco(pool, reloj), engines.RATE_SPACING["whisper"])
+
+    def compartida(self, partes=30):
+        """La transcripcion por partes (CloudEngine._post de verdad) contra un servicio doble con 20 peticiones por
+        minuto y clave, del que otro consumidor gasta 8 por minuto. Reloj falso: devuelve (429 recibidos, segundos)."""
+        cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
+        reloj = [0.0]
+        cloud.keys.clock = lambda: reloj[0]
+        otro = [i * 7.5 for i in range(400)]
+        aceptadas, n429 = [], [0]
+
+        def post(url, timeout, headers=None, data=None, files=None):
+            now = reloj[0]
+            ventana = sorted([t for t in aceptadas if now - 60 < t <= now]
+                             + [t for t in otro if now - 60 < t <= now])
+            reloj[0] += 1.0  # la subida
+            if len(ventana) >= 20:
+                n429[0] += 1
+                return Resp(429, {"retry-after": str(max(1, int(ventana[0] + 60 - now) + 1))})
+            aceptadas.append(now)
+            return Resp(200)
+
+        def wait(segundos, cancelled):
+            reloj[0] += max(0.0, segundos)
+
+        with mock.patch.object(engines.HTTP, "post", post), mock.patch.object(cloud, "_wait", wait), \
+                mock.patch.object(cloud, "endpoint", lambda cfg, key=None, model=None: ("http://x", {}, "m")):
+            for _ in range(partes):
+                cloud._post(self.CFG, self.parte, "es", "", lambda **kw: None, lambda: False, attempts=20)
+        return n429[0], reloj[0]
+
+    def test_con_otro_consumidor_de_la_misma_clave_menos_429(self):
+        with mock.patch.object(engines, "PACE_UP", 1.0):  # el ritmo fijo de antes
+            antes, t_antes = self.compartida()
+        ahora, t_ahora = self.compartida()
+        self.assertLessEqual(ahora, antes // 2, (ahora, antes))  # la mitad o menos
+        self.assertLess(t_ahora, t_antes * 1.10, (t_ahora, t_antes))  # y casi lo mismo en total
 
 
 # ----------------------------------------------------------------------------- 3: el repaso retomado no hace esperar
@@ -248,7 +386,7 @@ class FondoTests(LiveJobs):
         self.assertIsNone(jobs._nube_delante())
 
     def test_ante_un_directo_cede_como_mucho_un_rato(self):
-        """Revision 1, P1-3: un directo en la nube podia dejar el repaso de la reunion anterior parado toda la reunion
+        """Un directo en la nube podia dejar el repaso de la reunion anterior parado toda la reunion
         (bloqueada, sin destinos ni resumen). Ante un directo, como mucho CEDER_DIRECTO_S; ante lo del usuario, todo."""
         jobs = self.jobs()
         fondo = server.Job("a.wav", "a.wav", "nube", None)
@@ -265,7 +403,7 @@ class FondoTests(LiveJobs):
             self.assertEqual(jobs._ceder_fondo(fondo), "usuario")  # lo del usuario, sin tope
 
     def test_el_tope_ante_el_directo_cuenta_solo_lo_cedido(self):
-        """Revision 2, P3-2: contaba el reloj desde la primera vez que vio un directo; si el directo iba y venia,
+        """Contaba el reloj desde la primera vez que vio un directo; si el directo iba y venia,
         cedia menos de CEDER_DIRECTO_S."""
         jobs = self.jobs()
         fondo = server.Job("a.wav", "a.wav", "nube", None)
@@ -295,7 +433,7 @@ class FondoTests(LiveJobs):
         return jobs.queues["fondo"].get_nowait()
 
     def test_run_le_pasa_ceder_con_su_tope_y_los_ajustes_de_ahora(self):
-        """Revision 2, P2-2: _run tiene que pasar al motor el ceder con el tope (_ceder_fondo) y cfg_fn; antes solo se
+        """_run tiene que pasar al motor el ceder con el tope (_ceder_fondo) y cfg_fn; antes solo se
         probaban sueltos. Y la pausa: la de antes de empezar no se descuenta, la de a mitad si; el ETA, nunca < 0."""
         jobs = self.jobs()
         job = self.retomado(jobs)
@@ -327,7 +465,7 @@ class FondoTests(LiveJobs):
         self.assertGreaterEqual(visto["eta"], 0)
 
     def test_el_retomado_cancelado_al_apagar_la_nube_lo_dice(self):
-        """Revision 2, P3-4: los de la cola decian «Cancelado: la nube se ha desactivado en Ajustes»; el retomado en
+        """Los de la cola decian «Cancelado: la nube se ha desactivado en Ajustes»; el retomado en
         marcha, «Cancelado» a secas."""
         jobs = self.jobs()
         job = self.retomado(jobs)
@@ -347,8 +485,32 @@ class FondoTests(LiveJobs):
         self.assertEqual(job.stage, "Cancelado: la nube se ha desactivado en Ajustes")
         self.assertIn("r.wav", jobs.after)  # con el texto del directo: destinos y resumen
 
+    def test_apagar_la_nube_cierra_ya_los_repasos_de_la_cola(self):
+        """Los repasos finales en cola (el retomado al arrancar y el de un directo que acaba de terminar) se cancelan
+        al apagar la nube y se cierran ya con el texto del directo (destinos, voces y resumen), como al cancelarlos a
+        mano: antes seguían apuntados y se cerraban al volver a abrir la app."""
+        self.pendiente()
+        jobs = self.jobs()
+        jobs._resume_final_passes(delay=0)  # el retomado, en la cola «fondo»
+        self.wav("b.wav", seconds=2.0)
+        directo = self.live_job()
+        directo.path = directo.name = "b.wav"
+        self.assertTrue(jobs._final_pass(directo))  # y el de un directo que acaba de terminar
+        self.assertEqual([j.status for j in jobs.list if j.final_pass], ["queued", "queued"])
+        jobs.nube_apagada()
+        fin = time.time() + 5
+        while len(jobs.after) < 2 and time.time() < fin:
+            time.sleep(0.02)
+        self.assertEqual(sorted(jobs.after), ["b.wav", "r.wav"])
+        self.assertEqual([j.status for j in jobs.list if j.final_pass], ["cancelled", "cancelled"])
+        with open(os.path.join(self.data_dir, "repasos_pendientes.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), {})  # al volver a abrir, nada que cerrar
+        again = self.jobs()
+        again._resume_final_passes(delay=0)
+        self.assertEqual((again.list, again.after), ([], []))
+
     def test_sin_cola_fondo_no_cede(self):
-        """Revision 1, P3-1: un Jobs sin la cola «fondo» lo pone en la de siempre y entonces no debe ceder (lo que pide
+        """Un Jobs sin la cola «fondo» lo pone en la de siempre y entonces no debe ceder (lo que pide
         el usuario iria detras de el en la misma cola: bloqueo mutuo)."""
         self.pendiente()
         jobs = super().jobs()  # sin "fondo"
@@ -359,7 +521,7 @@ class FondoTests(LiveJobs):
         self.assertEqual(jobs.queues["cloud"].qsize(), 1)
 
     def test_apagar_la_nube_cancela_el_repaso_retomado_en_marcha(self):
-        """Revision 1, P1-2: en pausa el repaso esta «running»; antes nube_apagada solo cancelaba lo que estaba en cola
+        """En pausa el repaso esta «running»; antes nube_apagada solo cancelaba lo que estaba en cola
         y, al soltarse la pausa, subia la reunion entera con la nube ya apagada."""
         jobs = self.jobs()
         fondo = server.Job("a.wav", "a.wav", "nube", None)
@@ -439,7 +601,7 @@ class CederEnCloudEngineTests(TempTree):
         self.assertIn("En pausa: primero lo que acabas de pedir…", etapas)
 
     def test_en_pausa_no_codifica_y_al_volver_relee_los_ajustes(self):
-        """Revision 1, P1-2 y P2-2: la parte no se codifica (ni queda en disco) mientras se cede; al volver se usan los
+        """La parte no se codifica (ni queda en disco) mientras se cede; al volver se usan los
         ajustes de ahora (cfg_fn) y se dice cuanto se ha esperado (report pausa=…)."""
         cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
         cede, flacs, cfgs, pausas = [True], [], [], []
@@ -473,7 +635,7 @@ class CederEnCloudEngineTests(TempTree):
         self.assertTrue(pausas and max(pausas) >= 0.4, pausas)
 
     def test_pausa_a_mitad_no_codifica_y_sigue_con_la_clave_nueva(self):
-        """Revision 2, P2-2: la pausa dentro de una parte (no solo al principio): esa parte no se codifica mientras
+        """La pausa dentro de una parte (no solo al principio): esa parte no se codifica mientras
         espera y, al volver, las que quedan usan los ajustes de ahora."""
         cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
         cede, flacs, claves, pausas, lock = [False], [], [], [], threading.Lock()
@@ -513,7 +675,7 @@ class CederEnCloudEngineTests(TempTree):
         self.assertEqual(len(pausas), 1)
 
     def test_una_pausa_se_cuenta_una_vez_con_partes_en_paralelo(self):
-        """Revision 2, P2-1 y P3-1: con 3 partes a la vez en pausa, cada una decia su espera y se descontaba el triple
+        """Con 3 partes a la vez en pausa, cada una decia su espera y se descontaba el triple
         (ETA negativo, velocidad guardada inflada); y la etapa «En pausa…» la pisaba «Transcribiendo (k/n)»."""
         cloud = engines.CloudEngine(os.path.join(self.data_dir, "tmp"))
         cede, ev, n, lock = [False], [], [0], threading.Lock()

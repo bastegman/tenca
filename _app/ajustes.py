@@ -44,7 +44,7 @@ class Store:
             else:
                 self.data[k] = v
         # un valor de tipo o de valor raro (escrito a mano, versiones mezcladas): el de por defecto, con su linea en el
-        # log (punto 5 del review del 14/11/2026). `corregidos`: las claves, para el diagnostico
+        # log. `corregidos`: las claves, para el diagnostico
         self.corregidos = normalizar_ajustes(self.data, defaults)
         self.lost = []  # secretos que no se pudieron descifrar (la interfaz pide pegarlos otra vez)
         # macOS con el Llavero sin contestar al arrancar: {clave: (lo de disco tal cual, lo que quedo en memoria)}.
@@ -143,8 +143,7 @@ class Store:
         return saved
 
     # de un settings.json roto, ademas de los SECRETS. Las carpetas principales asignadas (y si la carpeta por reunion
-    # esta apagada, con su marca de migracion) tambien: no hay donde volver a ponerlas en la interfaz (revision de la
-    # integracion del 08/11/2026)
+    # esta apagada, con su marca de migracion) tambien: no hay donde volver a ponerlas en la interfaz
     RESCUE = (("links",), ("vocab_links",), ("perfil", "outputs"), ("project_folders",), ("workstream_folders",),
               ("carpeta_por_reunion",), ("carpetas_v",), ("nombre_v",), ("aprendido",))
 
@@ -257,8 +256,8 @@ DEFAULT_SETTINGS = {
     "meeting_detect": True,   # avisar si Teams/Zoom/… usa el micro y no se esta grabando
     # que la ventana no salga al compartir pantalla ni en capturas (window.py); se aplica al momento
     "ocultar_al_compartir": True,
-    # leer la cita en curso de Outlook clasico (COM, pywin32, en este PC): nombre, tema y asistentes. De serie desde
-    # la ronda del 29/11/2026 (punto 14: «Todo automático por defecto»); a quien ya tenía Tenca se le enciende una vez
+    # leer la cita en curso de Outlook clasico (COM, pywin32, en este PC): nombre, tema y asistentes. Encendido de
+    # serie, para que funcione sin configurar nada; a quien ya tenía Tenca se le enciende una vez
     # (outlook_de_serie) y la interfaz lo avisa una vez (aviso_outlook)
     "outlook_on": True,
     "outlook_de_serie": None,  # None: aún no se ha aplicado lo de serie a estos ajustes (App._outlook_de_serie)
@@ -268,13 +267,13 @@ DEFAULT_SETTINGS = {
     "outlook_asistentes": "",
     "rec_aviso": True,        # aviso flotante «Grabar / ✕» al detectar una llamada (calendario.py + aviso.py)
     # al colgar la llamada que se graba (cualquier app que use el micro), «paro en 30 s · No terminar» y se para sola
-    # (directo_avisos.FinDeLlamada; ronda del 29/11/2026, petición 1). Hasta entonces dependía de meeting_detect
+    # (directo_avisos.FinDeLlamada). Antes de este ajuste dependía de meeting_detect
     "parar_al_colgar": True,
-    # el tema de Tenca (ronda del 29/11/2026, petición 2: «todos con fondo negro o blanco dependiendo de las
-    # preferencias de configuración»): «windows» (como Windows, de serie), «claro» u «oscuro». Lo siguen la ventana y
+    # el tema de Tenca, el mismo en la ventana y en los avisos, para que todo se vea claro u oscuro a la vez:
+    # «windows» (como Windows, de serie), «claro» u «oscuro». Lo siguen la ventana y
     # los tres avisos flotantes (llamada, fin de llamada y los demás: aviso.py --aspecto, tema_avisos)
     "tema": "windows",
-    # qué pasa con el audio de las reuniones nuevas (conservar.py; ronda del 29/11/2026, punto 13): «borrar» (al
+    # qué pasa con el audio de las reuniones nuevas (conservar.py; se elige una vez, no en cada reunión): «borrar» (al
     # terminar), «3-dias», «15-dias», «60-dias» o «guardar» (no borrar). Se sella en cada reunión al crearla
     "audio_defecto": "3-dias",
     "summary_auto": True,     # resumen con IA al terminar de transcribir una reunion reciente
@@ -325,12 +324,12 @@ DEFAULT_SETTINGS = {
 
 PROCESADOS = ("local", "agente", "api")
 PRUEBA_VOZ_DB = -35.0  # «Probar»: pico del micro (dB, cada 0,25 s) que cuenta como voz; supuesto, sin medir
-NUBE_OFF = ("La transcripción en la nube está desactivada: en Ajustes → «Dónde se procesan tus reuniones» elige "
-            "«API externa».")
+NUBE_OFF = ("La transcripción en la nube está desactivada: en Ajustes → Procesado, pulsa «Cambiar…» y elige "
+            "«Con una API externa».")
 
 
 # ----------------------------------------------------------------------------- ajustes a prueba de valores raros
-# Punto 5 del review del 14/11/2026: un valor de otro tipo en settings.json (escrito a mano, una version mezclada)
+# Un valor de otro tipo en settings.json (escrito a mano, una version mezclada)
 # dejaba la app sin arrancar o «cargando» (fuzz de 583 casos: 21 sin arrancar y 58 con /api/config, Hoy, el diagnostico
 # o la lista de modelos rotos; el 10/11/2026, un proveedor antiguo la dejo sin transcripcion). Al cargar, cada clave de
 # DEFAULT_SETTINGS se compara con su tipo y, si tiene una lista cerrada o un rango, con ellos; si no cuadra, el valor

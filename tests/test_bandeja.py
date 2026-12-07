@@ -200,6 +200,58 @@ class BandejaTests(unittest.TestCase):
         self.assertTrue(self.b.balloon("t", "x"))
         self.assertEqual(self.b.icon.balloons, [("t", "x")])
 
+    def test_globo_que_no_llega_a_salir_no_se_da_por_hecho(self):
+        """Un globo pedido justo antes de cerrarse la ventana (o con su hilo ocupado) no llega a su turno: no se da por
+        hecho (el aviso va por otro lado) y, si el turno llega tarde, ya no sale."""
+        pendientes = []
+        f = Form()
+        f.BeginInvoke = lambda fn: pendientes.append(fn)
+        self.b.create(f)
+        t = time.time()
+        self.assertFalse(self.b.balloon("t", "x", wait=0.2))
+        self.assertLess(time.time() - t, 2)
+        for fn in pendientes:
+            fn()
+        self.assertEqual(self.b.icon.balloons, [])
+        # con la ventana cerrada (icono quitado) antes de su turno: tampoco
+        b2 = bandeja.Bandeja("x.ico", self.b.acciones, lambda: {}, wf=wf())
+        f2 = Form(colgado=True)
+        b2.create(f2)
+        self.addCleanup(b2.close, 0.1)
+        self.assertFalse(b2.balloon("t", "x", wait=0.2))
+        # si el globo lanza en el hilo de la ventana, False al momento
+        b3 = bandeja.Bandeja("x.ico", self.b.acciones, lambda: {}, wf=wf())
+        b3.create(Form())
+        self.addCleanup(b3.close)
+        b3.icon.ShowBalloonTip = mock.Mock(side_effect=RuntimeError("x"))
+        with mock.patch.object(bandeja, "log_exc"):
+            self.assertFalse(b3.balloon("t", "x", wait=5))
+
+    def test_globo_con_la_ventana_destruyendose_no_se_da_por_hecho(self):
+        """Una Form cuya ventana ya no existe dice InvokeRequired = False: no por eso es «el propio hilo»."""
+        pendientes = []
+        f = Form()
+
+        def begin(fn):
+            pendientes.append(fn)
+            f.InvokeRequired = False  # la ventana se destruye justo después de pedirlo: el turno no llega
+        f.BeginInvoke = begin
+        self.b.create(f)
+        self.assertFalse(self.b.balloon("t", "x", wait=0.2))
+
+    def test_globo_pedido_desde_el_hilo_de_la_ventana_no_espera(self):
+        pendientes = []
+        f = Form()
+        f.InvokeRequired = False
+        f.BeginInvoke = lambda fn: pendientes.append(fn)
+        self.b.create(f)
+        t = time.time()
+        self.assertTrue(self.b.balloon("t", "x", wait=5))  # en cola: sale en cuanto se vuelva al bucle de mensajes
+        self.assertLess(time.time() - t, 1)
+        for fn in pendientes:
+            fn()
+        self.assertEqual(self.b.icon.balloons, [("t", "x")])
+
     def test_close_quita_el_icono_una_vez(self):
         self.b.create(Form())
         icon, menu = self.b.icon, self.b.menu
@@ -235,14 +287,14 @@ class BandejaTests(unittest.TestCase):
         self.assertTrue(esperar(lambda: "abrir" in self.hechos))
 
     def test_quitado_antes_de_ponerse_ya_no_se_pone(self):
-        """Revisión (P1-1): Apagar mientras arranca llega antes de before_show; luego nadie quitaría el icono."""
+        """Apagar mientras arranca llega antes de before_show; luego nadie quitaría el icono."""
         self.b.close()
         self.assertFalse(self.b.create(Form()))
         self.assertIsNone(self.b.icon)
         self.assertFalse(self.b.alive)
 
     def test_lo_que_llega_al_hilo_de_la_ventana_tras_quitar_el_icono_no_lanza(self):
-        """Revisión (P2-1): en el hilo de la ventana, una excepción saca el diálogo «excepción no controlada»."""
+        """En el hilo de la ventana, una excepción saca el diálogo «excepción no controlada»."""
         pendientes = []
         f = Form()
         f.BeginInvoke = lambda fn: pendientes.append(fn)  # el hilo de la ventana está ocupado: quedan en cola
@@ -258,7 +310,7 @@ class BandejaTests(unittest.TestCase):
         log_exc.assert_not_called()
 
     def test_quitar_desde_el_hilo_de_la_ventana_no_pide_turno(self):
-        """Fin de sesión: el hilo de la ventana no puede esperar a su propia cola (el refutador lo vio sin test)."""
+        """Fin de sesión: el hilo de la ventana no puede esperar a su propia cola."""
         f = Form()
         f.InvokeRequired = False
         self.b.create(f)
@@ -416,8 +468,12 @@ class SalirTests(unittest.TestCase):
         return a
 
     def salir(self, app, si=True):
+        """La pregunta de Windows (ask_yes_no) en todas las plataformas: el aviso de Tenca, que en Windows va antes,
+        devuelve None (no se puede enseñar) y se cae a ella; el camino del aviso lo prueba salir_windows."""
+        import apagado
         with mock.patch.object(server.Handler, "app", app), mock.patch.object(server, "tell") as aviso, \
                 mock.patch.object(server, "ask_yes_no", return_value=si) as pregunta, \
+                mock.patch.object(apagado, "pregunta_de_tenca", return_value=None), \
                 mock.patch.object(server, "log"):
             server.tray_salir()
         return aviso, pregunta
@@ -429,7 +485,7 @@ class SalirTests(unittest.TestCase):
         pregunta.assert_not_called()  # sin trabajos, sin pregunta
 
     def test_grabando_no_sale(self):
-        """Revisión (P2-3): un aviso de Windows, no solo un globo (con «No molestar» el globo no sale)."""
+        """Un aviso de Windows, no solo un globo (con «No molestar» el globo no sale)."""
         a = self.app(grabando=True)
         aviso, _ = self.salir(a)
         a.apagar.assert_not_called()
@@ -443,6 +499,59 @@ class SalirTests(unittest.TestCase):
         a = self.app(jobs=("running",))
         self.salir(a, si=True)
         a.apagar.assert_called_once()
+
+    def salir_windows(self, app, tenca, si=True):
+        """En Windows: la pregunta, con el aviso de Tenca (pregunta_de_tenca); si no se puede (None), la de Windows."""
+        import apagado
+        with mock.patch.object(server.Handler, "app", app), mock.patch.object(apagado, "WINDOWS", True), \
+                mock.patch.object(apagado, "pregunta_de_tenca", return_value=tenca) as de_tenca, \
+                mock.patch.object(apagado, "ask_yes_no", return_value=si) as de_windows, \
+                mock.patch.object(apagado, "log"):
+            apagado.tray_salir()
+        return de_tenca, de_windows
+
+    def test_con_trabajos_en_windows_pregunta_el_aviso_de_tenca(self):
+        a = self.app(jobs=("running", "queued"))
+        de_tenca, de_windows = self.salir_windows(a, True)
+        a.apagar.assert_called_once_with({"origen": "bandeja"})
+        de_windows.assert_not_called()
+        titulo, texto, boton = de_tenca.call_args[0]
+        self.assertEqual((titulo, boton), ("Hay 2 trabajos en marcha", "Salir"))
+        a = self.app(jobs=("running",))
+        de_tenca, de_windows = self.salir_windows(a, False)  # la ✕ o el tiempo: no sale
+        a.apagar.assert_not_called()
+        de_windows.assert_not_called()
+        self.assertEqual(de_tenca.call_args[0][0], "Hay 1 trabajo en marcha")
+        a = self.app(jobs=("running",))
+        de_tenca, de_windows = self.salir_windows(a, None, si=True)  # sin el aviso de Tenca: el de Windows
+        de_windows.assert_called_once()
+        a.apagar.assert_called_once()
+
+    def test_grabando_en_windows_lo_dice_el_aviso_de_tenca(self):
+        import apagado
+        import recording
+        a = self.app(grabando=True)
+        with mock.patch.object(server.Handler, "app", a), mock.patch.object(apagado, "WINDOWS", True), \
+                mock.patch.object(recording, "_aviso_de_tenca", return_value=True) as de_tenca, \
+                mock.patch.object(apagado, "log"):
+            apagado.tray_salir()
+        a.apagar.assert_not_called()
+        self.assertEqual(de_tenca.call_args[0][0], f"{server.APP_NAME} está grabando")
+
+    def test_pregunta_de_tenca_lee_la_respuesta(self):
+        import apagado
+        import recording
+        for salida, esperado in (('{"resultado": "si"}', True), ('{"resultado": "cerrar"}', False),
+                                 ('{"resultado": "tiempo"}', False), ('{"resultado": "error"}', None), ("", None)):
+            r = mock.Mock(stdout=salida + "\n")
+            with mock.patch.object(apagado.subprocess, "run", return_value=r) as run, \
+                    mock.patch.object(recording, "tk_disponible", return_value=True), \
+                    mock.patch.object(apagado, "log"), mock.patch.object(apagado, "log_exc"):
+                self.assertIs(apagado.pregunta_de_tenca("¿Salir?", "Texto", "Salir"), esperado, salida)
+            cmd = run.call_args[0][0]
+            self.assertTrue(cmd[1].endswith("aviso.py") and "--pregunta" in cmd and "--boton=Salir" in cmd, cmd)
+        with mock.patch.object(recording, "tk_disponible", return_value=False):
+            self.assertIsNone(apagado.pregunta_de_tenca("¿Salir?", "Texto", "Salir"))
 
     def test_apagar_dice_desde_donde(self):
         a = server.App.__new__(server.App)
@@ -520,7 +629,7 @@ class ArrancarConWindowsTests(unittest.TestCase):
         self.assertFalse(os.path.exists(self.destino))
 
     def test_usa_las_carpetas_de_windows(self):
-        """Revisión (P2-4): con el menú Inicio redirigido por directiva, las carpetas que da Windows (las mismas que el
+        """Con el menú Inicio redirigido por directiva, las carpetas que da Windows (las mismas que el
         instalador y el desinstalador), no las de %APPDATA%."""
         otra = tempfile.mkdtemp(prefix="chuleta-redirigida-")
         self.addCleanup(shutil.rmtree, otra, True)
@@ -531,7 +640,7 @@ class ArrancarConWindowsTests(unittest.TestCase):
         self.assertEqual(destino, os.path.join(otra, "Inicio", f"{server.APP_NAME}.lnk"))
 
     def test_la_ruta_http_solo_activa_con_true(self):
-        """Revisión (P2-11): "false" (texto) no activa nada."""
+        """El texto "false" no activa nada."""
         srv = server.Server(("127.0.0.1", 0), server.Handler)
         port = srv.server_address[1]
         saved = (server.PORT, server.URL, server.Handler.app, server.Handler.token)

@@ -16,10 +16,10 @@ import voices
 from biblioteca import Transcripts
 from carpetas import display_rel
 from common import ApiError, log, log_exc, save_text
-from rutas import DATA_DIR, alias_of, rel_of, safe
+from rutas import DATA_DIR, LINKS, ROOT, alias_of, rel_of, safe
 
 
-MUESTRA_S = 5.0  # «Oír» una voz (B8): unos segundos de ella sola
+MUESTRA_S = 5.0  # «Oír» una voz: unos segundos de ella sola
 # Rehacer las huellas es trabajo de fondo: nunca debe notarse (incidencia del 16/11/2026, «se pilló el portátil» al
 # actualizar en un portátil modesto). Al arrancar espera un rato y a que el PC lleve un tiempo tranquilo; cada huella va
 # en un proceso en reposo (IDLE_PRIORITY_CLASS) con 1 hilo, una a una y con pausa entre ellas, y se para si el PC va
@@ -33,22 +33,25 @@ REHACER_CPU_MAX_S = 1200.0  # 20 min esperando a la CPU en la tanda (sumados, au
 # tanda ya no la mira (en reposo y con 1 hilo cede sola)
 # memoria libre para empezar una huella: 1 GB; con 10 min esperando memoria en la tanda (sumados: un PC que vive con
 # poca), 0,8 GB; con 1 h sin llegar ni a eso, la tanda se deja para el proximo arranque (sin lanzar nada: con menos,
-# el propio proceso, ~0,26 GB, bajaria la memoria por debajo del corte y se cortaria a si mismo; revision 3). Mientras
+# el propio proceso, ~0,26 GB, bajaria la memoria por debajo del corte y se cortaria a si mismo). Mientras
 # calcula, se corta si quedan menos de 0,4 GB en 3 lecturas seguidas (una cada 0,25 s): con 0,8 GB al empezar, el
-# proceso deja 0,54 (revisiones 1, 2 y 3)
+# proceso deja 0,54 (2 y 3)
 REHACER_MIN_LIBRE = 1 * carga.GB
 REHACER_MIN_LIBRE_TRAS = int(0.8 * carga.GB)
 REHACER_MEMORIA_MAX_S = 600.0
+# esos 10 min se suman tambien entre arranques (un PC que vive con poca memoria y sesiones cortas nunca los juntaria en
+# una): lo esperado hasta llegar a ellos se guarda en DATA_DIR. Solo para bajar a 0,8 GB: el tope de 1 h es por tanda
+REHACER_MEMORIA_GUARDADA = "huellas_espera_memoria.json"
 REHACER_MEMORIA_TOPE_S = 3600.0
 REHACER_CORTE_LIBRE = int(0.4 * carga.GB)
 REHACER_CORTE_LECTURAS = 3
 _ahora, _dormir = time.monotonic, time.sleep  # (los tests de la espera los cambian por un reloj falso)
 # entre dos lecturas de la espera nunca se cuentan mas de esto (una suspension del portatil no vence los topes de
-# golpe ni da la calma por cumplida; revision 3)
+# golpe ni da la calma por cumplida)
 REHACER_DT_MAX_S = 30.0
 REHACER_PASO_S = 15.0  # mientras se graba (o hay un directo, una llamada o se identifican voces): se mira cada tanto
 # una tanda que se dejó por falta de memoria (rendida) se retoma sola cuando el PC vuelve a tener memoria libre, sin
-# esperar a cerrar y abrir Tenca (punto 6 de la ronda del 29/11/2026: «Tenca sigue creyendo que no hay»), como pronto
+# esperar a cerrar y abrir Tenca (antes seguía diciendo que no había memoria aunque ya la hubiera), como pronto
 # esto después de dejarla
 REHACER_REINTENTO_S = 1800.0
 REHACER_DESCARGA_S = 1800.0  # lo que se espera a la descarga de los modelos de voces antes de dejarlo para otra vez
@@ -92,6 +95,16 @@ def muestra_de(data, h, largo=MUESTRA_S):
     # un trozo suelto de menos de 1 s no se entiende: entonces, el tramo mas largo aunque se oiga a otro a la vez
     a, b = max([x for x in libres if x[1] - x[0] >= 1.0] or mios, key=lambda x: x[1] - x[0])
     return {"inicio": round(a, 2), "fin": round(min(b, a + largo), 2)}
+
+
+def _legible(path):
+    """True si la carpeta se puede leer (lo que hace scan() al recorrerla: si falla, la deja vacia)."""
+    try:
+        with os.scandir(path) as it:
+            next(it, None)
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
 
 
 class Voces:
@@ -143,7 +156,7 @@ class Voces:
             self._download_models()
         if on:  # las huellas de un modelo anterior que hubiera, ya con los modelos (rehacer_huellas espera la descarga)
             threading.Thread(target=self.rehacer_huellas, daemon=True, name="rehacer-huellas").start()
-        else:  # lo de los bloques de «Quién habla» mientras se graba (punto 56) lleva huellas de voz: fuera
+        else:  # lo de los bloques de «Quién habla» mientras se graba lleva huellas de voz: fuera
             voces_directo.purgar(todo=True)
         log(f"🗣 voces {'activadas' if on else 'desactivadas'}")
         return self.voices_state()
@@ -158,13 +171,13 @@ class Voces:
         if not data:
             return {"exists": False, "job": job.public() if job else None, "enabled": self.jobs.voices_on()}
         real = [i for i in data["hablantes"].values() if not i.get("breve")]
-        poca = voices.pocas(data["hablantes"])  # las que hablan poco (puntos 10 y 13), en una copia: data es de cache
+        poca = voices.pocas(data["hablantes"])  # las que hablan poco, en una copia: data es de cache
         hablantes = {h: dict(i, poca=h in poca) if isinstance(i, dict) else i for h, i in data["hablantes"].items()}
         return {"exists": True, "enabled": self.jobs.voices_on(), "job": job.public() if job else None,
                 "umbral_poca": voices.POCA_FRAC,
-                # el proyecto de la reunión: las personas de otro proyecto no se proponen aquí (punto 4)
+                # el proyecto de la reunión: las personas de otro proyecto no se proponen aquí
                 "proyecto": self.jobs.proyecto_de(abs_path) if hasattr(self.jobs, "proyecto_de") else "",
-                # mientras se graba con el directo en la nube (punto 56): identificadas hasta ese segundo
+                # mientras se graba con el directo en la nube: identificadas hasta ese segundo
                 "parcial": (data.get("parcial") or {}).get("hasta") if isinstance(data.get("parcial"), dict) else None,
                 "hablantes": hablantes, "tu": data.get("tu"), "creado": data.get("creado"),
                 "frases": data.get("frases", []), "who": data.get("_who", []),
@@ -172,7 +185,7 @@ class Voces:
                 "personas": self.jobs.voices.public(), "usuario": (self.jobs.voices.user() or {}).get("id")}
 
     def speaker_sample(self, q):
-        """GET /api/hablantes/muestra?path=&h=: {inicio, fin} para «Oír» esa voz en el bloque «Quién habla» (B8), de
+        """GET /api/hablantes/muestra?path=&h=: {inicio, fin} para «Oír» esa voz en el bloque «Quién habla», de
         los tramos de su sidecar (no hace falta el .srt). La interfaz, sin esto, usa la frase mas larga de la
         transcripcion."""
         abs_path = safe(q.get("path"), "reunion")
@@ -196,8 +209,9 @@ class Voces:
         if not lock.acquire(blocking=False):
             return None
         try:
-            # lo ya esperado en esta tanda (CPU que no baja, memoria que no llega): vale para todas sus huellas
-            self._rehacer_tanda = self._tanda_nueva()
+            # lo ya esperado en esta tanda (CPU que no baja, memoria que no llega): vale para todas sus huellas; y lo
+            # esperado por memoria en arranques anteriores
+            self._rehacer_tanda = dict(self._tanda_nueva(), mem_antes=self._mem_esperada())
             if espera:
                 time.sleep(espera)
             if calma and self.jobs.voices_on() and self.jobs.voices.pendientes():
@@ -244,15 +258,22 @@ class Voces:
         self.library.refresh(max_age=30)
         por_nombre = {}
         for a in list(self.library.flat):
-            # (una reunion cuyo audio ya esta en la papelera, punto 17, no sirve: para la huella hace falta oirla)
+            # (una reunion cuyo audio ya esta en la papelera, no sirve: para la huella hace falta oirla)
             if a.get("cloud") or a.get("recording") or not a.get("_spk") or a.get("sin_audio"):
                 continue
             por_nombre.setdefault(a.get("name") or os.path.basename(a["path"]), []).append(a["_abs"])
+        # y las que estan de algun modo (en la nube, grabandose, con el audio en la papelera): una huella cuya reunion
+        # no esta en ningun sitio deja de buscarse pasado un tiempo (voices.SIN_REUNION_DIAS); estas, no
+        en_biblioteca = {a.get("name") or os.path.basename(a.get("path") or "") for a in list(self.library.flat)}
+        # con una carpeta de reuniones que no se puede leer (un disco externo, OneDrive sin montar), la reunion que no
+        # sale puede estar ahi: mientras tanto no cuenta como «sin su reunion» (no se sabe si esta)
+        existe = en_biblioteca.__contains__ if all(map(_legible, [ROOT] + [
+            (lk or {}).get("path") for lk in list(LINKS.values())])) else None
         cortadas = []
 
         def buscar(nombre):
             # se espera antes de leer el sidecar y elegir el hablante: lo que el usuario corrija mientras (una
-            # grabacion puede durar horas) ya se ve (revision 1, P1-1)
+            # grabacion puede durar horas) ya se ve
             self._rehacer_esperar(cancelled)
             return list(por_nombre.get(nombre) or [])
 
@@ -260,6 +281,9 @@ class Voces:
             self._rehacer_pausa(cancelled)  # entre huella y huella, un respiro (tambien antes de la primera)
             self._rehacer_esperar(cancelled)
             if cancelled() or not self.jobs.voices_on():  # apagando, o «Voces» desactivado entretanto: ni una mas
+                return None, None
+            quien = ((side or {}).get("hablantes") or {}).get(h)
+            if not isinstance(quien, dict) or v.find(quien.get("persona")) is None:  # olvidada mientras se esperaba
                 return None, None
             rel = rel_of(audio)
             # se volvio a identificar, se esta identificando o el usuario ha corregido ese hablante: esta vez no
@@ -281,15 +305,16 @@ class Voces:
                 return None, None
             return vec, secs
 
-        res = {"rehechas": 0, "sin_audio": 0, "fallidas": 0}
+        res = {"rehechas": 0, "sin_audio": 0, "fallidas": 0, "corregidas": 0}
         for _ in range(3):  # lo que se corto por una grabacion, otra vez al terminarla (una vuelta mas, como mucho dos)
             del cortadas[:]
-            r = voices.rehacer_huellas(v, buscar, calcular, cancelled)
+            r = voices.rehacer_huellas(v, buscar, calcular, cancelled, existe=existe)
             res = dict(r, rehechas=res["rehechas"] + r["rehechas"])
             if not cortadas or cancelled():
                 break
         log(f"🗣 huellas de voz con el modelo nuevo: {res['rehechas']} rehecha{'s' if res['rehechas'] != 1 else ''}, "
-            f"{res['sin_audio']} sin su reunión, {res['fallidas']} por reintentar")
+            f"{res['sin_audio']} sin su reunión, {res.get('corregidas', 0)} con el hablante corregido, "
+            f"{res['fallidas']} por reintentar")
         return res
 
     @staticmethod
@@ -312,16 +337,17 @@ class Voces:
             return "grabando"
         with self.jobs.lock:
             vivos = [j for j in self.jobs.list if j.status in ("queued", "running")]
-            held = list(getattr(self.jobs, "held", None) or {})
+            held = dict(getattr(self.jobs, "held", None) or {})
+            de_resumen = dict(getattr(self.jobs, "held_resumen", None) or {})
         if any(getattr(j, "live", False) for j in vivos):
             return "directo"
         if any(j.kind == "voces" for j in vivos):
             return "identificando_voces"
         # una transcripcion (Whisper en el PC) y lo que encadena al acabar (las voces aun no estan en cola): tambien
-        # ocupan el PC (revision 1, P2-2). Un resumen no (en la nube o el agente del PC: poco), aunque su hilo tambien
-        # retenga la reunion (held) mientras corre (revision 2, P2-A)
-        resumiendo = {j.path for j in vivos if j.kind == "summary"}
-        if any(j.kind != "summary" for j in vivos) or any(r not in resumiendo for r in held):
+        # ocupan el PC. Un resumen no (en la nube o el agente del PC: poco), aunque su hilo tambien
+        # retenga la reunion (held) mientras corre y mientras escribe sus destinos: se descuentan
+        # sus retenciones (held_resumen), no la reunion entera (lo que encadena su transcripcion a la vez, si cuenta)
+        if any(j.kind != "summary" for j in vivos) or any(n > de_resumen.get(r, 0) for r, n in held.items()):
             return "transcribiendo"
         if any(a.get("recording") for a in list(getattr(self.library, "flat", None) or [])):
             return "grabando"
@@ -342,6 +368,30 @@ class Voces:
     def _tanda_nueva():
         # cpu/mem: segundos esperando por la CPU o por la memoria en la tanda, sumados (aunque vayan y vengan)
         return {"cpu": 0.0, "cpu_vencida": False, "mem": 0.0}
+
+    @staticmethod
+    def _mem_esperada():
+        """Segundos esperando memoria en arranques anteriores (hasta REHACER_MEMORIA_MAX_S)."""
+        try:
+            with open(os.path.join(DATA_DIR, REHACER_MEMORIA_GUARDADA), encoding="utf-8") as f:
+                return min(max(float(json.load(f).get("mem") or 0.0), 0.0), REHACER_MEMORIA_MAX_S)
+        except (OSError, ValueError, TypeError, AttributeError):
+            return 0.0
+
+    @staticmethod
+    def _guardar_mem(t):
+        """Lo esperado por memoria hasta ahora (con lo de arranques anteriores), cada minuto y al llegar a
+        REHACER_MEMORIA_MAX_S; despues ya no hace falta."""
+        total = min(t["mem"] + t.get("mem_antes", 0.0), REHACER_MEMORIA_MAX_S)
+        if total < REHACER_MEMORIA_MAX_S and total - t.get("mem_guardada", t.get("mem_antes", 0.0)) < 60.0:
+            return
+        if t.get("mem_guardada", t.get("mem_antes", 0.0)) >= REHACER_MEMORIA_MAX_S:
+            return
+        t["mem_guardada"] = total
+        try:
+            save_text(os.path.join(DATA_DIR, REHACER_MEMORIA_GUARDADA), json.dumps({"mem": round(total, 1)}), "utf-8")
+        except OSError:
+            pass
 
     def _tanda(self):
         t = getattr(self, "_rehacer_tanda", None)
@@ -364,6 +414,7 @@ class Voces:
                     t["cpu_vencida"], pc = True, None
             elif pc == "memoria":
                 t["mem"] += dt
+                self._guardar_mem(t)
                 if t["mem"] >= REHACER_MEMORIA_TOPE_S and not t.get("rendida"):
                     t["rendida"], t["rendida_at"] = True, _ahora()
                     log("   huellas por rehacer: el PC lleva 1 h sin memoria libre; se retoman cuando la haya")
@@ -400,10 +451,12 @@ class Voces:
 
     def _rehacer_pc(self):
         """"memoria" (poca libre), "cpu" (todo el PC ocupado) o None: carga.ocupado (fuera de Windows, siempre None).
-        La memoria que hace falta: REHACER_MIN_LIBRE o, tras REHACER_MEMORIA_MAX_S esperandola en la tanda, menos.
+        La memoria que hace falta: REHACER_MIN_LIBRE o, tras REHACER_MEMORIA_MAX_S esperandola (en la tanda y en
+        arranques anteriores), menos.
         Con la CPU ya vencida en la tanda, solo la memoria."""
         t = self._tanda()
-        libre = REHACER_MIN_LIBRE_TRAS if t["mem"] >= REHACER_MEMORIA_MAX_S else REHACER_MIN_LIBRE
+        esperado = t["mem"] + t.get("mem_antes", 0.0)  # (con lo de arranques anteriores)
+        libre = REHACER_MIN_LIBRE_TRAS if esperado >= REHACER_MEMORIA_MAX_S else REHACER_MIN_LIBRE
         try:
             if t["cpu_vencida"]:
                 return "memoria" if carga.poca_memoria(libre) else None
@@ -426,7 +479,8 @@ class Voces:
         if not data or h not in (data.get("hablantes") or {}):
             raise ApiError("Ese hablante ya no está en esta reunión (¿se volvió a identificar?).")
         if creado and data.get("creado") and creado != data["creado"]:
-            raise ApiError("Las voces de esta reunión se han vuelto a identificar: abre otra vez la etiqueta.")
+            raise ApiError("Las voces de esta reunión se han vuelto a identificar y pueden ser otras: revisa los "
+                           "nombres y vuelve a guardar.")
         return data
 
     def _not_the_user(self, rel, h, before, target):
@@ -459,9 +513,9 @@ class Voces:
     def _voices_lock(self):
         """Quien corrige los hablantes de una reunion desde la interfaz coge el candado de las notas: mientras la
         reunion se mueve (B1c, _move_now) espera y, al soltarlo, alias_of ya da su ruta nueva. Sin el, la correccion
-        se escribia en la ruta vieja y se perdia (revision de la integracion del 08/11/2026). Y el del sidecar
-        (voices.SIDECAR_LOCK): lo identificado por bloques mientras se graba (punto 56) no lo pisa entre leerlo y
-        escribirlo (revision 1 de motor-lote2b, P2)."""
+        se escribia en la ruta vieja y se perdia. Y el del sidecar
+        (voices.SIDECAR_LOCK): lo identificado por bloques mientras se graba no lo pisa entre leerlo y
+        escribirlo."""
         stack = contextlib.ExitStack()
         lock = getattr(self, "notes_lock", None)
         if lock is not None:
@@ -485,7 +539,7 @@ class Voces:
         return out
 
     def _resumen_nombres(self, rel):
-        """El resumen con los nombres de ahora (punto 12 de la ronda del 29/11/2026), fuera de los candados; nunca a
+        """El resumen con los nombres de ahora (resumen_voces), fuera de los candados; nunca a
         costa de la corrección, que ya está guardada. Y la transcripción con los nombres (.hablantes.txt), si ya está:
         es la que copia «Copiar ruta» para pegarla en otro programa, que la vuelve a leer con los nombres nuevos."""
         f = getattr(self.jobs, "resumen_nombres", None)
@@ -507,7 +561,7 @@ class Voces:
         su nombre nunca: un compañero puede llamarse igual), una que ya se llama asi, la que tenia con el nombre
         corregido (solo con `renombrar`, y nunca la del usuario) o una nueva. Escribir un nombre distinto NO renombra
         a nadie: dice que es otra persona. Una nueva es del proyecto de la reunión (proyecto; sin él, general); una
-        que ya era de otro proyecto y sale en esta pasa a general (punto 4 de la ronda del 29/11/2026)."""
+        que ya era de otro proyecto y sale en esta pasa a general."""
         when = time.strftime("%Y-%m-%dT%H:%M:%S") if consent else None
         user = v.user()
         if b.get("es_usuario"):  # «Soy yo» no usa el cuadro (puede traer el nombre de otra persona): «Yo», y el
@@ -545,8 +599,8 @@ class Voces:
                 raise ApiError("Para guardar la huella hace falta marcar la casilla de consentimiento.")
             if not (path and h):
                 raise ApiError("Falta de qué reunión y hablante tomar la huella.")
-            # identificada solo en parte (por bloques mientras se grababa, punto 56): «h2» puede ser otra voz cuando
-            # se identifique entera; antes de poner el nombre, no después (revisión 2, P3)
+            # identificada solo en parte (por bloques mientras se grababa): «h2» puede ser otra voz cuando
+            # se identifique entera; antes de poner el nombre, no después
             if (voices.read_sidecar(voices.sidecar_path(safe(alias_of(path), "reunion"))) or {}).get("parcial"):
                 raise ApiError("Las voces de esta reunión están identificadas solo en parte: ponle nombre sin "
                                "«Recordar» y guarda su huella cuando estén enteras.", 409)
@@ -558,7 +612,7 @@ class Voces:
                 abs_path = safe(alias_of(path), "reunion")
                 side = self._speaker_check(abs_path, h, b.get("creado"))  # antes de crear a nadie
             if b.get("recordar") and side.get("creado") and not b.get("creado"):  # guardar una huella: solo de la
-                raise ApiError("Vuelve a abrir la etiqueta para guardar la huella.")  # identificacion que se ve
+                raise ApiError("Vuelve a abrir la reunión para guardar la huella.")  # identificacion que se ve
             before = side["hablantes"][h].get("persona")
             pid = self._persona_for_speaker(v, b, nombre, consent, self.jobs.proyecto_de(abs_path)
                                             if hasattr(self.jobs, "proyecto_de") else "")
@@ -574,7 +628,7 @@ class Voces:
             pid = v.create(nombre or "Yo", bool(b.get("es_usuario")), when)["id"]
         else:  # Ajustes › Voces: nombre, «Soy yo» y de qué proyecto es una persona por su id
             renamed = False
-            if "proyecto" in b:  # "" o None: general; si no, solo en las reuniones de ese proyecto (punto 4)
+            if "proyecto" in b:  # "" o None: general; si no, solo en las reuniones de ese proyecto
                 v.set_proyecto(pid, b.get("proyecto"))
             if nombre and nombre != v.find(pid)["nombre"]:
                 v.rename(pid, nombre)
@@ -589,12 +643,12 @@ class Voces:
             rel = alias_of(rel_of(abs_path))  # la ruta de ahora: la reunion puede haberse movido entretanto
             if (self.jobs.voice_vectors.get(rel) or {}).get(h):  # ya calculada (la identificación de esta sesión)
                 remembered = self._recordar(pid, rel, h)
-            else:  # en un subproceso (segundos o más en un portátil): en segundo plano, sin esperar (punto 3)
+            else:  # en un subproceso (segundos o más en un portátil): en segundo plano, sin esperar
                 self._recordar_en_fondo(pid, rel, h)
                 remembered, guardando = len((v.find(pid) or {}).get("huellas") or []), True
         return {"id": pid, "huellas": remembered, "guardando": guardando, "personas": v.public()}
 
-    # --- «Recordar» sin esperar (ronda del 29/11/2026, punto 3: «Tarda mucho en guardar»)
+    # --- «Recordar» sin esperar: sin la huella en memoria (tras reiniciar), se calcula en segundo plano
     def _recordar(self, pid, rel, h):
         """Calcula la huella de h en esa reunión y la guarda en la persona pid. Devuelve cuántas tiene."""
         v = self.jobs.voices
@@ -656,8 +710,7 @@ class Voces:
         """«Fusionar» dos personas (keep se queda, other desaparece). Primero se reescriben los sidecars que citan a
         other y solo despues se borra: si una reunion no se puede escribir (OneDrive o el antivirus con el fichero
         abierto), other sigue existiendo, se dice cuantas faltan y «Fusionar» se puede repetir (antes la persona se
-        borraba primero y esas reuniones se quedaban con un id que ya no existe; revision de la integracion del
-        08/11/2026)."""
+        borraba primero y esas reuniones se quedaban con un id que ya no existe)."""
         v = self.jobs.voices
         keep, other = b.get("id_a"), b.get("id_b")
         a_, b_ = v.find(keep), v.find(other)
@@ -722,7 +775,7 @@ class Voces:
                 aviso += (f" {sin_deshacer} {'reunión se ha' if sin_deshacer == 1 else 'reuniones se han'} quedado con "
                           "la persona elegida (¿abiertas en otro programa?).")
             raise ApiError(aviso)
-        for rel, _ in hechas:  # sus resúmenes, con el nombre que queda (punto 12)
+        for rel, _ in hechas:  # sus resúmenes, con el nombre que queda
             self._resumen_nombres(rel)
         log(f"🗣 personas fusionadas ({n} reuniones actualizadas)")
         return {"id": keep, "reuniones": n, "personas": v.public()}

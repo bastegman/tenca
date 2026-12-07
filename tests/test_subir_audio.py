@@ -44,6 +44,9 @@ except ImportError:  # pragma: no cover
     sync_playwright = None
 
 FIX = os.path.join(REPO, "tests", "audio_formatos")
+# lo que no es un audio, siempre igual: con bytes al azar (os.urandom), 1 de cada ~300 se leía como un vídeo sin
+# pista de audio y el test fallaba de vez en cuando (medido con PyAV 19: 1 de 300)
+NO_ES_AUDIO_BYTES = ("Esto no es un audio: es texto para las pruebas.\n" * 1000).encode()
 PITIDOS = ((0.28, 0.42), (0.78, 0.92), (1.28, 1.42))  # dentro de los tres pitidos de generar.py
 SILENCIOS = ((0.55, 0.65), (1.05, 1.15))
 # (archivo de audio_formatos, extensiones con las que llega: el contenido manda, pero la extensión la tiene que aceptar)
@@ -150,7 +153,7 @@ class FormatosTests(unittest.TestCase):
 
     def test_amr_que_empieza_en_silencio_se_acepta(self):
         """Un AMR con DTX empieza con segundos de tramas SID y NO_DATA que FFmpeg no decodifica: se acepta al subirlo,
-        porque la cola lo transcribe (revisión de f40e6b7: se rechazaba al contar 50 paquetes malos)."""
+        porque la cola lo transcribe (antes se rechazaba al contar 50 paquetes malos)."""
         import random
         rnd = random.Random(7)
         voz = lambda: bytes([0x3C]) + bytes(rnd.randrange(256) for _ in range(31))  # noqa: E731
@@ -194,7 +197,7 @@ class FormatosTests(unittest.TestCase):
         self.assertAlmostEqual(len(engines.decode_16k(amr)) / 16000, 2.1, delta=0.05)
 
     def test_amr_con_un_minuto_de_tramas_no_data_sigue_en_su_sitio(self):
-        """fix-subir-memoria, revisión 2 (P1): con el relleno acotado por la duración de la cabecera, un .amr crudo
+        """Con el relleno acotado por la duración de la cabecera, un .amr crudo
         perdía su línea de tiempo, porque FFmpeg la estima por el bitrate y con DTX se queda muy corta. Aquí: 2,1 s de
         voz, 3.000 tramas NO_DATA (1 byte, 20 ms, que FFmpeg no decodifica) y la voz otra vez = 64,2 s; FFmpeg estima
         6,5 s y así salían 18,6 s. Las tramas de un códec se rellenan siempre: el texto y las voces casan con el
@@ -239,7 +242,7 @@ class FormatosTests(unittest.TestCase):
             self.assertEqual(str(cm.exception), motivo)
         roto = os.path.join(self.tmp, "roto.m4a")
         with open(roto, "wb") as f:
-            f.write(os.urandom(20000))
+            f.write(NO_ES_AUDIO_BYTES[:20000])
         with self.assertRaises(engines.EngineError) as cm:
             engines.probar_audio(roto)
         self.assertEqual(str(cm.exception), engines.NO_ES_AUDIO)
@@ -382,7 +385,7 @@ class PlanSubirTests(unittest.TestCase):
         p = self.plan({"subir": True, "nombre": "Nota de voz 12", "archivo": "Nota de voz 12"})
         claves = [x["clave"] for x in p["lineas"]]
         self.assertNotIn("audio", claves)
-        # (y qué pasa con el audio al terminar, punto 17: también para un audio subido)
+        # (y qué pasa con el audio al terminar: también para un audio subido)
         self.assertEqual(claves, ["carpeta", "idioma", "vocab", "contexto", "transcribe", "resume", "conservar"])
         t = next(x for x in p["lineas"] if x["clave"] == "transcribe")
         self.assertEqual((t["preset"], t["live"]), ("turbo", False))  # el de la cola (Ajustes › Procesado)
@@ -508,6 +511,8 @@ class Servidor:
                     pass
             time.sleep(0.3)
         self.cerrar()
+        if os.environ.get("CI"):  # en la CI es un fallo; en local, con la máquina cargada, puede tardar más de 60 s
+            raise AssertionError("el servidor de prueba no arrancó")
         raise unittest.SkipTest("el servidor de prueba no arrancó")
 
     def cabeceras(self, extra=None):
@@ -569,7 +574,7 @@ class SubirEndpointTests(unittest.TestCase):
         self.assertEqual(code, 200, r)
         self.assertEqual(r["path"],
                          "Proyecto/2026-11-08 Llamada con Ana/2026-11-08 10-15 - Llamada con Ana.opus")  # sin
-        # segundos desde la ronda del 29/11/2026 (punto 7)
+        # segundos, como todas las grabaciones nuevas
         self.assertEqual(r["carpeta"], "Proyecto/2026-11-08 Llamada con Ana")
         self.assertAlmostEqual(r["duracion"], 1.6, delta=0.2)
         self.assertIsNone(r["aviso"])
@@ -596,7 +601,7 @@ class SubirEndpointTests(unittest.TestCase):
         antes = sorted(os.listdir(os.path.join(self.s.root, "Proyecto")))
         casos = [
             (b"%PDF-1.4 hola", "acta.pdf", "«acta.pdf» no es un audio que Tenca sepa leer"),
-            (os.urandom(30000), "Nota de voz 3.m4a", "«Nota de voz 3.m4a» no parece un audio, o está dañado."),
+            (NO_ES_AUDIO_BYTES[:30000], "Nota de voz 3.m4a", "«Nota de voz 3.m4a» no parece un audio, o está dañado."),
             (b"", "vacio.mp3", "«vacio.mp3» está vacío."),
             (self.leer("video_sin_audio.mp4"), "pantalla.mp4", "«pantalla.mp4» no tiene sonido: es un vídeo sin pista"),
         ]
@@ -666,7 +671,7 @@ class SinCarpetaPorReunionTests(unittest.TestCase):
         r1 = s.subir(datos, folder="", name="Comité", fecha=fecha, archivo="a.mp3")[1]
         r2 = s.subir(leer("whatsapp.opus"), folder="", name="Comité", fecha=fecha,
                      archivo="b.opus")[1]
-        self.assertEqual(r1["path"], "2026-11-08 10-15 - Comité.mp3")  # sin segundos (punto 7, 29/11/2026)
+        self.assertEqual(r1["path"], "2026-11-08 10-15 - Comité.mp3")  # sin segundos
         self.assertEqual(r2["path"], "2026-11-08 10-15 - Comité (2).opus")  # no comparte el .txt del otro
 
 
@@ -802,7 +807,7 @@ class SubirEnLaInterfazTests(unittest.TestCase):
         self.assertTrue(pg.locator("#modal").is_hidden())
         pg.wait_for_function("location.hash.startsWith('#/a/')", timeout=5000)
         ruta = urllib.parse.unquote(pg.evaluate("location.hash.slice(4)"))
-        self.assertTrue(ruta.endswith("2026-11-07 18-30 - Llamada con Ana.ogg"), ruta)  # sin segundos (punto 7)
+        self.assertTrue(ruta.endswith("2026-11-07 18-30 - Llamada con Ana.ogg"), ruta)  # sin segundos
         self.assertTrue(os.path.isfile(os.path.join(self.s.root, *ruta.split("/"))))
         self.assertTrue(any(j["path"] == ruta for j in self.s.get("/api/jobs")["jobs"]))
         self.captura(pg, "despues")
@@ -812,7 +817,7 @@ class SubirEnLaInterfazTests(unittest.TestCase):
         pg = self.pagina()
         roto = os.path.join(self.s.tmp, "Nueva grabación 7.m4a")
         with open(roto, "wb") as f:
-            f.write(os.urandom(40000))
+            f.write(NO_ES_AUDIO_BYTES[:40000])
         self.elegir(pg, "#btnSubir", roto)
         self.assertEqual(pg.input_value("#grNombre"), "Nueva grabación 7")
         self.assertIn("de cuándo se guardó el archivo", pg.inner_text("#sbFechaOrigen"))
@@ -909,7 +914,7 @@ class SubirEnLaInterfazTests(unittest.TestCase):
         grande = os.path.join(self.s.tmp, "Entrevista larga.wav")
         wav24(grande, segundos=40)  # ~1,9 MB
         self.elegir(pg, "#btnSubir", grande)
-        # un panel abierto con un cambio: mientras sube, su «Quitar el cambio» no hace nada (revisión 3)
+        # un panel abierto con un cambio: mientras sube, su «Quitar el cambio» no hace nada
         pg.click(".dialog.sb [data-gr-cambiar='idioma']")
         pg.select_option("#grSelIdioma", "en")
         pg.wait_for_function("G && G.pedido.cambios.idioma === 'en'", timeout=5000)
@@ -921,7 +926,7 @@ class SubirEnLaInterfazTests(unittest.TestCase):
         pg.wait_for_function("/Subiendo… [1-9]/.test(document.querySelector('#rGo').innerText)", timeout=15000)
         pg.click(".dialog.sb [data-gr-quitar='idioma']")
         self.assertEqual(pg.evaluate("G.pedido.cambios.idioma"), "en")
-        # mientras sube, la tarjeta no se toca: ni otro archivo, ni otro proyecto, ni soltar más (revisión 2)
+        # mientras sube, la tarjeta no se toca: ni otro archivo, ni otro proyecto, ni soltar más
         for sel in ("[data-sb-otro]", "#grProy", "#grNombre", "#sbFecha", "[data-gr-cambiar='carpeta']"):
             self.assertTrue(pg.locator(f".dialog.sb {sel}").is_disabled(), sel)
         self.assertFalse(pg.locator(".dialog.sb [data-m='no']").is_disabled())
@@ -948,7 +953,7 @@ class SubirEnLaInterfazTests(unittest.TestCase):
         bueno, roto = os.path.join(self.s.tmp, "bueno.mp3"), os.path.join(self.s.tmp, "roto.m4a")
         shutil.copyfile(os.path.join(FIX, "mp3.mp3"), bueno)
         with open(roto, "wb") as f:
-            f.write(os.urandom(30000))
+            f.write(NO_ES_AUDIO_BYTES[:30000])
         self.elegir(pg, "#btnSubir", bueno, roto)
         self.assertEqual(pg.evaluate("document.activeElement.id"), "rGo")  # varios: Intro sube
         pg.keyboard.press("Enter")

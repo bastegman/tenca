@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Grabación en dos pistas (punto 20 del review del 14/11/2026, pistas.py): el micro a la izquierda y lo que suena a
+"""Grabación en dos pistas (pistas.py): el micro a la izquierda y lo que suena a
 la derecha, con la marca en la cabecera. Lo que se comprueba:
 
 - el formato: la cabecera la leen el directo, la duración, `wave` y el reproductor (la misma marca); los WAV de antes
@@ -452,7 +452,7 @@ recorder.main()
 
 
 class EcoConEscriturasQueFallanTests(unittest.TestCase):
-    """Revisión 3, P0: la grabadora escribe eco=1 en la cabecera en cuanto ve el eco. Si ese write fallaba (un bloqueo
+    """La grabadora escribe eco=1 en la cabecera en cuanto ve el eco. Si ese write fallaba (un bloqueo
     de rango de otro programa, un disco de red que se va unos segundos: no «disco lleno»), la posición del archivo se
     quedaba en la cabecera y todo el audio siguiente se escribía encima: la grabación, ilegible y sin aviso. Aquí
     fallan TODOS los writes del WAV (también el del byte de eco) de 2 a 10 s, que es cuando la puerta ve el eco."""
@@ -528,14 +528,14 @@ class SueloMicTests(unittest.TestCase):
 
 class GrabadoraConRuidoTests(unittest.TestCase):
     """Con ruido en el micro (FAKESC_RUIDO_MIC, -43 dBFS de ruido blanco), la línea de «Tú» no se llena de «1»
-    (revisión 1, P1-2: con cascos y ruido, el 98 % de los pasos salían «1» y «Tú» dejaba de salir)."""
+    (con cascos y ruido, el 98 % de los pasos salían «1» y «Tú» dejaba de salir)."""
 
     def test_el_ruido_no_es_tu(self):
         tmp = tempfile.mkdtemp(prefix="tenca-pistas-ruido-")
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         wav = os.path.join(tmp, "r.wav")
         env = dict(os.environ, PYTHONPATH=FAKE, PYTHONIOENCODING="utf-8", FAKESC_RUIDO_MIC="-43", FAKESC_SIN_ECO="1",
-                   FAKESC_MIA="0.3")  # su voz a -32 dBFS, 11 dB sobre el ruido (revisión 2: con -21 no probaba nada)
+                   FAKESC_MIA="0.3")  # su voz a -32 dBFS, 11 dB sobre el ruido (con -21 no probaba nada)
         p = subprocess.Popen([sys.executable, "-u", os.path.join(APP, "recorder.py"), wav, "--mic", "default",
                               "--sys", "all", "--pistas"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, env=env, cwd=APP)
@@ -696,6 +696,49 @@ class LecturaTests(Tmp):
             n = engines.decode_16k(d, destino=f, canal="ambos")
         self.assertEqual(n, len(suma))
         self.assertEqual(os.path.getsize(self.p("dest.pcm")), n * 4)
+
+    @unittest.skipUnless(HAY_AV, "sin PyAV")
+    def test_decode_16k_con_paquetes_ilegibles(self):
+        """Un paquete que no se puede decodificar en dos pistas: su silencio va en su sitio (tras el audio que estaba
+        juntándose para la suma), los dos canales siguen alineados y la duración no cambia."""
+        d, _ = self.wavs()
+        ref = engines.decode_16k(d, canal="ambos")
+        original = engines._paquetes
+        hueco = {}
+
+        def con_ilegibles(c, s, av_):  # el fotograma que empieza pasado 1,3 s se pierde, como un paquete dañado
+            t, perdido = 0.0, False
+            for fr in original(c, s, av_):
+                dur = fr.samples / fr.sample_rate
+                if not perdido and t >= 1.3:
+                    perdido = True
+                    hueco.update(ini=t, fin=t + dur)
+                    yield dur
+                else:
+                    yield fr
+                t += dur
+        with mock.patch.object(engines, "_paquetes", con_ilegibles):
+            ambos = engines.decode_16k(d, canal="ambos")
+            canales = [engines.decode_16k(d, canal=k) for k in (0, 1, None)]
+        self.assertTrue(hueco)
+        self.assertEqual(ambos.shape, ref.shape)
+        a, b = int(hueco["ini"] * 16000), int(hueco["fin"] * 16000)
+        self.assertGreater(b - a, 0)
+        margen = 64  # el remuestreo arrastra unas muestras de antes y de después del hueco
+        self.assertLessEqual(int(np.abs(ambos[:a - margen].astype(int) - ref[:a - margen].astype(int)).max()), 2)
+        self.assertEqual(int(np.abs(ambos[a + margen:b - margen]).max()), 0)  # el silencio, en su sitio
+        # después, el mismo audio en el mismo sitio: el tono de la derecha casa con el de antes sin desfase (salvo la
+        # fracción de muestra que redondea el silencio: 4096 muestras a 48 kHz son 1365,3 a 16 kHz)
+        tras = slice(b + margen, len(ref))
+        desfases = {k: float(np.abs(np.roll(ambos[:, 1], -k)[tras].astype(int) - ref[tras, 1].astype(int)).mean())
+                    for k in range(-20, 21)}
+        self.assertEqual(min(desfases, key=desfases.get), 0, desfases)
+        self.assertLess(int(np.abs(ambos[tras, 1].astype(int) - ref[tras, 1].astype(int)).max()), 400)
+        izq, der, suma = canales
+        np.testing.assert_array_equal(izq, ambos[:, 0])
+        np.testing.assert_array_equal(der, ambos[:, 1])
+        self.assertEqual(len(suma), len(ambos))
+        self.assertLessEqual(int(np.abs(izq.astype(int) + der.astype(int) - suma.astype(int)).max()), 2)
 
     @unittest.skipUnless(HAY_AV, "sin PyAV")
     def test_decode_rangos(self):
@@ -978,7 +1021,7 @@ class DiarizarPistasTests(unittest.TestCase):
         m5 = voices.pasos_micro(dl, dr5, bits)
         self.assertTrue(m5[(t >= 50) & (t < 80)].all())
         self.assertFalse(m5[(t >= 100) & (t < 160.75)].any())
-        # ...también si ese fondo solo dura parte de la reunión (el resto, silencio digital: revisión 3)
+        # ...también si ese fondo solo dura parte de la reunión (el resto, silencio digital)
         dr7 = dr5.copy()
         dr7[t < 45] = -120.0
         self.assertTrue(voices.pasos_micro(dl, dr7, bits)[(t >= 50) & (t < 80)].all())
@@ -1018,7 +1061,7 @@ class DiarizarPistasTests(unittest.TestCase):
                               "h3": {"pista": "sistema", "segundos": 20.0}}}
         mic = micro("1" * 80 + "1" * 60 + "0" * 20 + "0" * 80)
         self.assertIsNone(voices.mark_user(data["tramos"], mic, skip=voices.fuera_de_tu(data)))
-        # por nivel, pero dudoso: un compañero más cerca del micro que tú daría lo mismo (revisión 3)
+        # por nivel, pero dudoso: un compañero más cerca del micro que tú daría lo mismo
         self.assertEqual(voices.elegir_tu(data, mic), ("h1", True))
         data2 = json.loads(json.dumps(data))
         voices.identify(data2, {}, None, mic)
@@ -1032,7 +1075,7 @@ class DiarizarPistasTests(unittest.TestCase):
         self.assertEqual(voices.elegir_tu(dict(data, pistas=False), mic), (None, False))
 
     def test_tu_por_nivel_la_huella_manda(self):
-        # el compañero suena más en el micro (sala_cerca15 de la revisión 3) y tu huella guardada casa con el otro grupo
+        # el compañero suena más en el micro (sala_cerca15) y tu huella guardada casa con el otro grupo
         # del micro: «Tú» es el de la huella, sin duda, y el compañero se queda como «Persona N» (no dos «Tú»)
         uid = "yo"
         vec = [1.0] + [0.0] * 191

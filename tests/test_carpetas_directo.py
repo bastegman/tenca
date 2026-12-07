@@ -239,7 +239,7 @@ class PendienteTests(TempTree):
         return t, out
 
     def test_deshacer_mientras_un_intento_reintenta(self):
-        # P0-1 de la revision de B1c: el intento falla; el «Deshacer» que llego mientras tanto manda
+        # el intento falla; el «Deshacer» que llego mientras tanto manda
         self.destino("Beta")
         self.parar()
         hilo = {}
@@ -289,7 +289,7 @@ class PendienteTests(TempTree):
         self.assertFalse(os.path.exists(os.path.join(self.root, self.dir)))
 
     def test_si_el_deshacer_del_intento_tambien_falla_sigue_en_la_misma_carpeta(self):
-        # P1-5: un archivo no se mueve y otro no vuelve: el siguiente intento termina en la misma, no en « (2)»
+        # un archivo no se mueve y otro no vuelve: el siguiente intento termina en la misma, no en « (2)»
         self.destino("Beta")
         self.parar()
         real = server.move_one
@@ -433,7 +433,7 @@ class TemaEnDirectoTests(TempTree):
         self.assertEqual(self.a._movs().get(r["path"])["to"], "Otra")
 
     def test_sin_tema_en_una_carpeta_elegida_a_mano_el_tema_no_la_mueve(self):
-        # P1-6: grabar sin tema en una carpeta elegida en el dialogo y luego ponerle proyecto
+        # grabar sin tema en una carpeta elegida en el dialogo y luego ponerle proyecto
         self.a.settings.update(lambda d: d.update(rec_folder="Alfa"))
         r = rec(self.a, self, folder="Otra", vocab="")  # «Otra» no es la que daba la regla (la ultima: Alfa)
         self.assertIsNone(self.tema(r["path"], "Beta/Vocabulario/Legal.txt")["pendiente"])
@@ -450,7 +450,7 @@ class TemaEnDirectoTests(TempTree):
 
 class RepasoFinalCanceladoTests(TempTree):
     def test_cancelar_el_repaso_retiene_la_reunion_hasta_encadenar_el_resumen(self):
-        # P1-4: _final_pass_over lo llama un hilo suelto (cancelar en cola, arrancar sin poder hacerlo)
+        # _final_pass_over lo llama un hilo suelto (cancelar en cola, arrancar sin poder hacerlo)
         j = bare_jobs([])
         vista, idle = [], []
         j.on_idle = idle.append

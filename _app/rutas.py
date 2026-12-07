@@ -35,7 +35,7 @@ def root_name():
 AUDIO_EXT = {".wav", ".mp3", ".m4a", ".mp4", ".flac", ".ogg", ".aac", ".wma", ".opus", ".mkv", ".mov", ".webm",
              ".oga", ".amr", ".3gp", ".3gpp", ".3ga", ".caf", ".qta", ".aif", ".aiff", ".waptt"}
 TEXT_EXT = {".txt", ".md", ".srt"}
-# una reunion cuyo audio ya se mando a la papelera (punto 17 del review del 14/11/2026, conservar.py): este
+# una reunion cuyo audio ya se mando a la papelera (conservar.py): este
 # fichero junto a sus textos dice como era el audio y la mantiene en la biblioteca, con la ruta de siempre
 MARCA_SIN_AUDIO = ".audio.json"
 

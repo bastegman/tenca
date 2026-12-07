@@ -24,15 +24,15 @@ from common import APP_NAME, fold
 IDIOMAS = {"es-en": "Español + inglés", "": "Detectar el idioma", "auto": "Detectar el idioma", "es": "Solo español",
            "en": "Solo inglés", "pt": "Portugués", "fr": "Francés", "it": "Italiano", "de": "Alemán", "ca": "Catalán",
            "es-pt": "Español + portugués", "en-pt": "Inglés + portugués"}
-# la mezcla de los tres (review del 14/11, punto 54), también en el desplegable de app.js (LANGS; test_plan comprueba
+# la mezcla de los tres, también en el desplegable de app.js (LANGS; test_plan comprueba
 # que IDIOMAS y LANGS son los mismos)
 IDIOMA_TRES = ("es-en-pt", "Español + inglés + portugués")
 IDIOMAS[IDIOMA_TRES[0]] = IDIOMA_TRES[1]
 MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 DIAS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 CLAVES_CAMBIOS = ("carpeta", "idioma", "contexto", "mic", "sys", "live", "preset", "conservar")
-# qué pasa con el audio al terminar (punto 17 del review; conservar.py): de serie, el de Ajustes (audio_defecto, desde
-# la ronda del 29/11/2026, punto 13), y se puede cambiar para esta reunión. Copiado y no importado, como IDIOMA_RE
+# qué pasa con el audio al terminar (conservar.py): de serie, el de Ajustes (audio_defecto),
+# y se puede cambiar para esta reunión. Copiado y no importado, como IDIOMA_RE
 # (test_motor_lote2b: son las mismas políticas, y el de serie el mismo)
 CONSERVAR = {"guardar": "No borrar", "3-dias": "A la papelera a los 3 días",
              "15-dias": "A la papelera a los 15 días", "60-dias": "A la papelera a los 60 días",
@@ -118,14 +118,14 @@ def historial_de(flat, listas=None, limite=600):
             vid = ids[0] if len(ids) == 1 else ""
         out.append({"titulo": titulo, "fecha": a.get("date") or "", "vocab": vid,
                     "proyecto": props.get("proyecto") or "", "workstream": props.get("workstream") or "",
-                    # quién estaba convocado (punto 1 de la ronda del 29/11/2026: el proyecto por los participantes)
+                    # quién estaba convocado (para deducir el proyecto por los participantes)
                     "participantes": personas_de(props.get("participantes"))})
     out.sort(key=lambda h: h["fecha"], reverse=True)
     return out[:limite]
 
 
 # ----------------------------------------------------------------------------- el proyecto sin el mismo título
-# Ronda del 29/11/2026, punto 1 («No está funcionando bien la inteligencia para detectar ni la carpeta ni el proyecto»):
+# Deducir la carpeta y el proyecto de una reunión nueva:
 # antes solo valía el mismo título exacto, y si no, la última grabación, que muchas veces era de otro proyecto. Ahora,
 # antes que eso, en local y sin IA: un título parecido (las periódicas cambian la fecha o el número) y quién está
 # convocado (la gente de un proyecto se repite).
@@ -226,8 +226,8 @@ def recientes(historial, listas_por_id, limite=40):
 
 
 def unir_participantes(nombres):
-    """Los participantes de la reunión en una línea, como calendario.join_participants (revisión de la integración del
-    08/11/2026): con «; » si algún nombre lleva coma (el directorio de una empresa en Outlook: «Apellido, Nombre») y,
+    """Los participantes de la reunión en una línea, como calendario.join_participants:
+    con «; » si algún nombre lleva coma (el directorio de una empresa en Outlook: «Apellido, Nombre») y,
     si no, con «, ». Con «, », «Navarro, Diego, García, Ana» eran cuatro personas para quien lo lee y para la pista
     de quién habla. Con la rama fix-calendario, la suya (una sola regla); sin ella, la misma aquí (_unir_local)."""
     import calendario  # aquí y no arriba: plan.py sigue sin depender de calendario para lo demás

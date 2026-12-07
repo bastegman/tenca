@@ -251,6 +251,27 @@ class TamanosTests(unittest.TestCase):
 
         def directo():
             ruta = pg.evaluate("allAudios().find(a => (a.label || a.path).includes('Daily')).path")
+
+            def marcar(x):
+                if isinstance(x, dict):
+                    if x.get("path") == ruta:
+                        x["recording"] = True
+                    for v in x.values():
+                        marcar(v)
+                elif isinstance(x, list):
+                    for v in x:
+                        marcar(v)
+
+            def arbol(route):
+                # /api/tree como lo da el servidor mientras se graba: el audio que crece lleva `recording`
+                # (biblioteca.py). Sin esto, el /api/tree que pide la interfaz al empezar a grabar (onRecChange) trae
+                # ese audio sin grabar y, si llega después de abrirlo, quita el directo (06/12/2026: 3 de 12 en la CI
+                # de Windows; con 12 ms más de /api/tree, siempre en el Mac)
+                r = route.fetch()
+                j = r.json()
+                marcar(j)
+                route.fulfill(response=r, json=j)
+            pg.route("**/api/tree*", arbol)
             estado.update(recording=True, path=ruta, t=1801)
             pg.wait_for_function("S.rec.recording", timeout=10000)
             pg.evaluate(directo_js)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Lo que se escapa de un hilo o del programa, al registro (punto 33 del review del 14/11/2026).
+"""Lo que se escapa de un hilo o del programa, al registro.
 
 Con el acceso directo la app corre con pythonw.exe, que no tiene sys.stderr: la traza de una excepcion que se escapa de
 un hilo (o del hilo principal) no iba a ninguna parte, y un fallo de Python en C (un acceso a memoria en una
@@ -115,7 +115,9 @@ def instalar(data_dir):
     # (sin settings.json es la primera vez: no hay sesion anterior de la que decir nada)
     primera = not os.path.exists(os.path.join(data_dir, "settings.json"))
     _ESTADO["limpia"] = None if primera else not os.path.exists(os.path.join(data_dir, TOKEN_FILE))
-    if _ESTADO["limpia"] is False:  # tambien al cerrar la consola de Tenca.bat (no pasa por atexit)
+    # (cerrar la consola de _app\Tenca.bat apaga en orden, apagado.py: aqui solo si Windows termino el proceso
+    # antes de acabar, pasados sus ~5 s)
+    if _ESTADO["limpia"] is False:
         log("   la sesión anterior terminó sin apagar")
     try:
         if os.path.getsize(ruta) > 0:

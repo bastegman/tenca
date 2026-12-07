@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""La interfaz son módulos ES (punto 52 del review del 14/11/2026): un solo punto de entrada en index.html, lo que un
+"""La interfaz son módulos ES: un solo punto de entrada en index.html, lo que un
 fichero usa de otro llega por import, el orden de arranque es una cadena explícita y en window solo queda la lista de
-main.js. Y, por el punto 50, sin notas internas en los comentarios de static/.
+main.js. Y sin notas internas en los comentarios de static/.
 
 Hasta el 16/11/2026 eran 16 <script> uno tras otro que se veían por nombres globales y por el orden de carga
 (`typeof X === 'function'`, `window.X?.()`): un fichero que faltara o se moviera dejaba la interfaz a medias sin un
@@ -378,7 +378,7 @@ class ModulosTests(unittest.TestCase):
         self.assertIn("Object.assign(window, GLOBALES);", main)
 
     def test_sin_notas_internas(self):
-        # punto 50: el repo es público; las notas de trabajo (mensajes, nombres, «el portátil de…») no van en el
+        # el repo es público; las notas de trabajo (mensajes, nombres, «el portátil de…») no van en el
         # código. El enlace de donación lo pinta app.js desde la configuración: no hay correos en static/
         # (las letras entre corchetes: que este fichero no contenga las palabras que busca)
         malas = re.compile(r"msgs? ?[0-9]{3,4}|\bmensaje [0-9]{3,4}|ber[n]ard|stegm[a]ier|bastegm[a]n|port[aá]til de|"

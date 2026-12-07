@@ -57,7 +57,7 @@ ERRORES = {
     "tls": "Unable to connect to API: SSL certificate verification failed (UNABLE_TO_GET_ISSUER_CERT_LOCALLY). The "
            "certificates the server sent don't lead to a trusted authority.",
     "ajustes_org": "Couldn't load your organization's settings. Check your connection, then restart Claude Code.",
-    # con -p (revisión del 08/11/2026: ye() = no interactivo elige otros textos)
+    # con -p (ye() = no interactivo elige otros textos)
     "p_caducada": "Failed to authenticate: OAuth session expired and could not be refreshed",
     "p_revocada": "Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.",
     "p_renovando": "Failed to refresh OAuth token: another Claude Code process is refreshing it",

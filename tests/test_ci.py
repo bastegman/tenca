@@ -489,7 +489,22 @@ class CargarYamlTests(unittest.TestCase):
 
 
 class WorkflowsWindowsTests(unittest.TestCase):
-    """P2-38: lo que solo se puede probar en Windows corre también al llegar a main, no solo en ramas ya fusionadas."""
+    """Lo que solo se puede probar en Windows corre también al llegar a main, no solo en ramas ya fusionadas."""
+
+    def test_voces_memoria_en_cualquier_rama_con_sus_cambios(self):
+        """La memoria de «Quién habla» en Windows se mide en cualquier rama que toque el motor de voces (antes, solo en
+        main y en una rama vieja: en las demás había que lanzarlo a mano). El filtro de rutas acota el gasto."""
+        on = workflow("voces-memoria.yml")["on"]
+        self.assertIn("workflow_dispatch", eventos(on))
+        push = on["push"]
+        for k in ("branches", "branches-ignore", "paths-ignore"):
+            self.assertNotIn(k, push)
+        paths = como_lista(push.get("paths"))
+        for r in ("_app/voices.py", "_app/engines.py", "_app/app_voces.py", "scripts/e2e/voces_memoria.py",
+                  ".github/workflows/voces-memoria.yml"):
+            self.assertIn(r, paths)
+        for r in paths:  # una errata en un filtro haría que no se lanzara nunca
+            self.assertTrue(glob.glob(os.path.join(REPO, r), recursive=True), r)
 
     def test_e2e_y_escritorio_en_main_y_a_mano(self):
         for nombre, rutas in (("lookfeel-e2e.yml", ("_app/**", "INSTALAR.bat", "ABRIR TENCA.bat", "requirements.txt",
@@ -547,7 +562,7 @@ class WorkflowsDependenciasTests(unittest.TestCase):
     def test_quien_ejecuta_la_suite_instala_numpy_y_requests(self):
         """La suite necesita numpy y requests, que es lo que instala tests.yml. Un workflow que la ejecuta sin
         requests da un error en test_directo_auditoria (resumen con Azure) y un fallo en el diagnóstico (las
-        excepciones de requests). Pasó con reunion-windows, que desde P2-38 corre también con los push a main."""
+        excepciones de requests). Pasó con reunion-windows, que desde entonces corre también con los push a main."""
         vistos = []
         for nombre in sorted(n for n in os.listdir(WORKFLOWS) if n.endswith((".yml", ".yaml"))):
             for jname, job in workflow(nombre)["jobs"].items():
@@ -563,8 +578,79 @@ class WorkflowsDependenciasTests(unittest.TestCase):
         self.assertIn("tests.yml", vistos)
 
 
+def modulos(args):
+    """Los módulos de los argumentos de `python -m unittest` (sin opciones ni redirecciones como `2>&1`)."""
+    return [a for a in args.split() if re.fullmatch(r"[A-Za-z_][\w.]*", a)]
+
+
+class UiConNavegadorCITests(unittest.TestCase):
+    """Todo tests/test_ui_*.py, y todo test que importe Playwright aunque se llame de otro modo (test_e2e_*…), corre en
+    un job que instala Playwright y su Chromium y que sale en rojo si algo se salta. Sin navegador (tests.yml no lo
+    instala) se salta, y una regresión de la interfaz saldría en verde: le pasó a test_ui_pulido, que no estaba en la
+    lista de ui-smoke."""
+
+    PLAYWRIGHT = re.compile(r"^[ \t]*(?:from|import)[ \t]+playwright\b", re.M)
+
+    @classmethod
+    def con_playwright(cls, carpeta=None):
+        """Los módulos de test que usan el navegador: por el nombre (test_ui_*) o porque importan Playwright."""
+        out = set()
+        for p in glob.glob(os.path.join(carpeta or os.path.join(REPO, "tests"), "test_*.py")):
+            nombre = os.path.splitext(os.path.basename(p))[0]
+            with open(p, encoding="utf-8") as f:
+                if nombre.startswith("test_ui_") or cls.PLAYWRIGHT.search(f.read()):
+                    out.add(nombre)
+        return sorted(out)
+
+    @staticmethod
+    def con_navegador():
+        """{módulo: ["workflow: job", …]} de los `python -m unittest` de pasos con navegador y guarda de saltados."""
+        vistos = {}
+        for nombre in sorted(n for n in os.listdir(WORKFLOWS) if n.endswith((".yml", ".yaml"))):
+            for jname, job in workflow(nombre)["jobs"].items():
+                runs = [str(p.get("run") or "") for p in job.get("steps") or []]
+                for i, run in enumerate(runs):
+                    antes = "\n".join(runs[:i])
+                    if not (re.search(r"pip install[^\n]*(?<![\w.-])playwright(?![\w.-])", antes)
+                            and re.search(r"playwright install\b[^\n]*\bchromium\b", antes) and "skipped" in run):
+                        continue
+                    for m in re.finditer(r"python -m unittest\b([^\n|&;]*)", run):
+                        for mod in modulos(m.group(1)):
+                            vistos.setdefault(mod.split(".")[0], []).append(f"{nombre}: {jname}")
+        return vistos
+
+    def test_cada_test_ui_corre_con_navegador(self):
+        vistos = self.con_navegador()
+        uis = self.con_playwright()
+        self.assertIn("test_ui_smoke", uis)
+        self.assertIn("test_e2e_procesado", uis)  # por el import, no por el nombre
+        self.assertEqual([m for m in uis if m not in vistos], [],
+                         "añádelo a la lista de ui-smoke.yml (y al aviso de saltados) o a otro job con Playwright")
+
+    def test_un_test_con_playwright_y_otro_nombre_tambien_cuenta(self):
+        with tempfile.TemporaryDirectory() as d:
+            for nombre, texto in (("test_e2e_nuevo.py", "import os\nfrom playwright.sync_api import sync_playwright\n"),
+                                  ("test_e2e_otro.py", "def f():\n    import playwright\n"),
+                                  ("test_ui_x.py", "from test_ui_hoy import Base\n"),
+                                  ("test_ci_x.py", "RE = r'pip install playwright'  # solo lo nombra\n"),
+                                  ("test_nada.py", "import os\n")):
+                with open(os.path.join(d, nombre), "w", encoding="utf-8") as f:
+                    f.write(texto)
+            self.assertEqual(self.con_playwright(d), ["test_e2e_nuevo", "test_e2e_otro", "test_ui_x"])
+
+    def test_el_aviso_de_saltados_de_ui_smoke_nombra_lo_que_lanza(self):
+        """El `::error::` de ui-smoke dice qué se ha saltado: los mismos módulos que lanza, ni uno más ni uno menos."""
+        pasos = [p for p in workflow("ui-smoke.yml")["jobs"]["ui-smoke"]["steps"] if "skipped" in str(p.get("run"))]
+        self.assertEqual(len(pasos), 1)
+        run = pasos[0]["run"]
+        lanza = modulos(re.search(r"python -m unittest\b([^\n|&;]*)", run).group(1))
+        aviso = re.search(r"::error::([^\n]*)", run).group(1)
+        self.assertEqual(len(lanza), len(set(lanza)))
+        self.assertEqual(sorted(re.findall(r"\btest_\w+", aviso)), sorted(lanza))
+
+
 class NotasInternasCITests(unittest.TestCase):
-    """Punto 50 del review: el job `agnosticismo` de tests.yml tiene su propio paso para NotasInternasTests, sin secreto
+    """El job `agnosticismo` de tests.yml tiene su propio paso para NotasInternasTests, sin secreto
     y sin nada que lo deje en verde con un fallo; así sale en rojo con su nombre aunque falte la lista privada."""
 
     def test_paso_sin_notas_internas(self):
@@ -583,7 +669,7 @@ class NotasInternasCITests(unittest.TestCase):
 
 
 class AgnosticismoCITests(unittest.TestCase):
-    """P2-39: el test de agnosticismo corre en la CI con la lista privada (el secreto NOTAS_PALABRAS_VETADAS) y falla si
+    """El test de agnosticismo corre en la CI con la lista privada (el secreto NOTAS_PALABRAS_VETADAS) y falla si
     encuentra algo. Sin el secreto no se ejecuta, y el propio test lo avisa en el resumen del run (::warning, con
     NOTAS_AVISAR_SIN_VETADAS) sin poner ningún job en rojo, ni en las ramas ni en main. Si un día se exige el secreto
     (NOTAS_EXIGIR_VETADAS), hay que cambiar estos tests."""
@@ -618,7 +704,9 @@ class AgnosticismoCITests(unittest.TestCase):
             self.assertNotIn("NOTAS_EXIGIR_VETADAS", d.get("env") or {})
         for d in (job, paso):
             self.assertNotIn("continue-on-error", d)
-            self.assertNotIn("if", d)
+        self.assertNotIn("if", job)
+        # el único `if` del paso es el que lo hace correr aunque falle el de antes: no salta nada ni deja nada en verde
+        self.assertEqual(paso.get("if"), "${{ !cancelled() }}")
         self.assertIn(paso["env"].get("NOTAS_AVISAR_SIN_VETADAS"), ("1", "true"))
         run = paso["run"]
         self.assertNotIn("NOTAS_PALABRAS_VETADAS", run)
@@ -626,6 +714,14 @@ class AgnosticismoCITests(unittest.TestCase):
         self.assertNotIn("|| true", run)
         self.assertNotRegex(run, r"\bexit\b")
         self.assertTrue(run.rstrip().endswith("test_package.TemplatesTests.test_sin_rastro_de_clientes"))
+
+    def test_la_lista_corre_aunque_falle_el_paso_anterior(self):
+        """Si «Sin notas internas» sale en rojo, el paso de la lista privada se ejecuta igual (sin `if`, GitHub salta
+        los pasos que vienen detrás de uno que falla)."""
+        job, paso = self.paso()
+        pasos = job["steps"]
+        self.assertGreater(pasos.index(paso), 0)
+        self.assertEqual(paso.get("if"), "${{ !cancelled() }}")
 
     @unittest.skipIf(os.name == "nt" or not shutil.which("bash"), "el paso corre con bash, en ubuntu-latest")
     def test_paso_de_agnosticismo_en_bash(self):

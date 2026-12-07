@@ -6,7 +6,7 @@
      quedó abierto la última vez.
    - «Para revisar»: las reuniones de los últimos 30 días que piden algo (error, sin transcribir, voces sin nombre,
      sin proyecto), cada una con su botón. «Esta semana», por día.
-   - «Mis pendientes» (review del 14/11/2026, punto 28): las tareas sin hacer de los resúmenes de todas las reuniones
+   - «Mis pendientes»: las tareas sin hacer de los resúmenes de todas las reuniones
      (/api/pendientes), primero las tuyas, con su casilla (marca la línea del .resumen.md, con «Deshacer» un momento),
      la reunión y el minuto.
    - La agenda de Outlook del próximo mes (un mes al menos), que el servidor lee en segundo plano y guarda
@@ -19,7 +19,7 @@
 // orden de arranque: este fichero se evalúa justo después de reunion.js (la cadena, en main.js)
 import './reunion.js';
 import {
-  $, $$, aDate, allAudios, api, APP_NAME, avisoOutlookHtml, avisoResumenLocalHtml, closeModal, esc, estDuration,
+  $, $$, aDate, allAudios, api, APP_NAME, avisoOutlookHtml, avisoResumenLocalHtml, closeModal, detalleHtml, esc, estDuration,
   fmtClock, fmtDur, go, I, isLive, jobFor, LANGS, lastTxJobFor, liveAudios, liveBanner, main, MES, nfc, openModal,
   openRec, openSettings, pad, pollJobs, pollRec, refreshTree, refreshView, renderView, S, statusOf, submitTx, toast,
 } from './app.js';
@@ -69,7 +69,7 @@ function hoyFaltan(min) {
 /* ---------------------------------------------------------------- lo que pide algo de ti (Para revisar) */
 const hoySumJob = path => { for (let i = S.jobs.length - 1; i >= 0; i--) { const j = S.jobs[i]; if (j.path === path && j.kind === 'summary') return j; } return null; };
 const hoySumError = path => hoySumJob(path)?.status === 'error';
-/* «No es de ningún proyecto» (review del 14/11/2026, punto 38): una respuesta, como elegir uno, que quita la fila. Va al
+/* «No es de ningún proyecto»: una respuesta, como elegir uno, que quita la fila. Va al
    servidor como propiedad de la reunión (sin_proyecto, en su .md), que es lo que manda. En localStorage solo queda lo
    que el servidor aún no ha guardado (falló al mandarlo, o se contestó con una versión que no lo guardaba): se le
    manda al abrir Hoy y se borra de aquí (hoyMigrarSinProy). */
@@ -109,7 +109,7 @@ async function hoyMigrarSinProy(audios) {
 function hoyRevision(a) {
   if (isLive(a) || a.recording || jobFor(a.path)) return null;
   const st = statusOf(a), motivos = [];
-  let accion = null, fallo = null;  // fallo: el trabajo que falló, para decir por qué en la fila y su botón (punto 38)
+  let accion = null, fallo = null;  // fallo: el trabajo que falló, para decir por qué en la fila y su botón
   const anota = (texto, aviso, k, label) => { motivos.push({ texto, aviso }); if (!accion && k) accion = { k, label }; };
   if (st === 'error') { anota('No se pudo transcribir', true, 'transcribir', 'Reintentar'); fallo = lastTxJobFor(a.path); }
   else if (st === 'partial') anota(`La transcripción se cortó en ${fmtClock(a.tx_end)}`, true, 'continuar', 'Continuar');
@@ -150,8 +150,8 @@ function hoyAgendaDias(citas, now, ahora) {
 
 /* ---------------------------------------------------------------- cargar */
 /* En una llamada, o grabando, el servidor no relee Outlook (lo está usando la reunión: _agenda_paso). «Actualizar» lo
-   dice («se leerá al colgar») en vez de quedarse 45 s en «Leyendo de Outlook…» y volver a lo de antes sin decir nada
-   (review del 14/11/2026, punto 38). 'llamada', 'grabando' o null. Si /api/hoy lo trae (agenda.ocupado), manda eso. */
+   dice («se leerá al colgar») en vez de quedarse 45 s en «Leyendo de Outlook…» y volver a lo de antes sin decir nada.
+   'llamada', 'grabando' o null. Si /api/hoy lo trae (agenda.ocupado), manda eso. */
 function hoyAgendaOcupada() {
   const g = HOY.datos?.agenda;
   if (g && 'ocupado' in g) return g.ocupado || null;
@@ -172,7 +172,7 @@ function hoyCargar(refrescar, otraVez, abrir) {
     HOY.datos = d; HOY.at = Date.now(); HOY.error = null;
     // otra reunión: lo que cambiaste era para la anterior, y la tarjeta se repinta aunque tengas el foco en ella (si
     // no, enseñaría la anterior y «Grabar» grabaría la nueva)
-    // (HOY.seq sube: un plan de la anterior que llegue tarde ya no se pinta; revisión 2, P1)
+    // (HOY.seq sube: un plan de la anterior que llegue tarde ya no se pinta)
     if (antes !== d.plan?.nombre?.valor) { HOY.pedido = null; HOY.plan = null; HOY.forzarAhora = true; HOY.seq++; }
     if (!HOY.pedido) HOY.plan = null;
     // «Actualizar» en una llamada: al colgar, se pide la lectura que entonces no se pudo hacer
@@ -185,7 +185,7 @@ function hoyCargar(refrescar, otraVez, abrir) {
       HOY.leyendo++;
       HOY.leerTimer = setTimeout(() => hoyCargar(), esperando ? 2000 : 3000);
     } else HOY.leyendo = 0;
-  }).catch(err => { HOY.error = err.message; }).finally(() => {
+  }).catch(err => { HOY.error = err.message; HOY.errorDet = detalleHtml(err); }).finally(() => {
     HOY.cargando = null;
     const otra = HOY.otraVez;
     HOY.otraVez = false;
@@ -238,7 +238,7 @@ function hoyUltimaHtml(u) {
 function hoyAhoraHtml() {
   if (S.rec?.recording) return '';  // grabando: arriba está el directo (liveBanner)
   const d = HOY.datos, p = hoyPlan(), now = new Date();
-  if (!d) return `<section class="card hoy-ahora vacio" aria-busy="true"><div class="ha-txt"><div class="ha-kicker">Ahora</div><div class="muted">${HOY.error ? esc(HOY.error) : 'Mirando si estás en una reunión…'}</div></div></section>`;
+  if (!d) return `<section class="card hoy-ahora vacio" aria-busy="true"><div class="ha-txt"><div class="ha-kicker">Ahora</div><div class="muted">${HOY.error ? esc(HOY.error) + (HOY.errorDet || '') : 'Mirando si estás en una reunión…'}</div></div></section>`;
   const info = d.ahora;
   if ((!info || !p) && !allAudios().length) return '';  // sin reunión ni reuniones: lo dice «Graba tu primera reunión»
   if (!info || !p) {  // sin reunión: «Grabar» abre la tarjeta para ponerle nombre
@@ -280,7 +280,7 @@ function hoyCambio(el) {
     // solo la respuesta a lo último que cambiaste; si entretanto el sondeo trajo otra reunión (HOY.seq), se descarta
     if (seq !== HOY.seq || HOY.pedido !== pedido) return;
     // el servidor ya está en otra reunión (o en ninguna) y el sondeo aún no lo ha traído: lo cambiado era para la que
-    // se veía. Ni se pinta este plan sobre la tarjeta de la anterior (revisiones 3 y 4: título de una con la hora de
+    // se veía. Ni se pinta este plan sobre la tarjeta de la anterior (título de una con la hora de
     // otra, o «Grabar» sin nombre) ni se queda el chip cambiado sin aplicarse: se trae la de ahora y se repinta entera.
     // «Grabar» espera a esto (HOY.pendiente) y, si la reunión ha cambiado, no graba (hoyGrabar).
     if ((plan.nombre?.valor || '') !== (HOY.datos?.plan?.nombre?.valor || '')) {
@@ -291,7 +291,7 @@ function hoyCambio(el) {
     HOY.plan = plan;
     const ah = $('#hoyAhora');
     if (ah) { ah.innerHTML = hoyAhoraHtml(); $(`[data-hoy="${el.dataset.hoy}"]`, ah)?.focus(); }
-  }).catch(err => toast(esc(err.message), 'err'));
+  }).catch(err => toast(err, 'err'));
 }
 async function hoyGrabar(b) {
   if (S.rec?.recording) return toast('Ya hay una grabación en marcha.', 'err');
@@ -309,7 +309,7 @@ async function hoyGrabar(b) {
     await refreshTree(true);
     pollRec(); pollJobs(true);
     go('a', r.path);
-  } catch (err) { S.recLocal = false; toast(esc(err.message), 'err'); b.disabled = false; }
+  } catch (err) { S.recLocal = false; toast(err, 'err'); b.disabled = false; }
 }
 
 /* ---------------------------------------------------------------- «Ya ha empezado «X»» al parar */
@@ -353,7 +353,7 @@ async function hoySiguienteAccion(b) {
   if (b.dataset.sigAct === 'no') {
     hoySigNo = titulo;
     renderSiguiente();
-    try { await api('/api/rec/siguiente', { descartar: true }); pollRec(); } catch (err) { hoySigNo = null; toast(esc(err.message), 'err'); }
+    try { await api('/api/rec/siguiente', { descartar: true }); pollRec(); } catch (err) { hoySigNo = null; toast(err, 'err'); }
     return;
   }
   if (S.rec?.recording) return toast('Ya hay una grabación en marcha.', 'err');
@@ -368,7 +368,7 @@ async function hoySiguienteAccion(b) {
     if (r.path) go('a', r.path);
   } catch (err) {
     S.recLocal = false;
-    toast(esc(err.message), 'err');
+    toast(err, 'err');
     $$('[data-sig-act]').forEach(x => { x.disabled = false; });
     pollRec();
   }
@@ -432,7 +432,7 @@ function hoyVacioHtml() {
     <div class="hv-subir">${I.upload}<span>o arrastra aquí un audio que ya tengas, o <a href="#" data-act="hoy-subir">súbelo</a></span></div></section>`;
 }
 
-/* ---------------------------------------------------------------- Mis pendientes (punto 28) */
+/* ---------------------------------------------------------------- Mis pendientes */
 /* Las tareas abiertas de los resúmenes («- [ ] Responsable: tarea — fecha [mm:ss]»), de la reunión más reciente a la
    más antigua. Lo que manda es el .resumen.md: marcar una cambia su línea a «- [x]» (POST /api/pendientes/hecha), y
    «La última vez» y la vista del resumen cuentan lo mismo. Mientras queda alguna recién marcada (con «Deshacer») no se
@@ -447,7 +447,7 @@ function hoyPendCargar(forzar) {
     const nuevas = d.tareas || [], viejas = PEND.datos?.tareas || [];
     nuevas.forEach(t => { t._k = hoyPendClave(t); t._id = ++PEND.seq; });
     // las recién marcadas siguen en su sitio hasta que venza su «Deshacer»: tras la que iba delante (al final, una
-    // segunda marcada se salía de las 12 primeras y perdía su «Deshacer»; revisión 1)
+    // segunda marcada se salía de las 12 primeras y perdía su «Deshacer»)
     viejas.forEach((t, n) => {
       if (!PEND.hechas.has(t._k) || nuevas.some(x => x._k === t._k)) return;
       let pos = -1;
@@ -520,7 +520,7 @@ async function hoyPendMarcar(t, hecha) {
     if (HOY.datos?.ultima?.path === t.path) hoyCargar(false, true);  // «La última vez: N tareas abiertas», al momento
     hoyPendPintar();
   } catch (err) {
-    toast(esc(err.message), 'err');
+    toast(err, 'err');
     hoyPendCargar(true);
   } finally { PEND.enviando.delete(t._k); }
 }
@@ -567,8 +567,8 @@ function hoyCalDia(key) {
     + (citas.length > 3 ? `<div class="cmore outlook">+${citas.length - 3} en Outlook</div>` : '');
 }
 
-/* Reuniones (notas.js, viewTable): las citas de Outlook que aún no han terminado, de hoy en adelante (punto 8 de la ronda
-   del 29-nov). Sin Outlook, ninguna. Si aún no se ha leído /api/hoy, se pide y la tabla se repinta al llegar */
+/* Reuniones (notas.js, viewTable): las citas de Outlook que aún no han terminado, de hoy en adelante.
+   Sin Outlook, ninguna. Si aún no se ha leído /api/hoy, se pide y la tabla se repinta al llegar */
 function hoyCitasProximas() {
   // sin datos y con un intento fallido hace menos de 30 s, no se vuelve a pedir: la tabla se repinta al llegar la
   // respuesta y, si fallaba, lo volvía a pedir sin pausa
@@ -642,14 +642,14 @@ function hoyPreparar(c) {
         toast(r.preparada ? `Preparada: al grabar «${esc(c.subject)}» se usará esto` : `«${esc(c.subject)}» sin preparar: se grabará como siempre`);
         HOY.at = 0;
         hoyCargar(false, true);
-      } catch (err) { toast(esc(err.message), 'err'); b.disabled = false; }
+      } catch (err) { toast(err, 'err'); b.disabled = false; }
     });
   });
 }
 
 /* ---------------------------------------------------------------- acciones */
 /* «¿De qué proyecto es?»: uno de la lista o «No es de ningún proyecto», que también es una respuesta y quita la fila
-   (antes «Sin proyecto» cerraba sin guardar y la fila volvía; review del 14/11/2026, punto 38) */
+   (antes «Sin proyecto» cerraba sin guardar y la fila volvía) */
 function hoyElegirProyecto(a) {
   const opciones = vocabOptions('', 'Elige un proyecto…').replace('<option value="">', '<option value="" disabled selected>');
   openModal(`<h3>¿De qué proyecto es?</h3><div class="help" style="margin:0 0 10px">${esc(hoyTitulo(a))}: su carpeta y su vocabulario serán los del proyecto.</div>
@@ -684,10 +684,10 @@ function hoyElegirProyecto(a) {
 }
 async function hoyAccion(k, a) {
   if (k === 'transcribir' || k === 'continuar') return submitTx([a.path], S.config.preset in S.presetsById ? S.config.preset : 'rapido', null, k === 'continuar');
-  if (k === 'voces') { S.tab = 'tx'; S.irQuien = a.path; return go('a', a.path); }  // al bloque «Quién habla» (B8)
+  if (k === 'voces') { S.tab = 'tx'; S.irQuien = a.path; return go('a', a.path); }  // al bloque «Quién habla»
   if (k === 'proyecto') return hoyElegirProyecto(a);
   if (k === 'resumir') {
-    try { await api('/api/summarize', { path: a.path }); toast('Resumiendo…'); pollJobs(true); } catch (err) { toast(esc(err.message), 'err'); }
+    try { await api('/api/summarize', { path: a.path }); toast('Resumiendo…'); pollJobs(true); } catch (err) { toast(err, 'err'); }
   }
 }
 main.addEventListener('click', e => {

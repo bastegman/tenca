@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""«Quién habla» mientras se graba, solo con el directo en la nube (punto 56 del review del 14/11/2026). Con el
+"""«Quién habla» mientras se graba, solo con el directo en la nube. Con el
 directo en este PC, Whisper ya ocupa la CPU.
 
 Cada vez que la grabación completa un bloque de 30 min (voices.BLOQUE_S), se identifican las voces de lo grabado hasta
@@ -36,7 +36,7 @@ def en_la_nube(job):
 
 def cache_dir(audio_abs):
     """Lo de cada bloque de esa grabación (voices.bloque_guardar): en una carpeta suya, que se borra en cuanto termina
-    su identificación de siempre (lleva las huellas de voz de todos los que hablan; revisión 1, P2), al arrancar si
+    su identificación de siempre (lleva las huellas de voz de todos los que hablan), al arrancar si
     es vieja y al apagar «Voces»."""
     k = hashlib.md5(os.path.normcase(os.path.abspath(audio_abs)).encode("utf-8")).hexdigest()[:16]
     return os.path.join(DATA_DIR, voices.BLOQUES_DIR, k)

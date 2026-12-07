@@ -183,7 +183,7 @@ class ArrancarYGuardarTests(unittest.TestCase):
         pg.wait_for_selector("#modal .cfg-estado", timeout=10000)
         self.assertIn("Groq", pg.locator("#modal .cfg-estado").text_content())
         antes = os.path.getmtime(archivo)
-        # (punto 12 del review) cada cambio se guarda al momento: uno que no tiene nada que ver con la nube
+        # cada cambio se guarda al momento: uno que no tiene nada que ver con la nube
         pg.click(".aj-nav [data-sec='resumen']")
         pg.select_option("#sSumLang", "same" if pg.input_value("#sSumLang") != "same" else "es")
         pg.wait_for_function("document.querySelector('#sSumLang')._ajMarca?.textContent.includes('Guardado')",

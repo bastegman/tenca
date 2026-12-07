@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Qué pasa con el audio de cada reunión (punto 17 del review del 14/11/2026): «Guardar» (por defecto), «Guardar 15
+"""Qué pasa con el audio de cada reunión: «Guardar» (por defecto), «Guardar 15
 días» o «Borrar al terminar». Es de cada reunión, no un ajuste fijo: se elige al grabar (la tarjeta, plan.py) y se
 cambia en su página. Va en la cabecera de su .md (`audio: 15-dias | borrar`; sin la clave, se guarda).
 
@@ -18,7 +18,7 @@ transcribir»). Hasta entonces el audio es lo único con lo que recuperar ese te
 conserva al moverlo). Lo comprueba un vigilante al arrancar y cada pocos minutos, nunca mientras se graba
 (app_conservar.Conservar.audio_vigia).
 
-Desde la ronda del 29/11/2026 (punto 13: «No quiero configurarlo reunión a reunión»): «Borrar al terminar», a los 3, 15
+Para no tener que elegirlo reunión a reunión: «Borrar al terminar», a los 3, 15
 o 60 días, o «No borrar», con un valor de Ajustes (AJUSTE, de serie a los 3 días). Cada reunión nueva lo lleva en su
 cabecera desde que se crea (al grabar o subir: sello), así que cambiar Ajustes vale para las nuevas y nunca borra en
 bloque lo que ya hay; para las de antes (sin `audio:`) hay que pedirlo aparte, con su número y lo que ocupan
@@ -48,11 +48,11 @@ FORMAS = {"borrar": "borrar", "borrar-al-terminar": "borrar", "guardar": "guarda
 for _p, _n in PLAZOS.items():
     FORMAS.update({_p: _p, f"{_n}dias": _p, f"guardar-{_n}-dias": _p, f"borrar-a-los-{_n}-dias": _p})
 # «Al terminar» espera a que se nombre a quien habla (se le oye en el audio), como mucho esto desde el fin de la
-# grabación: «un par de horas después de la reu» (punto 13)
+# grabación: dos horas
 NOMBRES_S = 2 * 3600
 # por qué no se borra todavía (debe_borrar y el vigilante); la interfaz lo dice con su frase (conservar.js)
 ESPERAS = ("grabando", "sin_texto", "a_medias", "huecos", "sin_resumen", "voces", "nombres", "plazo", "ocupada", "nube",
-           "sin_papelera", "grande", "en_uso")
+           "sin_papelera", "grande", "en_uso", "marca_ajena")
 COLA_S = 60.0          # sin saberse completa, el texto tiene que llegar a menos de esto del final del audio
 BARRIDO_S = 600        # el vigilante mira cada 10 min (y al poco de cambiar la de una reunión o de acabar un trabajo)
 PRIMERO_S = 120        # el primero, 2 min después de arrancar: sin competir con el arranque
@@ -228,7 +228,7 @@ def debe_borrar(a, pol, ahora=None):
         return False, "a_medias"
     if not a.get("has_summary"):
         return False, "sin_resumen"
-    if (a.get("speakers") or {}).get("parcial"):  # «Quién habla» a medias (punto 56): sin audio, ya no se haría
+    if (a.get("speakers") or {}).get("parcial"):  # «Quién habla» a medias: sin audio, ya no se haría
         return False, "voces"
     if pol in PLAZOS:
         plazo = plazo_de(a, pol)
@@ -394,11 +394,25 @@ def fase_marca(audio_abs):
     """Una marca junto a un audio que sí está: «borrando» (la app se cerró a medio borrar: la marca sobra) o «borrado»
     (el usuario lo ha sacado de la papelera: se guarda, para no volver a borrarlo; quien llama cambia antes la política
     y después quita la marca). None si no hay marca, no hay audio o el fichero no es de la app (un «.audio.json» de
-    otro programa no se toca: se borraría en firme; revisión 2, P2)."""
+    otro programa no se toca: se borraría en firme)."""
     path = marca_de(audio_abs)
     if not os.path.isfile(path) or not os.path.isfile(audio_abs):
         return None
     return (leer_marca(path) or {}).get("fase")
+
+
+def marca_ajena(audio_abs):
+    """Junto al audio hay un <nombre>.audio.json que se lee y no es de la app (otro programa): no se toca, y mientras
+    esté el audio no se borra (fase_marca). False si no lo hay, es de la app o no se puede leer ahora (solo en
+    línea)."""
+    path = marca_de(audio_abs)
+    if not os.path.isfile(path):
+        return False
+    try:
+        read_text(path)
+    except OSError:
+        return False
+    return leer_marca(path) is None
 
 
 def quitar_marca(audio_abs):
@@ -415,7 +429,7 @@ def entrada_sin_audio(marca_path, stem, rel_dir, st=None):
     la app (otro programa con un «.audio.json») o no se puede leer: entonces no es una reunión."""
     try:
         crudo = read_text(marca_path)
-    except OSError:  # no se puede leer ahora (solo en línea y sin conexión): sigue siendo la reunión (revisión 2, P3)
+    except OSError:  # no se puede leer ahora (solo en línea y sin conexión): sigue siendo la reunión
         crudo = None
     m = {}
     if crudo is not None:

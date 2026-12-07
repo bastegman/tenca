@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Que una grabación no se pierda ni se corte sin decirlo (review del 14/11/2026, punto 1), y el nivelador del micro
-que subía el eco de los altavoces (punto 6).
+"""Que una grabación no se pierda ni se corte sin decirlo, y el nivelador del micro
+que subía el eco de los altavoces.
 
 1. La grabadora de verdad (recorder.py con tests/fake_soundcard y fallos de disco de mentira,
    fake_soundcard/grabadora_falla.py): un fallo pasajero al escribir no pierde audio; un disco lleno que no se libera
@@ -11,7 +11,7 @@ que subía el eco de los altavoces (punto 6).
    los ~2 s, como mucho 3 veces. Parar a mano no es un corte; la que no llega a arrancar, tampoco. El disco al empezar.
 3. Al arrancar: las grabaciones propias que quedaron abiertas y ya no crecen se cierran y se dice; las de otro
    programa, o las que siguen creciendo, no se tocan.
-4. MicLeveler: el eco ya no sube hasta la voz directa y su voz no baja (los casos del refutador del 07/11/2026)."""
+4. MicLeveler: el eco ya no sube hasta la voz directa y su voz no baja."""
 import json
 import math
 import os
@@ -28,6 +28,7 @@ import numpy as np
 
 from support import APP, REPO, TempTree, server, wav_bytes
 
+import app_grabar  # noqa: E402
 import live  # noqa: E402
 import recorder  # noqa: E402
 import recording  # noqa: E402
@@ -64,13 +65,16 @@ def esperar(cond, tope=15.0, paso=0.05):
 class GrabadoraFallosTests(unittest.TestCase):
     """recorder.py con el soundcard falso: los tres casos a la vez (cada uno es un proceso de unos segundos)."""
 
+    # FAKE_ESCRITURA «a-b»: falla al llevar a s de audio escritos, durante b-a s (grabadora_falla.py). stop_s:
+    # cuándo se manda «stop»: cuando el estado dice lo que se busca (no a los N s del reloj: con la máquina cargada,
+    # arrancar la grabadora lleva segundos y el corte llegaba con 0,01 s escritos, CI de Windows 3.12 del 04/12/2026)
     CASOS = {
-        "pasajero": dict(env={"FAKE_ESCRITURA": "1-3"}, stop_s=9),  # segundos desde que empieza a escribir audio
+        "pasajero": dict(env={"FAKE_ESCRITURA": "1-3"}, stop_s="recuperada"),
         "lleno": dict(env={"FAKE_ESCRITURA": "1.5-", "FAKE_RETRY_S": "1.5"}, stop_s=None),
-        "poco": dict(env={"FAKE_DISCO_MB": "100"}, stop_s=3),
-        # parar mientras falla la escritura: no se tira lo que espera en memoria (revision 1, P2-1)
+        "poco": dict(env={"FAKE_DISCO_MB": "100"}, stop_s="disco"),
+        # parar mientras falla la escritura: no se tira lo que espera en memoria
         "parar": dict(env={"FAKE_ESCRITURA": "0.5-4"}, stop_s="pendiente"),
-        # y si no se arregla en los 8 s de gracia: se dice (revision 2, P2-B)
+        # y si no se arregla en los 8 s de gracia: se dice
         "parar_lleno": dict(env={"FAKE_ESCRITURA": "0.5-"}, stop_s="pendiente"),
     }
 
@@ -101,20 +105,28 @@ class GrabadoraFallosTests(unittest.TestCase):
         for t in lectores:
             t.start()
         t0 = time.time()
-        if c["stop_s"] == "pendiente":  # «stop» con la escritura ya fallando (en Windows arrancar tarda: CI 3.12)
-            def fallando():
-                for line in b"".join(out).splitlines():
-                    try:
-                        if (json.loads(line).get("pendiente_s") or 0) >= 0.3:
-                            return True
-                    except ValueError:
-                        pass
-                return False
-            fin = time.time() + 40
-            while time.time() < fin and not fallando() and p.poll() is None:
+
+        def estados():
+            res = []
+            for line in b"".join(out).splitlines():
+                try:
+                    res.append(json.loads(line))
+                except ValueError:
+                    pass
+            return res
+        listo = {
+            # «stop» con la escritura ya fallando (en Windows arrancar tarda: CI 3.12)
+            "pendiente": lambda: any((x.get("pendiente_s") or 0) >= 0.3 for x in estados()),
+            # el fallo pasajero ya pasó (vuelve a escribir) y lleva más de 4 s grabados
+            "recuperada": lambda: (b"se vuelve a escribir" in b"".join(err)
+                                   and max((x.get("t") or 0 for x in estados()), default=0) >= 5),
+            # ya ha dicho cuánto disco queda
+            "disco": lambda: any(x.get("disco_min") is not None for x in estados()),
+        }.get(c["stop_s"])
+        if listo:
+            fin = time.time() + 60
+            while time.time() < fin and not listo() and p.poll() is None:
                 time.sleep(0.1)
-        elif c["stop_s"]:
-            time.sleep(c["stop_s"])
         if c["stop_s"]:
             try:
                 p.stdin.write(b"stop\n")
@@ -339,7 +351,10 @@ class CorteServidorTests(TempTree):
         r = self.start()
         self.assertTrue(esperar(lambda: len(self.a.cortes.estado()) == 4 and not self.a.cortes.estado()[-1]["sigue"],
                                 tope=30), self.a.cortes.estado())
-        time.sleep(1.0)
+        # lo que viene después del último corte (el aviso, soltar la reserva) llega en sus pasos: se espera a que esté
+        self.assertTrue(esperar(lambda: any("Ya no se graba" in b for t, b in self.avisos) and not self.abiertas()
+                                and not self.a.jobs.claimed), (self.avisos, self.abiertas(), self.a.jobs.claimed))
+        time.sleep(1.0)  # (y una más no llega a arrancar)
         self.assertEqual(len(self.arranques()), 4)  # la original y 3 continuaciones, ni una mas
         nombres = [os.path.basename(c["path"]) for c in self.a.cortes.estado()]
         self.assertEqual(nombres[0], os.path.basename(r["path"]))
@@ -367,10 +382,16 @@ class CorteServidorTests(TempTree):
 
     def test_el_micro_silenciado_sigue_silenciado_en_la_continuacion(self):
         ordenes = os.path.join(self.tmp, "ordenes.txt")
-        self.ctl_(modos=["muere", "vive"], muere_s=1.5, ordenes=ordenes)
+        # la primera no se muere sola a los N s (con la máquina cargada, se moría antes de silenciarla: «No hay ninguna
+        # grabación en marcha», CI de Windows): se silencia cuando ya graba y luego se la mata
+        self.ctl_(modos=["vive", "vive"], ordenes=ordenes)
         self.start()
-        time.sleep(0.5)
+        self.assertTrue(esperar(lambda: self.a.rec.alive() and self.a.rec.status))
         self.a.rec_mic({"mute": True})
+        self.assertTrue(esperar(lambda: self.a.rec.status.get("mic_muted")))
+        primera = self.a.rec
+        primera.p.kill()
+        self.assertTrue(esperar(lambda: self.a.rec is not primera))
         self.assertTrue(esperar(lambda: self.a.rec.path.endswith("(continuación).wav") and self.a.rec.alive()
                                 and self.a.rec.status.get("mic_muted")))
 
@@ -391,8 +412,123 @@ class CorteServidorTests(TempTree):
         self.assertEqual((c["sigue"], c["error"], c["continuacion"]), (False, "parada a mano", None))
         self.assertFalse(self.a.rec_status({})["recording"])
 
+    def test_atajo_en_los_2_s_antes_de_la_continuacion(self):
+        # Ctrl+Alt+R en esos 2 s hace lo mismo que «Parar»: antes empezaba una grabación nueva en otra carpeta
+        self.ctl_(modos=["muere", "vive"])
+        with mock.patch.object(recording.Cortes, "REINTENTO_S", 1.5):
+            r = self.start()
+            self.assertTrue(esperar(lambda: self.a.rec_status({}).get("cortada", {}).get("sigue")))
+            res = self.a.rec_toggle({})
+            self.assertEqual((res["path"], res["recording"]), (r["path"], False))
+            time.sleep(2.0)
+        self.assertEqual(len(self.arranques()), 1)
+        c = self.a.cortes.estado()[-1]
+        self.assertEqual((c["sigue"], c["error"], c["continuacion"]), (False, "parada a mano", None))
+        self.assertFalse(self.a.rec_status({})["recording"])
+
+    def test_atajo_tras_un_corte_viejo_sin_continuacion_graba(self):
+        # un corte que no siguió y que ya no sale en la lista (más de Cortes.GUARDA_S, la app en la bandeja): el atajo
+        # empieza a grabar, no dice «Grabación parada» sobre la grabación muerta
+        self.ctl_(modos=["muere", "vive"])
+        self.a._reunion_ahora = lambda *a, **k: ({}, None)  # sin Outlook ni Teams en el arnés
+        with mock.patch.object(recording.Cortes, "MAX_REINTENTOS", 0):
+            r = self.start()
+            self.assertTrue(esperar(lambda: any("Ya no se graba" in b for t, b in self.avisos)), self.avisos)
+        old = self.a.rec
+        self.assertTrue(esperar(lambda: getattr(old, "apuntado", False)))
+        self.assertFalse(self.a.rec_status({})["cortada"]["sigue"])
+        for x in self.a.cortes.lista:
+            x["at"] -= recording.Cortes.GUARDA_S + 3600
+        self.assertEqual(self.a.cortes.estado(), [])
+        res = self.a.rec_toggle({})
+        self.assertTrue(res.get("recording"), res)
+        self.assertNotEqual(res.get("path"), r["path"])
+        self.assertFalse(any(t == "■ Grabación parada" for t, b in self.avisos), self.avisos)
+        self.assertTrue(esperar(lambda: len(self.arranques()) == 2), self.arranques())
+        self.assertTrue(self.a.rec.alive())
+        self.assertFalse(self.a._cancelar_continuacion(old))  # nada que cancelar en la muerta ya apuntada
+
+    def test_parar_cruzado_con_el_arranque_de_la_continuacion(self):
+        # «Parar» justo después de que la continuación mirase si seguir y antes de que empiece a grabar: no graba
+        self.ctl_(modos=["muere", "vive"])
+        real, app, parada, una = self.a.rec_lock, self.a, [], []
+
+        class Cruce:
+            def __enter__(self):
+                if threading.current_thread().name == "continuar-grabacion" and not una:
+                    una.append(1)
+                    parada.append(app.rec_stop({}))  # el «Parar» de la interfaz, justo antes de rec_start
+                return real.__enter__()
+
+            def __exit__(self, *exc):
+                return real.__exit__(*exc)
+        self.a.rec_lock = Cruce()
+        r = self.start()
+        self.assertTrue(esperar(lambda: parada, 5))
+        time.sleep(1.0)
+        self.assertEqual(parada[0]["path"], r["path"])
+        self.assertEqual(len(self.arranques()), 1)
+        self.assertFalse(self.a.rec_status({})["recording"])
+        c = self.a.cortes.estado()[-1]
+        self.assertEqual((c["sigue"], c["continuacion"]), (False, None))
+
+    def test_el_informe_se_escribe_antes_de_soltar_la_reunion(self):
+        # al soltar la reserva, la cola puede mover la reunión: su informe técnico ya tiene que estar junto a ella
+        import informe
+        self.ctl_(modos=["vive"])
+        r = self.start()
+        time.sleep(0.6)
+        cab = os.path.join(self.root, r["path"])
+        visto, a = [], self.a
+
+        class Reservas(set):
+            def discard(self, x):
+                if x == r["path"]:
+                    visto.append(os.path.isfile(informe.ruta_de(cab)))
+                return set.discard(self, x)
+        self.a.jobs.claimed = Reservas(self.a.jobs.claimed)
+        a.rec_stop({})
+        self.assertEqual(visto, [True])
+
+    def test_escritura_colgada_se_avisa_fuera_de_la_ventana(self):
+        # el disco de red colgado no falla: la grabadora deja de mandar su estado. Antes solo lo decía la franja del
+        # directo; ahora, pasados ATASCADA_S, un aviso de Windows (una vez) y otro al volver
+        self.ctl_(modos=["vive"])
+        sin = [0.0]
+        with mock.patch.object(recording.RecorderProcess, "sin_estado_s", lambda rp: sin[0]), \
+                mock.patch.object(type(self.a), "ATASCADA_S", 0.5, create=True), \
+                mock.patch.object(type(self.a), "VIGIA_ESCRITURA_S", 0.05, create=True):
+            self.start()
+            time.sleep(0.3)
+            self.assertFalse(any("no contesta" in t for t, _ in self.avisos))
+            sin[0] = 30.0
+            self.assertTrue(esperar(lambda: any("no contesta" in t for t, _ in self.avisos), 5), self.avisos)
+            self.assertTrue(self.a.rec_status({}).get("atascada"))
+            time.sleep(0.3)
+            self.assertEqual(sum("no contesta" in t for t, _ in self.avisos), 1)  # una vez, no en cada vuelta
+            sin[0] = 0.2
+            self.assertTrue(esperar(lambda: any("vuelve a contestar" in t for t, _ in self.avisos), 5), self.avisos)
+            self.assertFalse(self.a.rec_status({}).get("atascada"))
+            self.a.rec_stop({})
+
+    def test_grabadora_sin_estado_no_se_vigila(self):
+        # una grabadora que no sabe decir cuánto lleva sin estado (los dobles de otros tests, otra implementación):
+        # el vigía sale enseguida en vez de dejar un error por segundo en el registro
+        class SinEstado:
+            def alive(self):
+                return True
+        r = SinEstado()
+        self.a.rec = r
+        self.addCleanup(setattr, self.a, "rec", None)
+        with mock.patch.object(app_grabar, "log_exc") as log_exc:
+            hilo = threading.Thread(target=self.a._vigilar_escritura, args=(r,), daemon=True)
+            hilo.start()
+            hilo.join(2)
+        self.assertFalse(hilo.is_alive())
+        log_exc.assert_not_called()
+
     def test_parar_justo_al_morir_no_sigue(self):
-        # revision 2, P3: «Parar» cuando el proceso ya no esta pero el corte aun no se ha apuntado
+        # «Parar» cuando el proceso ya no esta pero el corte aun no se ha apuntado
         self.ctl_(modos=["muere", "vive"])
         motivo = recording.RecorderProcess.motivo
 
@@ -418,7 +554,7 @@ class CorteServidorTests(TempTree):
         self.assertEqual(self.a.cortes.estado(), [])  # no es un corte: se paró a mano
 
     def test_la_continuacion_que_no_arranca_sigue_siendo_cortada(self):
-        # revision 3, P2-A: la continuacion muere al arrancar; rec_status no puede quedarse sin «cortada» (la interfaz
+        # la continuacion muere al arrancar; rec_status no puede quedarse sin «cortada» (la interfaz
         # diria «Grabación guardada»)
         self.ctl_(modos=["muere", "nace"])
         r = self.start()
@@ -672,7 +808,7 @@ class MicLevelerTests(unittest.TestCase):
         self.assertAlmostEqual(20 * math.log10(lev.gain), recorder.MIC_PRUDENTE_DB, places=3)
 
     def test_el_eco_ya_no_llega_a_la_voz_directa(self):
-        # el caso del review: los demas por el altavoz a -20, el eco en el micro a -40, el usuario a -30
+        # el caso medido: los demas por el altavoz a -20, el eco en el micro a -40, el usuario a -30
         r = _caso(60, _turnos, lambda t: (((t > 20) & (t < 26)) | ((t > 45) & (t < 50))).astype(float), -40.0, -30.0)
         self.assertGreater(r["viejo"]["eco"], -2.0)  # antes: casi igual de fuerte (las «voces dobles»)
         self.assertLess(r["nuevo"]["eco"], -8.0)
@@ -697,7 +833,7 @@ class MicLevelerTests(unittest.TestCase):
                 self.assertGreater(r["nuevo"]["voz"], min(r["viejo"]["voz"], recorder.TARGET_DB) - 2.0, r)
 
     def test_la_reunion_que_sube_de_golpe_no_se_toma_por_su_voz(self):
-        # revision 1, P1-1: el usuario callado, un remoto flojo 20 s y luego otro 12 dB mas fuerte (o un aviso)
+        # el usuario callado, un remoto flojo 20 s y luego otro 12 dB mas fuerte (o un aviso)
         T = 40
         n = T * SR
         t = np.arange(n) / SR
@@ -710,12 +846,12 @@ class MicLevelerTests(unittest.TestCase):
         self.assertAlmostEqual(20 * math.log10(gm[-1]), recorder.MIC_PRUDENTE_DB, places=3)  # antes: +18 dB
 
     def test_la_reunion_que_no_calla_y_el_habla_casi_siempre(self):
-        # revision 1, P1-2: musica continua (o el ruido de fondo de alguien) y el habla el 85 % desde el principio
+        # musica continua (o el ruido de fondo de alguien) y el habla el 85 % desde el principio
         r = _caso(40, lambda t: np.ones_like(t), lambda t: ((t % 4) < 3.4).astype(float), -50.0, -42.0, musica=True)
         self.assertGreater(r["nuevo"]["voz"], min(r["viejo"]["voz"], recorder.TARGET_DB) - 2.0, r)
 
     def test_un_ponente_sin_pausas_con_el_callado(self):
-        # revision 2, P1-A: un ponente que habla seguido (sin silencios) y el usuario callado: el eco no sube
+        # un ponente que habla seguido (sin silencios) y el usuario callado: el eco no sube
         T = 40
         t = np.arange(T * SR) / SR
         otros = _norm(voz(T, 120, 1, on=lambda t: np.ones_like(t)), -20.0)
@@ -726,7 +862,7 @@ class MicLevelerTests(unittest.TestCase):
         self.assertAlmostEqual(20 * math.log10(gm[-1]), recorder.MIC_PRUDENTE_DB, places=3)
 
     def test_su_voz_que_vuelve_por_la_salida(self):
-        # revision 2, P1-B: con cascos, su voz vuelve por la salida (otro participante con altavoz, o «Escuchar este
+        # con cascos, su voz vuelve por la salida (otro participante con altavoz, o «Escuchar este
         # dispositivo»): la salida suena justo cuando el habla; su voz no puede quedarse en la ganancia prudente
         T = 40
         n = T * SR
@@ -744,7 +880,7 @@ class MicLevelerTests(unittest.TestCase):
         self.assertGreater(res["nuevo"], min(res["viejo"], recorder.TARGET_DB) - 2.0, res)
 
     def test_tras_hablar_un_ponente_largo_no_sube_el_eco(self):
-        # revision 2, P2-A: habla 10 s y luego escucha a un ponente sin pausas: la ganancia no vuelve a +18 dB
+        # habla 10 s y luego escucha a un ponente sin pausas: la ganancia no vuelve a +18 dB
         T = 70
         n = T * SR
         t = np.arange(n) / SR
@@ -757,7 +893,7 @@ class MicLevelerTests(unittest.TestCase):
         self.assertLess(20 * math.log10(gm[-1]), 10.0)  # antes: +18 a los 30 s
 
     def test_un_nan_no_rompe_la_mezcla(self):
-        # revision 1, P2-3: con una muestra NaN del micro, la ganancia quedaba en NaN y la mezcla entera tambien
+        # con una muestra NaN del micro, la ganancia quedaba en NaN y la mezcla entera tambien
         lev = recorder.MicLeveler(*recorder.GAIN_RANGE["mic"])
         x = np.repeat(_norm(voz(6, 180, 2), -30.0)[:, None], 2, 1)
         x[5 * SR, 0] = np.nan
@@ -814,6 +950,7 @@ class TextosInterfazTests(unittest.TestCase):
         a = avisos({"sin_estado_s": 7.2})  # la grabadora atascada (una escritura bloqueada no lanza error)
         self.assertEqual((a[0]["id"], a[0]["texto"]), ("atascada", "La grabadora no contesta desde hace 7 s"))
         self.assertEqual(avisos({"sin_estado_s": 1.0}), [])
+        self.assertEqual(avisos({"sin_estado_s": 25.0, "atascada": True}), [])  # ya lo dice la franja de arriba
 
     def test_aviso_de_la_grabacion_cortada(self):
         pre = "const esc = s => String(s), nfc = s => s;\n"

@@ -951,7 +951,8 @@ if (-not $Chuleta) {
     Expand-Archive -LiteralPath $vZip -DestinationPath $vTest -Force
     $vExtr = Join-Path $vTest $Legacy
     $env:NOTAS_INSTALADOR_AUTOCERRAR = "15"
-    $rcv = Run-Installer $vExtr "v.chuleta_instalador" 20 $false
+    # 35 min: el instalador de antes ha tardado de 36 s a 1195 s segun la hora (un run se corto a los 20 min, 43880812211)
+    $rcv = Run-Installer $vExtr "v.chuleta_instalador" 35 $false
     Copy-Logs "v-chuleta"
     Check "v.chuleta_instalada" ($rcv -eq 0 -and (Test-Path -LiteralPath (Join-Path $vInst "_app\server.py")) -and (Test-Path -LiteralPath $LegacyKey) -and (Test-Path -LiteralPath $deskLegacy) -and (Test-Path -LiteralPath $progLegacy) -and -not (Test-Path -LiteralPath $desk)) "rc=$rcv"
     $cfgv = Wait-Http "$Base/api/config" 150

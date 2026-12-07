@@ -28,7 +28,7 @@ HOST, PORT = "127.0.0.1", 8765
 URL = f"http://{HOST}:{PORT}/"
 
 
-# P0-2: la interfaz no lleva <script> en linea ni manejadores on…= (todo va en los .js), asi que un script colado en el
+# la interfaz no lleva <script> en linea ni manejadores on…= (todo va en los .js), asi que un script colado en el
 # HTML no llega a ejecutarse; los style="…" de las plantillas si hacen falta ('unsafe-inline' solo en estilos)
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
        "media-src 'self'; connect-src 'self'; frame-ancestors 'none'")
@@ -43,7 +43,7 @@ def slow_request(method, path, dt):
         log(f"   petición lenta: {method} {path} {dt:.1f} s")
 
 
-DRAIN_MAX = 1 << 20  # P0-1: un cuerpo sin leer de hasta 1 MiB se lee y se descarta antes de responder (el error llega
+DRAIN_MAX = 1 << 20  # un cuerpo sin leer de hasta 1 MiB se lee y se descarta antes de responder (el error llega
 # entero y la conexion sigue); uno mayor (una subida rechazada) o sin Content-Length cierra la conexion
 
 
@@ -55,8 +55,8 @@ class Handler(BaseHTTPRequestHandler):
     # del socket, no lo que tarda la app en contestar (el selector de carpetas espera al usuario)
     timeout = 60
     app = None
-    token = None  # P1-02: el de esta sesion (lo pone main()); sin el, /api/* y /media responden 403
-    body_read = False  # P0-1: el cuerpo de la peticion en curso se ha leido entero
+    token = None  # el de esta sesion (lo pone main()); sin el, /api/* y /media responden 403
+    body_read = False  # el cuerpo de la peticion en curso se ha leido entero
     denied_logged = set()  # el primer 403 sin token de un navegador y el de un programa van al log, los demas no
 
     def log_message(self, fmt, *args):
@@ -66,7 +66,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get("Host", "") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
 
     def _origin_ok(self):
-        """P0-1: un POST que llega de una pagina web solo vale si es la propia interfaz. El navegador manda Origin en
+        """Un POST que llega de una pagina web solo vale si es la propia interfaz. El navegador manda Origin en
         todo POST y Sec-Fetch-Site (same-origin, same-site, cross-site o none); los programas (el acceso directo, el
         aviso flotante, el instalador, las pruebas) no mandan ninguna de las dos."""
         origin = self.headers.get("Origin")
@@ -82,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
         return bool(tok and given) and hmac.compare_digest(str(given).encode("utf-8", "replace"), tok.encode("utf-8"))
 
     def _token_ok(self):
-        """P1-02: la cabecera X-Chuleta-Token (programas) o la cookie de sesion (la interfaz, que la recibe al abrir
+        """La cabecera X-Chuleta-Token (programas) o la cookie de sesion (la interfaz, que la recibe al abrir
         /?t=<token>)."""
         if self._token_matches(self.headers.get(TOKEN_HEADER)):
             return True
@@ -113,7 +113,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(303, b"", "text/plain; charset=utf-8", extra)
 
     def _close_if_unread(self):
-        """P0-1: si la peticion traia un cuerpo que no se ha leido (un 403, un error antes de leerlo), se lee y se
+        """Si la peticion traia un cuerpo que no se ha leido (un 403, un error antes de leerlo), se lee y se
         descarta (hasta DRAIN_MAX) o la conexion se cierra tras la respuesta. Con keep-alive, esos bytes se tomarian por
         la peticion siguiente, con sus propias cabeceras: asi una web podia colar un POST con Host y X-Audios dentro del
         cuerpo de otro."""
@@ -165,7 +165,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _error_interno(self, e):
         """Un fallo de la app (500): la frase para la persona y el texto de Python aparte, que la interfaz pliega en
-        «Detalle» (punto 11 del review del 14/11/2026). Antes iba solo el texto de Python, y otros clientes (el aviso
+        «Detalle». Antes iba solo el texto de Python, y otros clientes (el aviso
         flotante, los scripts) lo enseñaban tal cual."""
         log_exc()
         self._responder({"error": f"Algo ha fallado dentro de {APP_NAME}",
@@ -206,15 +206,18 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in routes:
                 t0 = time.time()
                 try:
-                    return self._json(routes[u.path](q))
+                    out = routes[u.path](q)
+                except ConnectionError as e:  # de la propia ruta (la nube cortando): un 500, como en el POST
+                    return self._error_interno(e)
                 finally:
                     slow_request("GET", u.path, time.time() - t0)
+                return self._responder(out)  # quien lo pidió puede haberse ido ya: eso no es un fallo
             if u.path == "/media":
                 return self._media(safe(q.get("path"), "file"))
             return self._static(u.path)
         except ApiError as e:
-            self._json({"error": e.msg}, e.code)
-        except (ConnectionError, BrokenPipeError):
+            self._responder({"error": e.msg}, e.code)
+        except (ConnectionError, BrokenPipeError):  # /media y los estáticos: quien lo pidió se ha ido
             pass
         except Exception as e:
             self._error_interno(e)
@@ -275,7 +278,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/ocultar-captura": a.ocultar_captura}
         try:
             u = urlparse(self.path)
-            if self.headers.get("Transfer-Encoding"):  # sin Content-Length no se sabe donde acaba el cuerpo (P0-1)
+            if self.headers.get("Transfer-Encoding"):  # sin Content-Length no se sabe donde acaba el cuerpo
                 raise ApiError("Cuerpo no válido: falta Content-Length", 411)
             if u.path == "/api/import":  # el cuerpo es el archivo tal cual (puede ser de 1 GB): se copia a trozos
                 r = a.import_file(self, {k: v[0] for k, v in parse_qs(u.query).items()})
@@ -325,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, body, MIME.get(os.path.splitext(p)[1].lower(), "application/octet-stream"))
 
     def _tema(self):
-        """«windows», «claro» u «oscuro» (ajuste `tema`, ronda del 29/11/2026); «windows» si no se puede leer."""
+        """«windows», «claro» u «oscuro» (ajuste `tema`); «windows» si no se puede leer."""
         try:
             st = self.app.settings.get() if self.app is not None else {}
             v = st.get("tema") if isinstance(st, dict) else None
@@ -335,7 +338,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _media(self, p):
         """Audio con soporte de Range: permite saltar a cualquier minuto al instante. Solo audio y video: un .html, un
-        .js o un .svg de una carpeta vinculada, servido desde este origen, se saltaria la CSP (P0-2)."""
+        .js o un .svg de una carpeta vinculada, servido desde este origen, se saltaria la CSP."""
         if os.path.splitext(p)[1].lower() not in AUDIO_EXT:
             raise ApiError("Solo se sirven audios", 404)
         size = os.path.getsize(p)
@@ -360,7 +363,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", MIME.get(os.path.splitext(p)[1].lower(), "application/octet-stream"))
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(end - start + 1))
-        # P2-13: el audio de las reuniones no se queda en la cache de WebView2 (su perfil es persistente, en DATA_DIR)
+        # el audio de las reuniones no se queda en la cache de WebView2 (su perfil es persistente, en DATA_DIR)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         if code == 206:

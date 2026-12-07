@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""La barra de título de la ventana con el tema de Tenca (ronda del 29/11/2026, petición 2: «todos con fondo negro o
-blanco dependiendo de las preferencias de configuración»).
+"""La barra de título de la ventana con el tema de Tenca (Como
+Windows, Claro u Oscuro, igual que la página).
 
 pywebview 6.2.1 (WinForms) pone la barra según el modo de las apps de Windows al crear la ventana y cada vez que cambia
 una preferencia del sistema (BrowserForm.update_title_bar_theme, DwmSetWindowAttribute 20). Con «Claro» u «Oscuro» en
@@ -216,6 +216,33 @@ with open(out, "w", encoding="utf-8") as f:
 @unittest.skipUnless(WIN and os.environ.get("NOTAS_VENTANA_REAL"), "solo Windows con NOTAS_VENTANA_REAL=1")
 class BarraDeTituloWindowsTests(unittest.TestCase):
     def test_la_barra_sigue_al_tema_de_tenca(self):
+        self.medir()
+
+    @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS"), "cambia el modo de Windows: solo en la CI")
+    def test_con_windows_en_oscuro_tambien(self):
+        """Lo mismo con Windows en oscuro (AppsUseLightTheme = 0): «Claro» en Tenca la pone clara aunque Windows la
+        quiera oscura, y «Como Windows», oscura (la medida de siempre era con Windows en claro). Se deja como estaba."""
+        import winreg
+        clave = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, clave, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+            try:
+                antes = winreg.QueryValueEx(k, "AppsUseLightTheme")
+            except OSError:
+                antes = None
+            winreg.SetValueEx(k, "AppsUseLightTheme", 0, winreg.REG_DWORD, 0)
+
+        def dejar():
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, clave, 0, winreg.KEY_SET_VALUE) as k2:
+                if antes is None:
+                    winreg.DeleteValue(k2, "AppsUseLightTheme")
+                else:
+                    winreg.SetValueEx(k2, "AppsUseLightTheme", 0, antes[1], antes[0])
+        self.addCleanup(dejar)
+        res = self.medir("_oscuro")
+        self.assertIs(res["sistema_oscuro"], True, res)
+        self.assertIs(res["windows"]["dwm"], True, res)
+
+    def medir(self, sufijo=""):
         try:
             import webview  # noqa: F401
         except ImportError as e:
@@ -228,7 +255,7 @@ class BarraDeTituloWindowsTests(unittest.TestCase):
                                              f"{p.stderr[-3000:]}")
         with open(out, encoding="utf-8") as f:
             res = json.load(f)
-        with open(os.path.join(ART, "barra_titulo.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(ART, f"barra_titulo{sufijo}.json"), "w", encoding="utf-8") as f:
             json.dump(res, f, ensure_ascii=False, indent=1)
         medidas = {k: v for k, v in res.items() if k.startswith(("windows", "tras_"))}
         print(f"\n   barra de título (build {res.get('build')}, Windows oscuro: {res.get('sistema_oscuro')}): "
@@ -246,6 +273,7 @@ class BarraDeTituloWindowsTests(unittest.TestCase):
         self.assertLess(res["tras_oscuro"]["brillo"], 110, res)
         self.assertGreater(res["tras_claro"]["brillo"], 170, res)
         self.assertTrue(res.get("run"), res)
+        return res
 
 
 if __name__ == "__main__":

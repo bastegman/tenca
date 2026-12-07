@@ -23,7 +23,7 @@ PKG_ROOT = APP_NAME  # carpeta raiz del zip instalable (Tenca/INSTALAR.bat, Tenc
 # (prefijo 10.54830 en Crossref) y sobrevive a un cambio de su web
 TENCA_URL = "https://doi.org/10.54830/bmnhn.v61.2012.161"
 
-# Acerca de > «Buscar versión nueva» (punto 60 del review del 14/11/2026): UNA peticion a la API de Releases de GitHub
+# Acerca de > «Buscar versión nueva»: UNA peticion a la API de Releases de GitHub
 # cuando se pulsa, nunca sola. Los Releases los crea scripts/publicar_release.py con el tag vAAAA.MM.DD-<sha corto> y
 # la app lleva «AAAA-MM-DD · sha corto» en _app/version.txt (build_zip): se comparan el sha y, si no es el mismo, la
 # fecha. Sin claves ni datos del usuario: solo un User-Agent con el nombre de la app (GitHub lo exige)

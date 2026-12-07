@@ -111,7 +111,7 @@ class Duplicates:
     """«Todas las salidas»: una salida que es SOLO una copia retrasada de otra no se suma (se sigue leyendo, para no
     acumular retraso). Copia = correlacion >= NCC con el mismo retardo (±LAG_TOL) en CONFIRM ventanas seguidas y, sobre
     todo, que al quitarle la mejor copia de la otra le quede menos de PURE de su energia (-17 dB): si lleva ademas
-    otra cosa (una voz o un sonido solo suyo), se sigue sumando (refutador del 07/11/2026: silenciarla borraba eso).
+    otra cosa (una voz o un sonido solo suyo), se sigue sumando (silenciarla borraba eso).
     Se queda la mas fuerte (a igualdad, ±3 dB, la que suena antes). En cada analisis se vuelve a comprobar: en cuanto
     lleva otra cosa (o suena ella sola), vuelve a sumarse. Como mucho PAIRS parejas por analisis (coste acotado con
     muchas salidas)."""
@@ -122,8 +122,9 @@ class Duplicates:
         self.rings, self.muted, self.cand, self.rr, self.gain = {}, {}, {}, 0, {}
         self.since, self.log, self.mixed = 0, log or (lambda msg: None), set()
 
-    def feed(self, parts):
-        """parts: {id: (n, 2)} tomados a la vez. Devuelve la suma de las que se suman."""
+    def feed(self, parts, analizar=True):
+        """parts: {id: (n, 2)} tomados a la vez. Devuelve la suma de las que se suman. analizar=False (el ultimo
+        trozo al parar, ver recorder.AllOutputs.take_window): se suma como se venia sumando, sin decidir nada."""
         n = 0
         for i, x in parts.items():
             self.rings.setdefault(i, Ring()).push(x)
@@ -134,7 +135,7 @@ class Duplicates:
                 self.muted.pop(i, None)
                 self.muted = {j: m for j, m in self.muted.items() if m[0] != i}
         self.since += n
-        if self.since >= HOP_S * SR:
+        if analizar and self.since >= HOP_S * SR:
             self.since = 0
             self.analyze()
         out = np.zeros((n, 2), np.float32)
@@ -162,7 +163,7 @@ class Duplicates:
         cuadrados y no una sola ganancia: cada dispositivo tiene su reloj, el retardo no es un numero entero de
         muestras y con una ganancia sola una copia exacta dejaba un 10-30 % «propio». Asimetrico (lo que una
         ecualizacion añade suena despues, no antes) y sobre lo ultimo (`seconds`): con relojes que se separan
-        200 ppm, en 2 s el retardo cambia 3 muestras y ningun filtro fijo lo sigue (refutador, 2.ª ronda: con 5
+        200 ppm, en 2 s el retardo cambia 3 muestras y ningun filtro fijo lo sigue (medido: con 5
         coeficientes sobre 2 s, 6-18 % «propio» con 208 ppm o con +9 dB de ecualizacion). Con contenido que no es copia,
         32 coeficientes sobre ~4.000 muestras solo explican ~1 % por azar."""
         k = int(seconds * SR_C) + abs(lag) + pre + post

@@ -11,7 +11,7 @@ from test_frontend import js_defs, read
 
 # ganchos de app.js y notas.js: cada uno una sola vez y protegido con typeof (la app funciona sin perfil.js)
 # (07/11/2026: el diálogo Grabar es la tarjeta de grabar.js; sus ganchos de perfil.js se fueron con él)
-# (07/11/2026, B2: el «Perfil de reunión» se reparte por secciones: motores, resumen y copias aquí; las reglas de
+# (07/11/2026: el «Perfil de reunión» se reparte por secciones: motores, resumen y copias aquí; las reglas de
 # grabar, en ajustes.js)
 HOOKS_APP = ("perfilLiveHtml(a)", "perfilMotoresHtml()", "perfilResumenHtml()", "perfilSalidasHtml()",
              "bindPerfilSettings(d)",
@@ -40,7 +40,7 @@ class PerfilCargaTests(unittest.TestCase):
         self.assertNotIn("typeof perfil", src)
         # el motor del directo, el idioma del resumen y las instrucciones extra viven en el perfil (con fallback)
         self.assertNotIn('<label>Motor para el directo</label>', app)
-        # (14/11/2026, punto 12 del review) y se guardan al cambiarlos, cada uno con lo suyo
+        # y se guardan al cambiarlos, cada uno con lo suyo
         self.assertIn("lPreset: el => ({ live_preset: el.value })", app)
         self.assertIn("sSumLang: el => ({ summary: { lang: el.value } })", app)
         # mezclas nuevas en la lista de idiomas y el toast de Ctrl+Alt+R con «clic para ajustar»

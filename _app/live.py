@@ -26,7 +26,7 @@ import directo_avisos
 import engines
 import pistas
 from common import log
-import informe  # el informe tecnico de la reunion (punto 32): trozos, tramos y esperas
+import informe  # el informe tecnico de la reunion: trozos, tramos y esperas
 
 SR = 16000
 OPEN = 0xFFFFFFFF
@@ -700,7 +700,7 @@ def run(job, path, opts, write, log):
             tr.append((t, dudoso))
             t = antes_t
         job.idiomas_tramos = tr + [(t, fixed_lang)]
-    # «Lo ultimo suena a …» (B6): con un idioma fijo, en que idioma suenan los trozos; rechazos: los de esta grabacion
+    # «Lo ultimo suena a …»: con un idioma fijo, en que idioma suenan los trozos; rechazos: los de esta grabacion
     propuesta = job.propuesta = directo_avisos.Propuesta(opts.get("rechazos"))
     last_size, last_growth = -1, time.time()
 
@@ -829,6 +829,7 @@ def run(job, path, opts, write, log):
         else:
             log("   se salta un trozo que Whisper no consigue transcribir")
             st["saltado"] = True
+            job.desde_cero = False  # ya no es entero (en local no hay live_error)
             return []
         if res["language"] != lang:
             log(f"   idioma: {res['language']}" + (f" ({res['prob']:.0%})" if res.get("prob") else ""))
@@ -851,6 +852,9 @@ def run(job, path, opts, write, log):
                 st["gen"] += 1
                 getattr(job, "edits", {}).clear()  # las correcciones eran sobre el texto de antes
                 st["redo"], st["protegidas"] = None, 0
+                # los trozos saltados eran del texto de antes: si este llega al final sin saltarse ninguno, la reunión
+                # queda transcrita entera (trabajos._run_live quita sus huecos)
+                job.live_error, job.desde_cero = None, True
                 reset(0.0)
                 log(f"   rehaciendo desde el principio con {job.preset}")
             if lang_changed():  # cambiado en la pagina de la reunion: vale ya, tambien para lo ultimo escrito
@@ -992,7 +996,7 @@ def run(job, path, opts, write, log):
                             # corregiste a mano lo que se estaba rehaciendo, antes de que llegara lo nuevo: mandan tus
                             # correcciones. Lo de antes se queda tal cual (es lo que hay en pantalla y en el archivo) y
                             # se relee desde donde acababa, ya en el idioma nuevo: Whisper no corta justo ahi, asi que
-                            # quedarse con parte de este trozo dejaria un hueco o un repetido (revision 2)
+                            # quedarse con parte de este trozo dejaria un hueco o un repetido
                             segs.extend(redo["removed"])
                             st["redo"] = None
                             reset(redo["until"])

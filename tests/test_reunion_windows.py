@@ -203,6 +203,13 @@ class TeamsVentanaTests(unittest.TestCase):
 
 @unittest.skipUnless(WIN, "solo Windows")
 class AvisoTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Python y Tk en frío, una vez y fuera de los tests: el primero de la clase lo pagaba dentro de su tope de 25 s
+        # y en los runners de Windows lo pasaba alguna vez (TimeoutExpired, Windows 3.12, 16/11/2026)
+        subprocess.run([sys.executable, "-c", "import json, tkinter, urllib.request; r = tkinter.Tk(); r.update(); "
+                        "r.destroy()"], capture_output=True, timeout=120)
+
     def setUp(self):
         self.srv = servidor()
         self.port = self.srv.server_address[1]
@@ -238,7 +245,12 @@ class AvisoTests(unittest.TestCase):
     def resultado(self, p, secs=25):
         # 25 s para todos: el primer aviso de la clase arranca Python y Tk en frío y en los runners de Windows pasaba de
         # 12 s alguna vez (test_auto_grabar_con_grabacion_ya_en_marcha_no_para_nada, run 42630015111, 09/11/2026)
-        out, err = p.communicate(timeout=secs)
+        try:
+            out, err = p.communicate(timeout=secs)
+        except subprocess.TimeoutExpired:  # con lo que dijo hasta ahí: un fallo de la CI se puede leer sin repetirlo
+            p.kill()
+            out, err = p.communicate()
+            self.fail(f"aviso.py no terminó en {secs} s\nsalida: {out[-1500:]}\nerrores: {err[-1500:]}")
         self.assertEqual(p.returncode, 0, err)
         lines = [l for l in out.splitlines() if l.strip()]
         self.assertTrue(lines, err)
@@ -264,7 +276,7 @@ class AvisoTests(unittest.TestCase):
         return p, est
 
     def test_fin_de_llamada_cuenta_atras_encima_y_no_terminar(self):
-        """Ronda del 29/11/2026, petición 1: al colgar, un aviso de Tenca siempre visible (encima de las demás
+        """Al colgar, un aviso de Tenca siempre visible (encima de las demás
         ventanas, sin quitar el foco) con la cuenta atrás del servidor y «No terminar» (POST /api/rec/seguir)."""
         trabajo = VentanaDeTrabajo()
         self.srv.recording, self.srv.fin = True, {"app": "Zoom", "quedan_s": 25}
@@ -276,7 +288,7 @@ class AvisoTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(png))
         self.assertEqual(e["titulo"], "La llamada de Zoom ha terminado")
         self.assertRegex(e["sub"], r"^Paro la grabación en \d+ s$")
-        # la cara de Tenca (petición 2): la cabecera con el pájaro y el nombre, y el tema de Windows
+        # la cara de Tenca: la cabecera con el pájaro y el nombre, y el tema de Windows
         self.assertEqual((e["cabecera"], e["pajaro"]), ("Tenca · fin de la llamada", True))
         self.assertIn(e["tema"], ("claro", "oscuro"))
         self.assertIn("no_terminar", e["botones"], e)
@@ -299,7 +311,7 @@ class AvisoTests(unittest.TestCase):
             self.resultado(p)
 
     def test_mensaje_con_la_cara_de_tenca_en_vez_del_de_powershell(self):
-        """recording.notify (petición 2): «Grabación parada…» por aviso.py --mensaje, sin botón y sin servidor."""
+        """recording.notify: «Grabación parada…» por aviso.py --mensaje, sin botón y sin servidor."""
         est = os.path.join(ART, "estado-mensaje.json")
         if os.path.exists(est):
             os.remove(est)
@@ -422,7 +434,7 @@ class AvisoTests(unittest.TestCase):
         self.assertEqual(posts[0]["path"], "/api/rec/elegir")
 
     def test_sin_proyecto_dice_sin_proyecto_y_elegir(self):
-        """Revisión 2, P3-2: sin proyecto, «Sin proyecto · Elegir», entero (con «Elegir proyecto» al lado, «Pulsa Grabar
+        """Sin proyecto, «Sin proyecto · Elegir», entero (con «Elegir proyecto» al lado, «Pulsa Grabar
         para tomar notas» se recortaba)."""
         est = os.path.join(ART, "estado-sin-proyecto.json")
         if os.path.exists(est):
@@ -482,7 +494,7 @@ class AvisoTests(unittest.TestCase):
         self.assertEqual(self.srv.posts, [])
 
     def test_clic_real_en_cerrar_la_siguiente_es_ahora_no(self):
-        """La ✕ de «Ya ha empezado «X»» (punto 38 del review): «Ahora no», como en la app, y no solo cerrar."""
+        """La ✕ de «Ya ha empezado «X»»: «Ahora no», como en la app, y no solo cerrar."""
         p, est = self.abrir("siguiente-cerrar", "--siguiente", "Revisión de presupuesto")
         e = self.estado(est)
         time.sleep(0.5)
@@ -578,7 +590,7 @@ class OutlookRealTests(unittest.TestCase):
 
 @unittest.skipUnless(WIN, "solo Windows")
 class FinDeLlamadaWindowsTests(unittest.TestCase):
-    """B6, punto 2, contra el Windows de verdad: el registro de privacidad del micro (una entrada NonPackaged como la
+    """B6, contra el Windows de verdad: el registro de privacidad del micro (una entrada NonPackaged como la
     que deja el Teams clásico, escrita en HKCU) con un proceso «ms-teams.exe» de verdad (ping.exe copiado con ese
     nombre), y la ventana de la reunión (tkinter con el título de Teams). Lo que no se puede aquí: el Teams real."""
     BASE = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged"

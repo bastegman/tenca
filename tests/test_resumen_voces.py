@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""El resumen con las personas bien puestas (ronda del 29/11/2026, punto 12):
+"""El resumen con las personas bien puestas:
 - al nombrar o cambiar a alguien, el resumen cambia su etiqueta al momento (sin IA), solo el texto exacto;
 - lo que no se puede cambiar así lo deja marcado para «Regenerar»;
 - con voces que cuentan sin nombre, el resumen automático espera a que se nombren (como mucho 2 h; «Resumir ya» no).
@@ -32,8 +32,8 @@ class RenombrarTests(unittest.TestCase):
         self.assertFalse(desact)
 
     def test_una_etiqueta_que_es_el_principio_de_otra(self):
-        """«Juan» y «Juan Carlos», «Ana» y «Ana María»: nombrar a una no toca a la otra, cambie la corta o la larga
-        (revisión de contexto fresco de la integración, P1)."""
+        """«Juan» y «Juan Carlos», «Ana» y «Ana María»: nombrar a una no toca a la otra, cambie la corta o la
+        larga."""
         t = "Juan propone el plan. Juan Carlos lo revisa. Luego Juan cierra."
         out, n, desact, hechos = rv.renombrar(t, {"h1": "Juan", "h2": "Juan Carlos"},
                                               {"h1": "Juan Pérez", "h2": "Juan Carlos"})
@@ -48,7 +48,7 @@ class RenombrarTests(unittest.TestCase):
         self.assertEqual((out, n), ("José y José Luis; José otra vez.", 3))
 
     def test_una_etiqueta_de_solo_digitos_no_rompe_las_marcas(self):
-        """Una voz que se llame «0» o «2» (reverificación de la integración, P3): antes casaba con el número de dentro
+        """Una voz que se llame «0» o «2»: antes casaba con el número de dentro
         de la marca de la primera fase y dejaba «\\x000\\x00» en el resumen."""
         out, n, desact, _ = rv.renombrar("Ana y 0. Luego 2 y Ana.", {"h1": "Ana", "h2": "0", "h3": "2"},
                                          {"h1": "Bea", "h2": "0", "h3": "2"})

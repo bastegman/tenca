@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """App, la parte de la reunion en curso y la agenda: la llamada que empieza o acaba (Teams, Outlook), la siguiente
-reunion, la pantalla Hoy y sus reuniones preparadas, y «Mis pendientes» (punto 28: las tareas sin hacer de todas las
+reunion, la pantalla Hoy y sus reuniones preparadas, y «Mis pendientes» (las tareas sin hacer de todas las
 reuniones, con pendientes.py).
 
 Salio tal cual de server.py al partirlo (15/11/2026): App hereda de esta clase y server.py la reexporta."""
@@ -109,8 +109,8 @@ class Hoy:
             app = self.fin_llamada.nombre()
             titulo = f"La llamada de {app} ha terminado" if app else "La llamada ha terminado"
             log(f"   {titulo}: se para la grabación en {directo_avisos.PARA_EN_S:.0f} s si no se pide seguir")
-            # siempre el aviso flotante de Tenca, nunca una notificación de Windows ni de PowerShell: «Era una
-            # notificación fea, no formato Tenca» (ronda del 29/11/2026, petición 2). Si no se puede abrir, la ventana
+            # siempre el aviso flotante de Tenca, nunca una notificación de Windows ni de PowerShell, que no
+            # se reconocen como de Tenca. Si no se puede abrir, la ventana
             # de Tenca, con la misma cuenta atrás y «No terminar» en su franja
             if not self._aviso_fin_abrir(titulo):
                 self._aviso_fin_respaldo("no se ha podido abrir")
@@ -204,8 +204,7 @@ class Hoy:
     def _vocab_terms(self):
         """Listas de vocabulario con sus términos: con ellas calendario.suggest elige el tema de la reunión. La que no
         se puede leer (a medio sincronizar en OneDrive, sin VPN, borrada entre listar y leer) se salta, como en
-        /api/vocab: si no, se perdía la sugerencia entera, con el nombre y los participantes de Outlook (revisión de la
-        integración del 08/11/2026)."""
+        /api/vocab: si no, se perdía la sugerencia entera, con el nombre y los participantes de Outlook."""
         out = []
         for v in list_vocab():
             try:
@@ -224,7 +223,7 @@ class Hoy:
         return r if outlook is False else self.vigia.recordar(r)
 
     def _outlook_de_serie(self):
-        """Al arrancar, una vez: Outlook encendido de serie (punto 14 de la ronda del 29/11/2026). En unos ajustes de
+        """Al arrancar, una vez: Outlook encendido de serie. En unos ajustes de
         antes estaba apagado (era lo de serie): se enciende y la interfaz lo avisa una vez, con cómo apagarlo. Se lee
         en este PC, con el Outlook de escritorio; nada de la cita sale del PC salvo con el proveedor que se elija para
         el resumen (como siempre)."""
@@ -252,7 +251,7 @@ class Hoy:
             ag.pedir()  # después, la agenda de Hoy (o fuera, si se apaga): las dos a la vez competirían por Outlook
         return r
 
-    # --- la pantalla Hoy (B7) y la agenda de Outlook de un mes
+    # --- la pantalla Hoy y la agenda de Outlook de un mes
     def _reunion_ahora(self, st=None, recordar=True, citas=None, excluir=None):
         """(sugerencia, info) de la reunión de ahora: la última lectura del vigilante (o la ventana de Teams al momento)
         y, si no da nombre, la cita de la agenda de Outlook ya leída que encaja con ahora (calendario.reunion_de_ahora).
@@ -273,7 +272,7 @@ class Hoy:
             citas = ag.citas() if ag is not None and st.get("outlook_on") and ag.fresca() else []
         return calendario.reunion_de_ahora(lect, citas, self._vocab_terms, excluir=excluir)
 
-    # --- «Ya ha empezado «X» · Grabar · Ahora no» al parar una grabación (B7)
+    # --- «Ya ha empezado «X» · Grabar · Ahora no» al parar una grabación
     SIGUIENTE_S = 600  # tras parar, 10 min para ver empezar otra reunión; la que se propone, mientras dure
 
     # /api/rec/status llega cada 1,5 s (y cada 2 s de cada aviso flotante): la reunión de ahora, que lee Teams y las
@@ -289,7 +288,7 @@ class Hoy:
         info = self._reunion_ahora()[1]
         suyos = [x for x in dict.fromkeys((info or {}).get(k) for k in ("asunto", "titulo")) if x]
         out = []
-        # sin hora (solo la ventana de Teams), no hay «otra a otra hora» que distinguir: fuera también (revisión 3)
+        # sin hora (solo la ventana de Teams), no hay «otra a otra hora» que distinguir: fuera también
         if suyos and (not nombre or not info.get("inicio") or calendario.excluida([{"asunto": a} for a in suyos],
                                                                                   nombre)):
             out = [{"asunto": a, "inicio": info.get("inicio")} for a in suyos]
@@ -341,7 +340,7 @@ class Hoy:
         if r:
             sug, info = r
             # sin el proyecto: el que daría la sugerencia no es siempre el del plan (lo preparado, la última vez o el
-            # fijo de Ajustes mandan), y lo que se ve tiene que ser lo que se graba (revisión 2, P1)
+            # fijo de Ajustes mandan), y lo que se ve tiene que ser lo que se graba
             pub = {"titulo": info["titulo"], "inicio": info.get("inicio"), "fin": info.get("fin"),
                    "teams": bool(info.get("teams"))}
             s = self.siguiente
@@ -366,7 +365,7 @@ class Hoy:
                 self.siguiente["descartada"] = True
                 self._siguiente_cache = (0.0, None)
                 # el flotante de la misma propuesta, si sigue a la vista; no si lo pide él mismo (su ✕, origen
-                # «aviso»): ya se está cerrando solo, y matarlo cortaba la respuesta que espera (punto 38)
+                # «aviso»): ya se está cerrando solo, y matarlo cortaba la respuesta que espera
                 if getattr(self.vigia, "tipo", None) == "siguiente" and b.get("origen") != "aviso":
                     self.vigia.cerrar_aviso()
                 log("   siguiente reunión: «Ahora no»")
@@ -449,7 +448,7 @@ class Hoy:
         return {"path": best["path"], "fecha": best["date"], "fecha_txt": grabar_plan.fecha_corta(best["date"]),
                 "resumen": bool(best.get("_sum")), "tareas": tareas}
 
-    # --- «Mis pendientes» (review del 14/11/2026, punto 28): las tareas sin hacer de todas las reuniones
+    # --- «Mis pendientes»: las tareas sin hacer de todas las reuniones
     def _nombre_usuario(self):
         """El nombre de la persona «Soy yo» de las voces (si están activas), para saber qué tareas son tuyas; si no se
         puede saber, None (quedan las de «Yo» y «Tú»)."""
@@ -481,7 +480,7 @@ class Hoy:
             vivos.add(p)
             tareas = pendientes.CACHE.tareas(p)
             if tareas is None and pendientes.solo_en_linea_ruta(p):
-                sin_leer += 1  # «solo en línea» de OneDrive: no se abre, pero se dice (revisión 1, P2)
+                sin_leer += 1  # «solo en línea» de OneDrive: no se abre, pero se dice
             if not tareas:
                 continue
             fecha = a.get("date") or ""
@@ -504,7 +503,7 @@ class Hoy:
     def _resumen_de(self, rel):
         """(ruta interna, .resumen.md) de la reunión `rel`, con su ruta nueva si se movió en esta sesión. El de la
         biblioteca si la reunión está en ella (también la que ya no tiene audio, con otra ruta); si no, el que va junto
-        a su audio, y solo para una ruta de audio (no «.», una carpeta ni otro fichero: revisión 1)."""
+        a su audio, y solo para una ruta de audio (no «.», una carpeta ni otro fichero)."""
         abs_path = safe(alias_of(rel))
         rel = rel_of(abs_path)
         a = next((x for x in list(getattr(getattr(self, "library", None), "flat", None) or [])
@@ -529,7 +528,7 @@ class Hoy:
             raise ApiError("Petición no válida: faltan path, i, texto o hecha.")
         with pendientes.LOCK:
             # el de mover, con tope: un movimiento largo (una copia a otra unidad) no deja parada aquí, con LOCK cogido,
-            # la escritura de los resúmenes de las demás reuniones (revisión 2)
+            # la escritura de los resúmenes de las demás reuniones
             mover = self._move_lock()
             if not mover.acquire(timeout=self.PENDIENTE_MOVER_S):
                 raise ApiError("Se están moviendo reuniones: vuelve a marcarla en un momento.", 409)
@@ -541,7 +540,7 @@ class Hoy:
                     linea, cambiado = pendientes.marcar_fichero(p, i, texto, hecha)
                 except (pendientes.NoEsta, pendientes.NoSeToca) as e:
                     raise ApiError(str(e), 409)
-                except OSError as e:  # de solo lectura o abierto en otro programa (revisión 1, P2)
+                except OSError as e:  # de solo lectura o abierto en otro programa
                     raise ApiError("No se puede escribir en ese resumen: está protegido o abierto en otro programa. "
                                    f"Prueba otra vez en un momento ({e.__class__.__name__}).", 409)
             finally:
@@ -655,12 +654,12 @@ class Hoy:
             e = calendario.estado(False)
             apagado = (e["estado"], e["frase"])
         elif ag is not None and ag.datos is None and ag.fallo is None:
-            # encendido (de serie desde el punto 14) y aún sin la primera lectura: lo que se sabe sin hablar con
+            # encendido (de serie) y aún sin la primera lectura: lo que se sabe sin hablar con
             # Outlook (no es Windows, sin Outlook clásico, el nuevo…) se dice ya, en vez de «Leyendo tu agenda…»
             no_se_puede = calendario.sin_leer(calendario.entorno_outlook())
         # una sola foto de la agenda para la reunión de ahora y la lista (el hilo puede estar renovándola)
         agenda = (ag.publica(activado and not no_se_puede, no_se_puede or apagado) if ag is not None else None)
-        if agenda is not None:  # por qué no se relee ahora (_agenda_paso): «Actualizar» lo dice (punto 38)
+        if agenda is not None:  # por qué no se relee ahora (_agenda_paso): «Actualizar» lo dice
             agenda["ocupado"] = self._agenda_ocupada()
         fresca = ag is not None and ag.fresca()
         sug, info = self._reunion_ahora(st, recordar=False, citas=[dict(c) for c in agenda["citas"]]
@@ -676,7 +675,7 @@ class Hoy:
                 "siguiente": self._siguiente_pub()}
 
     def _agenda_watch(self):
-        """Hilo de la agenda de Outlook (B7): la lee al poco de arrancar, cada AGENDA_CADA s y cuando Hoy la pide."""
+        """Hilo de la agenda de Outlook: la lee al poco de arrancar, cada AGENDA_CADA s y cuando Hoy la pide."""
         ag = self.agenda
         forzado = ag.despertar.wait(5)  # que el arranque no compita con Outlook
         while True:

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Cambio del modelo de huellas de «Quién habla» (review del 14/11/2026, punto 36): de TitaNet small a CAM++ zh_en. Las
+"""Cambio del modelo de huellas de «Quién habla»: de TitaNet small a CAM++ zh_en. Las
 huellas guardadas con el anterior no se comparan con las nuevas (las dos tienen 192 valores: compararlas daría
 parecidos sin sentido); cada persona conserva id, nombre, «Soy yo» y consentimiento, y sus huellas se rehacen desde el
 audio de sus reuniones.
@@ -113,7 +113,7 @@ class MigracionTests(unittest.TestCase):
                 raise MemoryError("bad allocation")
             return vec(5), 58.0
         out = voices.rehacer_huellas(v, buscar, calcular)
-        self.assertEqual(out, {"rehechas": 1, "sin_audio": 2, "fallidas": 1})
+        self.assertEqual(out, {"rehechas": 1, "sin_audio": 2, "fallidas": 1, "corregidas": 0})
         self.assertIn(("2026-11-05 Proyecto.m4a", "h2", ["h1", "h2"]), calculadas)
         alfa = v.find(alfa["id"])
         fecha = next(h["fecha"] for p in self.antes["personas"] for h in p["huellas"]
@@ -129,7 +129,7 @@ class MigracionTests(unittest.TestCase):
                          ["Persona Alfa", "Persona Beta", "Persona Gamma", "Yo"])
 
     def test_dos_a_la_vez_no_pierden_el_fichero(self):
-        # revisión 2, P1-1: con un .tmp compartido y la copia moviendo el fichero, 402 de 2000 dejaban solo el .bak
+        # con un .tmp compartido y la copia moviendo el fichero, 402 de 2000 dejaban solo el .bak
         for i in range(40):
             shutil.copy(VIEJO, self.path)
             barrera, errores = threading.Barrier(2), []
@@ -151,7 +151,7 @@ class MigracionTests(unittest.TestCase):
             self.assertEqual(len(voices.Voices(self.path).pendientes()), 4, i)  # una sola migración
 
     def test_un_fallo_al_escribir_no_deja_copias_y_olvidar_las_borra(self):
-        # revisión 3, P2-1: el .tmp de una escritura que no se pudo poner en su sitio llevaba huellas
+        # el .tmp de una escritura que no se pudo poner en su sitio llevaba huellas
         v = voices.Voices(self.path)
         p = v.create("Persona Delta", consentimiento="2026-11-15T10:00:00")
         real = os.replace
@@ -172,7 +172,7 @@ class MigracionTests(unittest.TestCase):
         self.assertEqual(sorted(f for f in os.listdir(self.tmp) if f.startswith("voces.json")), ["voces.json"])
 
     def test_ilegible_no_se_recupera_de_la_copia_ni_se_pisa(self):
-        # revisión 3, P2-2: voces.json ilegible y apartado: la siguiente vez se empieza de cero, no con el .bak viejo
+        # voces.json ilegible y apartado: la siguiente vez se empieza de cero, no con el .bak viejo
         with open(self.path, "w") as f:
             f.write("{roto")
         shutil.copy(VIEJO, self.path + ".bak")
@@ -189,7 +189,7 @@ class MigracionTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(self.path))
 
     def test_una_huella_que_guarda_la_version_de_antes_tampoco_se_usa(self):
-        # revisión 2, P1-2: instalar la versión de antes sobre un voces.json ya migrado y volver a esta
+        # instalar la versión de antes sobre un voces.json ya migrado y volver a esta
         v = voices.Voices(self.path)
         alfa = next(p for p in v.personas() if p["nombre"] == "Persona Alfa")["id"]
         with open(self.path, encoding="utf-8") as f:
@@ -207,7 +207,7 @@ class MigracionTests(unittest.TestCase):
         self.assertIsNone(voices.match(viejo, w.personas())["persona"])
 
     def test_el_hablante_es_el_que_se_puso_a_mano(self):
-        # revisión 2, P1-3: no uno que la app solo propuso (por voz, por el micro o provisional)
+        # no uno que la app solo propuso (por voz, por el micro o provisional)
         data = {"hablantes": {"h1": {"persona": "p1", "origen": "huella", "provisional": True, "segundos": 60},
                               "h2": {"persona": "p1", "origen": "huella", "provisional": False, "segundos": 61},
                               "h3": {"persona": "p1", "origen": "manual", "provisional": False, "segundos": 30},
@@ -237,7 +237,7 @@ class MigracionTests(unittest.TestCase):
         with open(voices.sidecar_path(audio), "w", encoding="utf-8") as f:
             f.write('{"hablantes": [1, 2]}')
         voices.rehacer_huellas(v, lambda n: [audio], lambda a, h, d: (vec(3), 40.0))
-        # revisión 3, P2-4: segundos raros en el sidecar o un vector con None tampoco lanzan
+        # segundos raros en el sidecar o un vector con None tampoco lanzan
         voices.write_sidecar(voices.sidecar_path(audio), {"hablantes": {
             "h1": {"persona": alfa, "origen": "manual", "segundos": "mucho"},
             "h2": {"persona": alfa, "origen": "manual", "segundos": None}}})
@@ -278,7 +278,7 @@ class MigracionTests(unittest.TestCase):
 
 class RecordarTrasActualizarTests(unittest.TestCase):
     def test_el_subproceso_baja_el_modelo_si_falta(self):
-        # revisión 2, P1-4: «Recordar» (voices.py --fingerprint) tras actualizar, antes de ninguna identificación
+        # «Recordar» (voices.py --fingerprint) tras actualizar, antes de ninguna identificación
         tmp = tempfile.mkdtemp(prefix="tenca-voces-recordar-")
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import voices\n"
@@ -300,7 +300,7 @@ class ModeloFijadoTests(unittest.TestCase):
         self.assertEqual(m["size"], 28281164)
         # el del checksum.txt del release speaker-recongition-models de sherpa-onnx (15/11/2026, hasta el 19/11)
         self.assertEqual(m["sha256"], "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2")
-        # ronda del 29/11/2026, punto 0: el release se re-subio el 19/11 con otro sha256; los bytes de siempre, en la
+        # el release se re-subio el 19/11 con otro sha256; los bytes de siempre, en la
         # copia de Hugging Face fijada por commit (una URL que no cambia)
         self.assertRegex(m["url"], r"^https://huggingface\.co/csukuangfj/speaker-embedding-models/resolve/"
                                    r"0743f301363dec56491a490f6d6cbc9d67f9a3bf/")
@@ -336,7 +336,7 @@ class _Resp:
 
 
 class ModeloInstaladoTests(unittest.TestCase):
-    """Ronda del 29/11/2026, punto 0: el fichero del modelo de huellas ya instalado se comprueba (tamaño en cada
+    """El fichero del modelo de huellas ya instalado se comprueba (tamaño en cada
     consulta, sha256 una vez con una marca), no solo que exista. El de segmentacion sale de un tarball (su size y su
     sha256 son los del .tar.bz2): ese solo tiene que existir, como antes."""
 

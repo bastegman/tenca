@@ -194,6 +194,16 @@ def lang_pair(language):
     return PAIRS.get(language or "")
 
 
+def idioma_mayor(partes):
+    """El idioma detectado de una transcripción por partes, de [(parte, idioma, segundos)]: el que cubre más audio y,
+    a igualdad, el de la parte más temprana. Antes era el de la parte que terminaba primero (el orden de llegada)."""
+    tot, primera = {}, {}
+    for i, lang, secs in partes:
+        tot[lang] = tot.get(lang, 0.0) + secs
+        primera[lang] = min(primera.get(lang, i), i)
+    return max(tot, key=lambda x: (tot[x], -primera[x])) if tot else None
+
+
 def mix_code(langs):
     """El codigo de la mezcla admitida con exactamente esos idiomas ({"pt", "es"} -> "es-pt"), o None."""
     want = set(langs or ())
@@ -397,7 +407,7 @@ SILENCIO_MAX_S = 2.0  # lo más que se rellena por un paquete que no se puede le
 # dura tanto: AMR 20 ms, AAC ~23-64 ms, MP3 26 ms, Opus hasta 120 ms) se rellenan hasta SILENCIO_LIBRE_S sin más y,
 # después, nunca más que el audio leído. Los de una trama, siempre: son la línea de tiempo de verdad (un AMR con DTX
 # puede ser casi todo tramas que no se leen). No vale la duración de la cabecera: en un .amr crudo FFmpeg la estima por
-# el bitrate y se queda corta (revisión 2: un AMR real x30 perdía 21 s al final, uno de 63 min, 20 min)
+# el bitrate y se queda corta (un AMR real x30 perdía 21 s al final, uno de 63 min, 20 min)
 SILENCIO_LIBRE_S = 1800.0
 TRAMA_MAX_S = 0.125
 PROBAR_TOPE_S = 120.0  # al subir, cuánto audio ilegible se recorre buscando el primer trozo que se lee
@@ -475,7 +485,7 @@ def decode_16k(path, start=0.0, cancelled=lambda: False, destino=None, canal=Non
             escritas += len(a)
 
     # en estereo (dos pistas) se junta ~1 s de fotogramas antes de pasarlos a lo pedido: numpy por cada fotograma, con
-    # la suma y su limitador, hacia leer 1 h un 45-90 % mas lento que la mezcla de swresample (revision 1, P2-3)
+    # la suma y su limitador, hacia leer 1 h un 45-90 % mas lento que la mezcla de swresample
     pend, pend_n = [], 0
 
     def soltar():
@@ -547,7 +557,7 @@ NO_ES_AUDIO = "no parece un audio, o está dañado"
 RANGOS_EXT = (".wav", ".m4a", ".mp4", ".mov", ".flac", ".webm", ".mkv", ".ogg", ".oga", ".opus")
 # los tiempos del archivo y las muestras de decode_16k tienen que acabar en el mismo segundo (con la duracion del
 # sidecar, redondeada a 0,1 s): si no, hay un hueco en los tiempos o algo dañado que el demuxer tira sin avisar, y lo
-# de despues saldria de otro momento (revision de fix-lento: un opus dañado a mitad daba la voz de otro). Un desfase
+# de despues saldria de otro momento (antes, un opus dañado a mitad daba la voz de otro). Un desfase
 # por debajo de esto no cambia una huella de 90 s
 RANGOS_TOLERANCIA_S = 0.15
 
@@ -671,7 +681,7 @@ def probar_audio(path, segundos=3.0):
                 x.type == "video" for x in c.streams) else NO_ES_AUDIO)
         # hasta tener `segundos` leídos o haber recorrido PROBAR_TOPE_S ilegibles: un AMR de un Android antiguo
         # puede empezar con segundos de tramas de silencio (SID y NO_DATA) que FFmpeg no decodifica y que la cola
-        # cambia por silencio (revisión de f40e6b7: se rechazaban por contar 50 paquetes malos)
+        # cambia por silencio (antes se rechazaban por contar 50 paquetes malos)
         leidos, malos, ultimo = 0.0, 0.0, None
         try:
             for fr in _paquetes(c, s, av):
@@ -1416,6 +1426,15 @@ ROTATE_BELOW = 20          # con menos peticiones restantes hoy, se pasa a la si
 ROTATE_RETRY_AFTER = 60    # un 429 con retry-after mayor bloquea la clave hasta entonces y se pasa a la siguiente
 INVALID_KEY_S = 3600       # una clave que responde 401/403 no se vuelve a usar en 1 h (o hasta «Probar conexión»)
 RPM_MAX_SPACING = 30.0     # con un limite por minuto declarado, el hueco entre dos peticiones no pasa de 30 s
+# Ritmo que se adapta: un 429 corto suele ser otro consumidor con la misma clave (otro PC, otro programa). Cada uno
+# alarga el hueco entre peticiones de esa clave (x PACE_UP, hasta PACE_MAX veces el de siempre y nunca mas de
+# RPM_MAX_SPACING) y cada respuesta buena lo vuelve a acortar (x PACE_DOWN). Los 429 de peticiones que ya iban de
+# camino (mandadas antes del ultimo ajuste, o que llegan mientras dura el plazo del anterior) no lo alargan otra vez,
+# aunque vuelvan pasado el Retry-After (una subida lenta). Sin 429 en PACE_FORGET s, el de siempre.
+PACE_UP = 1.25
+PACE_DOWN = 0.97
+PACE_MAX = 2.0
+PACE_FORGET = 600.0
 LIVE_PACES = ((600, (3, 6)), (300, (6, 10)), (60, (10, 15)))  # peticiones restantes -> ventana del directo (s)
 LIVE_PAUSE_BELOW = 60      # con menos en TODAS las claves, el directo se pausa (el repaso final sigue)
 DAILY_PROVIDERS = ("groq",)  # cabeceras de peticiones por DIA: la politica de ventana del directo solo vale ahi
@@ -1482,7 +1501,8 @@ class KeyPool:
         if st is None:
             st = self.state[(key, family, model)] = {"remaining": None, "limit": None, "reset_at": None,
                                                      "retry_after": None, "blocked_until": 0.0, "last_request": 0.0,
-                                                     "not_before": 0.0, "used": 0}
+                                                     "not_before": 0.0, "used": 0, "pace": 1.0, "pace_at": 0.0,
+                                                     "pace_hold": 0.0}
         if st["reset_at"] and self.clock() >= st["reset_at"]:  # el dia del proveedor se renovo: se olvida lo gastado
             st.update(remaining=None, reset_at=None)
         return st
@@ -1541,6 +1561,7 @@ class KeyPool:
             spacing = RATE_SPACING.get(family, 0.0)
             if per_minute and st["limit"]:
                 spacing = max(spacing, min(RPM_MAX_SPACING, 60.0 / st["limit"]))
+            spacing = self._paced(st, spacing, now)
             slot = max(now, st["last_request"] + spacing, st["not_before"])
             if per_minute and st["remaining"] == 0 and st["reset_at"] and st["reset_at"] - now <= 60:
                 slot = max(slot, st["reset_at"])  # el minuto se renueva enseguida (un cupo por dia no se espera)
@@ -1548,9 +1569,19 @@ class KeyPool:
                 st["last_request"] = slot
             return slot - now
 
-    def note(self, key, family, status, headers, model=None):
+    @staticmethod
+    def _paced(st, spacing, now):
+        """El hueco entre peticiones con el ritmo aprendido de los 429 (ver PACE_UP)."""
+        if st["pace"] > 1.0 and now - st["pace_at"] > PACE_FORGET:
+            st["pace"] = 1.0
+        if st["pace"] <= 1.0:
+            return spacing
+        return min(spacing * st["pace"], max(spacing, RPM_MAX_SPACING))
+
+    def note(self, key, family, status, headers, model=None, sent=None):
         """Aprende de la respuesta: cabeceras x-ratelimit-*, retry-after y si la clave es valida. Devuelve una copia
-        del estado."""
+        del estado. sent: cuando se mando la peticion (self.clock()); un 429 de una mandada antes del ultimo ajuste
+        del ritmo ya iba de camino y no lo alarga otra vez (sin sent, solo cuenta el plazo del anterior)."""
         h = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
         rl = {k: v for k, v in h.items() if k.startswith("x-ratelimit-")}
         # y las de tiempos, si las hay (openai-processing-ms…): dicen cuanto de la latencia es inferencia
@@ -1584,8 +1615,20 @@ class KeyPool:
                 else:  # 429 corto: la siguiente peticion con esta clave, no antes de lo que pide; sin decirlo, un
                     # respiro de RETRY_SIN_PLAZO para todas (las que van en paralelo tambien)
                     st["not_before"] = max(st["not_before"], now + (ra or RETRY_SIN_PLAZO))
+                    if now >= st["pace_hold"] and (sent is None or sent >= st["pace_at"]):  # y las siguientes,
+                        # mas espaciadas (ver PACE_UP)
+                        base = RATE_SPACING.get(family, 0.0)
+                        if st["limit"]:
+                            base = max(base, min(RPM_MAX_SPACING, 60.0 / st["limit"]))
+                        st["pace"] = min(PACE_MAX, max(1.0, st["pace"]) * PACE_UP)
+                        st["pace_at"], st["pace_hold"] = now, st["not_before"]
+                        if base:
+                            self.log(f"   {family}{f' ({model})' if model else ''}: un 429 con esta clave (otro "
+                                     f"consumidor): una petición cada {self._paced(st, base, now):.1f} s")
             elif status is not None and 200 <= int(status) < 300:
                 self.invalid.pop(key, None)
+                if st["pace"] > 1.0:
+                    st["pace"] = max(1.0, st["pace"] * PACE_DOWN)
                 if st["remaining"] is not None:
                     st["blocked_until"] = 0.0
             return dict(st)
@@ -1652,7 +1695,7 @@ class KeyPool:
 
 # ----------------------------------------------------------------------------- nube
 
-# Repaso en la nube de una reunion que cambia de idioma (review del 14/11/2026, motor 12): Whisper fija el idioma al
+# Repaso en la nube de una reunion que cambia de idioma: Whisper fija el idioma al
 # principio de cada peticion, asi que una parte de 10 min que empieza en ingles y pasa al portugues puede salir entera
 # en ingles. Por eso se corta en los cambios de idioma que apunto el directo (cada tramo con el suyo). Dentro de un
 # tramo las partes son las de siempre (cloud.chunk_minutes), tambien con una mezcla o detectando: hasta el 16/11/2026,
@@ -1863,8 +1906,8 @@ class CloudEngine:
             for _ in range(10):
                 if self.keys.wait_left(key, family, qm) <= 0:
                     break
-                # mas de max_wait (el directo): sale ya, sin quedarse un hueco que no va a usar (revision 2, P3-3:
-                # retrasaba la peticion siguiente de la cola)
+                # mas de max_wait (el directo): sale ya, sin quedarse un hueco que no va a usar
+                # (retrasaba la peticion siguiente de la cola)
                 otra = self.keys.reserve(key, family, qm, per_minute=not daily_quota(cfg), max_wait=max_wait)
                 if otra > max_wait:
                     break
@@ -1873,7 +1916,7 @@ class CloudEngine:
             try:
                 with open(chunk, "rb") as fh:
                     mime = "audio/wav" if chunk.lower().endswith(".wav") else "audio/flac"
-                    t0 = perf_counter()
+                    t0, sent = perf_counter(), self.keys.clock()
                     r = HTTP.post(url, timeout, headers=headers, data=data,
                                   files={"file": (os.path.basename(chunk), fh, mime)})
                     tm["net"] = perf_counter() - t0
@@ -1881,7 +1924,7 @@ class CloudEngine:
                 last = connection_error(e, url_host(url), "la conexión")
                 wait = 2 ** attempt
             else:
-                self.keys.note(key, family, r.status_code, r.headers, qm)
+                self.keys.note(key, family, r.status_code, r.headers, qm, sent=sent)
                 if r.status_code == 200:
                     tm["infer"] = processing_s(r.headers)
                     return json_body(r)
@@ -1987,10 +2030,10 @@ class CloudEngine:
                         i, segs, lang = f.result()
                         results[i] = segs
                         if lang:
-                            langs.append(lang)
+                            langs.append((i, lang, parts[i][1] - parts[i][0]))
                         hechas[0] += 1
-                        # en pausa, la etapa sigue diciendo «En pausa…» (revision 2, P3-1); bajo el lock, como la
-                        # de _ceder: si no, una parte que entra en pausa justo entonces quedaba pisada (revision 3)
+                        # en pausa, la etapa sigue diciendo «En pausa…»; bajo el lock, como la
+                        # de _ceder: si no, una parte que entra en pausa justo entonces quedaba pisada
                         with comun["lock"]:
                             report(stage=None if comun["n"] > 0
                                    else f"Transcribiendo en la nube ({hechas[0]}/{n} partes)…",
@@ -2002,7 +2045,7 @@ class CloudEngine:
                     raise
             segs = [(a + start, b + start, t) for i in range(n) for a, b, t in results[i]]
             return (clean_segments(segs, self.prompt_for(language, prompt, about=about)[1]),
-                    (langs[0] if langs else None), duration)
+                    idioma_mayor(langs), duration)
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
@@ -2015,7 +2058,7 @@ class CloudEngine:
         Devuelve los segundos que ha esperado esta parte. comun: lo que comparten las partes en paralelo (lock, cuantas
         estan en pausa y desde cuando): la ultima en volver dice report(pausa=segundos de pared con alguna en pausa) y
         la etapa de antes (reanudar(), lo que lleve hecho entonces); antes cada una decia su espera y la misma pausa
-        se descontaba tantas veces como partes esperaban (revision 2, P2-1). Es una aproximacion: si otras partes
+        se descontaba tantas veces como partes esperaban. Es una aproximacion: si otras partes
         siguen subiendo durante la pausa, ese rato tambien se descuenta (acotado por la subida mas lenta en vuelo)."""
         comun = comun if comun is not None else {"lock": threading.Lock(), "n": 0, "t0": 0.0}
         dicho, t0 = None, time.monotonic()
@@ -2594,7 +2637,7 @@ class ClaudeCode(AgenteLocal):
 
     @classmethod
     def ext_bins(cls):
-        """Donde busca la propia extension su copia (extension.js 2.1.120, revision del 08/11/2026): primero
+        """Donde busca la propia extension su copia (extension.js 2.1.120): primero
         native-binaries/<plataforma>-<arquitectura>/ (en win32-arm64 tambien la x64), luego native-binary/."""
         exe = cls.ext_bin[-1]
         if _NT:
@@ -2620,7 +2663,7 @@ class ClaudeCode(AgenteLocal):
     # Los textos de aqui en adelante son los de Claude Code 2.1.319 (sus cadenas, leidas en el binario sin ejecutarlo,
     # y code.claude.com/docs/en/errors, 07/11/2026), salvo los que ya habia. Con -p salen otros que en la terminal
     # («Failed to authenticate: OAuth session expired…» en vez de «Login expired · Please run /login»): estan los dos.
-    # Antes que la organizacion (revision del 08/11/2026): no se han podido CARGAR los ajustes que exige la empresa
+    # Antes que la organizacion: no se han podido CARGAR los ajustes que exige la empresa
     # («Your organization requires remote managed settings to load, but they could not be loaded»; «…couldn't load
     # your organization's settings») es la red o un momento, no que la empresa no deje
     TRANSITORIO = ("could not be loaded", "couldn't load", "could not load", "couldn't reach", "could not reach",
@@ -2973,6 +3016,7 @@ class Summarizer:
                 connect = min(CONNECT_TIMEOUT, left / 3)
                 read = min(timeout, left - connect)
             try:
+                sent = self.keys.clock()
                 r = HTTP.post(url, read, connect_timeout=connect, json=body, headers={"Authorization": f"Bearer {key}"})
             except requests.RequestException as e:
                 last = f"sin conexión con {provider} ({e.__class__.__name__})"
@@ -2981,7 +3025,7 @@ class Summarizer:
                     if not pause(3 * 2 ** attempt):
                         break
                 continue
-            self.keys.note(key, family, r.status_code, r.headers, model)
+            self.keys.note(key, family, r.status_code, r.headers, model, sent=sent)
             if "x-ratelimit-remaining-tokens" in r.headers:
                 try:
                     self.remaining = int(r.headers["x-ratelimit-remaining-tokens"])

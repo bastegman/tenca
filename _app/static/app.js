@@ -196,18 +196,18 @@ function hlTerms(text, terms) {
 }
 
 /* timeout (ms): tope de la petición entera (los sondeos: 5 s). Sin respuesta (el servidor caído, colgado o sin
-   red) el error dice «Tenca no responde», con noResponde = true, y no el «Failed to fetch» del navegador (review del
-   14/11/2026, punto 1).
+   red) el error dice «Tenca no responde», con noResponde = true, y no el «Failed to fetch» del navegador.
    Un fallo inesperado del servidor (500: una excepción de Python o de Windows, que llegaba tal cual al aviso) dice
    «Algo ha fallado dentro de Tenca», con interno = true y el texto técnico en detalle, que el aviso pliega en
-   «Detalle» (punto 11). Si el servidor ya manda la frase y el detalle por separado ({error, detalle}), se respetan. */
-let falloInternoUltimo = null;  // {frase, detalle, t}: el último 500, para el aviso que lo cuente (detalleInternoHtml)
+   «Detalle». Si el servidor ya manda la frase y el detalle por separado ({error, detalle}), se respetan. */
+let falloInternoUltimo = null;  // {frase, detalle, t, err}: el último 500, para el aviso que lo cuente sin pasar el error
 /* El error de una respuesta con status >= 500, para api() y para lo que pide sin ella (subir por XHR, /api/import) */
 function errorInterno(status, j, statusText) {
   const detalle = String((j && j.detalle ? j.detalle : j && j.error) || statusText || `HTTP ${status}`);
   const frase = j && j.detalle && j.error ? String(j.error) : `Algo ha fallado dentro de ${APP_NAME}`;
-  falloInternoUltimo = { frase, detalle, t: Date.now() };
-  return Object.assign(new Error(frase), { status, interno: true, detalle });
+  const err = Object.assign(new Error(frase), { status, interno: true, detalle });
+  falloInternoUltimo = { frase, detalle, t: Date.now(), err };
+  return err;
 }
 async function api(path, body, timeout) {
   const opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Audios': '1' }, body: JSON.stringify(body) };
@@ -255,7 +255,7 @@ function indexTree(tree) {
     for (const a of n.audios) { a.parent = n; S.audios.set(a.path, a); total++; if ((a.txt || a.srt) && !a.partial) done++; secs += estDuration(a); }
     for (const d of n.docs) { d.parent = n; S.docs.set(d.path, d); }
     n.total = total; n.done = done; n.secs = secs;
-    // una reunión, una línea (punto 7 de la ronda del 29-nov): la carpeta que la app creó para una reunión (mia) se
+    // una reunión, una línea en el panel: la carpeta que la app creó para una reunión (mia) se
     // pinta como la reunión aunque lleve otros archivos (una exportación, un documento): se ven en su página. El
     // servidor solo la marcaba así si no llevaba nada más
     if (n.mia && n.audios.length === 1 && !n.folders.length) n.por_reunion = true;
@@ -455,7 +455,7 @@ let recTimer = null, recDialog = false;
 // la tarjeta de grabar (grabar.js) la enciende y la apaga: un import no se puede reasignar desde otro módulo
 function recDialogPoner(v) { recDialog = v; }
 /* Latido: el sondeo de la grabadora es también el de «¿sigue ahí Tenca?». Con tope de 5 s por petición y, tras 3
-   sondeos seguidos sin respuesta, una franja roja fija que se quita sola al volver (review del 14/11/2026, punto 1:
+   sondeos seguidos sin respuesta, una franja roja fija que se quita sola al volver (antes,
    con el servidor caído la pantalla seguía «EN VIVO» con los relojes parados y sin un aviso). */
 const LATIDO_MS = 5000, LATIDO_FALLOS = 3;
 S.latido = { fallos: 0, grabando: false };
@@ -483,6 +483,10 @@ async function pollRec() {
   if (was !== !!S.rec.recording) onRecChange();
   renderRecBtn(); updateMeters(); renderMeetChip();
   renderDirectoAvisos();  // fuente callada y «paro en 30 s» (directo.js)
+  // la grabadora no contesta (escritura colgada: un disco de red) desde hace rato: en cualquier vista, no solo en la
+  // del directo; se quita sola al volver (el servidor lo dice con `atascada`)
+  franja('atascada', S.rec.recording && S.rec.atascada ? '<span><b>La grabadora no contesta</b>: puede que no se esté '
+    + 'grabando. ¿Graba en un disco de red o en OneDrive? Si sigue así, para y vuelve a grabar.</span>' : '');
   renderSiguiente();  // «Ya ha empezado «X»» al parar (hoy.js)
   tarjetaPedida();  // «Cambiar» del aviso flotante
   recTimer = setTimeout(pollRec, !ok ? 1500 : S.rec.recording || recDialog ? 300 : 1500);
@@ -504,7 +508,11 @@ function onRecChange() {
 /* ---------------------------------------------------------------- franjas fijas: Tenca no responde y grabación cortada */
 function franjasEl() {
   let el = $('#franjas');
-  if (!el) { el = document.createElement('div'); el.id = 'franjas'; el.className = 'franjas'; el.setAttribute('role', 'alert'); document.body.prepend(el); }
+  if (!el) {
+    el = document.createElement('div'); el.id = 'franjas'; el.className = 'franjas'; el.setAttribute('role', 'alert'); document.body.prepend(el);
+    // su alto, para que la página empiece debajo y no tapen su cabecera (app.css, .main::before)
+    new ResizeObserver(() => document.documentElement.style.setProperty('--franjas-h', el.offsetHeight + 'px')).observe(el);
+  }
   return el;
 }
 function franja(id, html) {
@@ -517,11 +525,15 @@ function franja(id, html) {
 function renderLatido() {
   const caido = S.latido.fallos >= LATIDO_FALLOS;
   if (S.latido.fallos) S.latido.huboFallo = true;
-  else if (S.latido.huboFallo) {  // vuelve a responder: fuera los avisos de error que decían que no (revisión 2, P2-4)
+  else if (S.latido.huboFallo) {  // vuelve a responder: fuera los avisos de error que decían que no
     S.latido.huboFallo = false;
+    // también «sigue sin responder» (de «Reabrir», data-latido); el que acaba de salir, no antes de AVISO_LEER_MS
     const no = esc(`${APP_NAME} no responde`);
-    const viejos = $$('#toasts .toast.pila').filter(t => (t.dataset.k || '').startsWith(no));
-    if (viejos.length) { viejos.forEach(t => t.remove()); pilaOrden(); }
+    const viejos = $$('#toasts .toast.pila').filter(t => (t.dataset.k || '').startsWith(no)).concat($$('#toasts .toast[data-latido]'));
+    viejos.forEach(t => setTimeout(() => {
+      if (S.latido.fallos || !t.isConnected) return;
+      t.remove(); pilaOrden();
+    }, Math.max(0, AVISO_LEER_MS - (Date.now() - (+t.dataset.t || 0)))));
   }
   franja('latido', caido ? `<span><b>${esc(APP_NAME)} no responde</b>${S.latido.grabando ? ': puede que no se esté grabando' : ''}</span>`
     + '<span class="sp"></span><button class="btn sm" type="button" data-franja-act="reabrir">Reabrir</button>' : '');
@@ -529,7 +541,7 @@ function renderLatido() {
 /* «Reabrir»: si el servidor contesta, se recarga la página; si no, se dice qué hacer (la ventana no puede abrirlo) */
 async function latidoReabrir() {
   try { await api('/api/rec/status', undefined, 3000); location.reload(); }
-  catch { toast(`${esc(APP_NAME)} sigue sin responder. Cierra esta ventana y vuelve a abrir ${esc(APP_NAME)} con el acceso directo del escritorio.`, 'err', null, true); }
+  catch { toast(`${esc(APP_NAME)} sigue sin responder. Cierra esta ventana y vuelve a abrir ${esc(APP_NAME)} con el acceso directo del escritorio.`, 'err', null, true).dataset.latido = '1'; }
 }
 /* Grabaciones cortadas (la grabadora terminó sin que nadie la parase) y recuperadas al arrancar: aviso que no caduca
    (se cierra con un clic), franja roja hasta cerrarla y, desde el servidor, aviso de Windows y el sonido de error.
@@ -540,7 +552,7 @@ function corteVisto(id) { const v = cortesVistos().filter(x => x !== id).concat(
 function corteTexto(c) {
   const nombre = `«${esc(nfc(c.nombre || ''))}»`;
   if (c.tipo === 'recuperada') return `<b>Se recuperó la grabación ${nombre}</b>, cortada a las ${esc(c.a_las)}: ${esc(c.motivo)}.`;
-  // en pasado o en gerundio: el aviso se queda y no puede decir «sigue grabando» cuando ya no (revisión 3)
+  // en pasado o en gerundio: el aviso se queda y no puede decir «sigue grabando» cuando ya no
   const sigue = c.continuacion ? ` Se siguió grabando en «${esc(nfc(c.continuacion.split('/').pop()))}», en la misma carpeta.`
     : c.sigue ? ' Intentando seguir en la misma carpeta…'
       : ` <b>No se siguió grabando</b>${c.error ? `: ${esc(c.error)}` : ''}.`;
@@ -552,7 +564,8 @@ function avisarCortes(cortes) {
   for (const c of vivos) {
     const html = corteTexto(c);
     if (S.cortesAvisados.has(c.id)) {  // ya está a la vista: si el corte ha cambiado (sigue / no sigue), se rehace
-      $$('.toast[data-corte]').forEach(t => { if (t.dataset.corte === c.id && t.dataset.html !== html) { t.dataset.html = html; t.innerHTML = html + TOAST_X; } });
+      // (y en «Avisos» de la Cola, el texto de ahora en lugar del primero)
+      $$('.toast[data-corte]').forEach(t => { if (t.dataset.corte === c.id && t.dataset.html !== html) { cambiarAviso(t.dataset.html, html); t.dataset.html = t.dataset.k = html; t.innerHTML = html + TOAST_X; } });
       continue;
     }
     S.cortesAvisados.add(c.id);
@@ -575,7 +588,7 @@ document.addEventListener('click', e => {
 });
 async function toggleRec() {
   try { S.recLocal = true; await api('/api/rec/toggle', {}); pollRec(); }
-  catch (err) { S.recLocal = false; toast(esc(err.message), 'err'); }
+  catch (err) { S.recLocal = false; toast(err, 'err'); }
 }
 function renderRecBtn() {
   const b = $('#btnRec'), on = !!S.rec.recording;
@@ -614,7 +627,7 @@ async function stopRec() {
     const r = await api('/api/rec/stop', {});
     toast(r.aviso ? `✖ Grabación guardada a medias: ${esc(r.aviso)}` : `Grabación guardada · ${fmtLeft(r.seconds)}`, r.aviso ? 'err' : '', null, !!r.aviso);
     pollRec(); refreshTree(true); pollJobs(true);
-  } catch (err) { S.recLocal = false; toast(esc(err.message), 'err'); }
+  } catch (err) { S.recLocal = false; toast(err, 'err'); }
 }
 /* carpetas donde grabar: las de la app, las vinculadas y "otra carpeta…" (se vincula al elegirla) */
 const folderOpts = sel => flatFolders().filter(f => fold(f.name) !== 'vocabulario')
@@ -634,7 +647,12 @@ function tarjetaPedida() {
   const t = S.rec.tarjeta;
   if (!t || S.rec.recording || t === S.tarjetaVista || !S.config) return;  // sin config aún: en el siguiente sondeo
   S.tarjetaVista = t;
-  api('/api/rec/elegir', { vista: t }).catch(() => { });  // atendida: otra página (o esta al recargar) no la repite
+  // atendida: otra página (o esta al recargar) no la repite. Si dos pestañas la ven en el mismo sondeo, la abre solo
+  // la primera que llega (el servidor contesta abrir: false a la otra; sin respuesta, se abre como antes)
+  api('/api/rec/elegir', { vista: t }).then(r => { if (!r || r.abrir !== false) tarjetaAbrir(); }, tarjetaAbrir);
+}
+function tarjetaAbrir() {
+  if (S.rec.recording) return;
   if (!$('#modal').classList.contains('hidden')) {
     if (recDialog) return;  // la de Grabar ya está abierta (la de Subir audio también es .gr: esa no vale)
     return toast('Cierra este diálogo y pulsa <b>● Grabar</b> para elegir el proyecto de la reunión');
@@ -743,8 +761,9 @@ function renderTree() {
   const cab = `<div class="tsec tsec-carp">Carpetas${q ? '' : `<button type="button" class="tsec-btn${ed ? ' on' : ''}" data-carp-editar aria-pressed="${!!ed}" aria-label="Ordenar y ocultar carpetas" title="Arrastra para ordenarlas y oculta las que no usas">${ed ? 'Listo' : 'Ordenar y ocultar'}</button>`}<span class="sr-only" id="carpVivo" aria-live="polite"></span></div>`
     + (ed ? `<div class="carp-ayuda">Arrastra una carpeta (o usa ↑ ↓) para cambiar su sitio. El ojo la oculta del panel: no se mueve ni se borra.
       <label class="chk"><input type="checkbox" data-carp-docs${S.arbolDocs ? ' checked' : ''}> Ver también los documentos (.txt, .md…)</label></div>` : '');
-  if (folders || ocultas || (S.arbolDocs && root.docs.some(d => !d.de))) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
-  // los documentos de una reunión (`de`, del servidor: punto 7) van en su página, no como otra línea; buscando, sí
+  // la cabecera también con solo documentos debajo: los sueltos con «Ver también los documentos» y, buscando, los que casan
+  if (folders || ocultas || (S.arbolDocs && root.docs.some(d => !d.de)) || (q && root.docs.some(d => matchD(d, q)))) html.push(cab + folders + (!ed && !q && ocultas ? `<button type="button" class="trow muted carp-ocultas" data-carp-editar>${ocultas === 1 ? '1 carpeta oculta' : `${ocultas} carpetas ocultas`} · enseñar</button>` : ''));
+  // los documentos de una reunión (`de`, del servidor) van en su página, no como otra línea; buscando, sí
   if (S.arbolDocs || q) root.docs.filter(d => (q || !d.de) && matchD(d, q)).forEach(d => html.push(docRow(d, 0)));
   if (!html.length) html.push('<div class="empty">Sin resultados</div>');
   $('#tree').innerHTML = html.join('');
@@ -762,7 +781,7 @@ function folderNode(f, depth, q) {
   const kids = [
     ...subFolders(f).map(c => folderNode(c, depth + 1, cq)),
     ...ownAudios(f).filter(a => matchA(a, cq)).map(a => audioRow(a, depth + 1)),
-    // los documentos sueltos, salvo que los quites en «Ordenar y ocultar»; los de una reunión, no (punto 7); buscando, todos
+    // los documentos sueltos, salvo que los quites en «Ordenar y ocultar»; los de una reunión, no; buscando, todos
     ...(S.arbolDocs || q ? f.docs.filter(d => (q || !d.de) && matchD(d, cq)).map(d => docRow(d, depth + 1)) : []),
   ].filter(Boolean);
   if (q && !self && !kids.length) return '';
@@ -810,7 +829,7 @@ $('#tree').addEventListener('click', e => {
 });
 $('#filter').addEventListener('input', renderTree);
 
-/* ---- ordenar y ocultar carpetas en el panel (punto 7 de la ronda del 29-nov). El orden es por carpeta madre: se guarda
+/* ---- ordenar y ocultar carpetas en el panel. El orden es por carpeta madre: se guarda
    el de todas sus hermanas tal como quedan (POST /api/carpetas/orden); lo oculto, carpeta a carpeta
    (/api/carpetas/ocultar). Las dos cosas viven en Ajustes y siguen a la carpeta si se mueve o se renombra */
 // los documentos sueltos (.txt, .md que no son de ninguna reunión) se ven de serie, como siempre; los de una reunión
@@ -823,7 +842,7 @@ function carpGuardarOrden(padre, orden) {
   renderTree();
   // una petición detrás de otra: la última manda
   carpCola = carpCola.then(() => api('/api/carpetas/orden', { padre: padre.path, orden: rutas }))
-    .catch(err => { toast(esc(err.message), 'err'); });
+    .catch(err => { toast(err, 'err'); });
   return carpCola;
 }
 async function carpMover(path, paso, delante) {
@@ -866,7 +885,7 @@ function carpClick(e) {
       S.config.carpetas_ocultas = r.carpetas_ocultas;
       renderTree();
       $(`#tree [data-folder="${CSS.escape(path)}"] [data-carp-ojo]`)?.focus();
-    }).catch(err => toast(esc(err.message), 'err'));
+    }).catch(err => toast(err, 'err'));
   }
   return true;
 }
@@ -895,7 +914,10 @@ $('#tree').addEventListener('dragover', e => {
   if (!d) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = 'move';
-  d.row.classList.add(d.despues ? 'ins-despues' : 'ins-antes');
+  // detrás de una hermana desplegada cae tras todo su contenido: la línea va al final de ese bloque, no bajo su fila
+  const kids = d.row.nextElementSibling;
+  const bloque = d.despues && kids && kids.classList.contains('tkids') && kids.classList.contains('open') && kids.childElementCount;
+  (bloque ? kids : d.row).classList.add(d.despues ? 'ins-despues' : 'ins-antes');
 });
 $('#tree').addEventListener('drop', e => {
   if (!carpArrastrada) return;
@@ -969,7 +991,7 @@ async function moveItem(path, folder, name) {
     if (rp) { localStorage.setItem('pos:' + r.path, localStorage.getItem(rp)); localStorage.removeItem(rp); }
     if (S.route.path === path) go(S.route.kind, r.path, null, true);
   } catch (err) {
-    toast(esc(err.message), 'err');
+    toast(err, 'err');
     if (wasPlaying) { const a = S.audios.get(path); S.playing = null; if (a) loadAudio(a, t, playingNow); }
   }
 }
@@ -1047,7 +1069,14 @@ async function submitTx(paths, preset, language, resume = false) {
   if (p.engine === 'cloud' && !S.config.cloud.has_key) return openSettings({ sec: 'procesado' });
   // continuar una a medias no sobrescribe nada: solo anade lo que falta
   const existing = paths.filter(x => { const a = S.audios.get(x); return a && (a.txt || a.srt) && !(resume && a.partial); });
-  if (existing.length && !await ask('¿Sobrescribir la transcripción?',
+  // con correcciones tuyas en el texto (`a_mano`: a mano o un «Deshacer» de lo aprendido), la transcripción nueva
+  // las tira: se dice claro antes. Lo que cambió Tenca sola con lo aprendido no cuenta: se vuelve a aplicar
+  const corregidas = (await Promise.all(existing.map(x => api('/api/transcript?path=' + enc(x))
+    .then(t => !!t.a_mano, () => false)))).filter(Boolean).length;
+  if (corregidas && !await ask('¿Volver a transcribir?',
+    `${existing.length === 1 ? 'Se perderán las correcciones que hiciste en el texto' : `${corregidas} de estos audios tienen correcciones en el texto. Se perderán`}: el texto se reemplaza entero por la nueva transcripción.`,
+    'Volver a transcribir')) return;
+  if (!corregidas && existing.length && !await ask('¿Sobrescribir la transcripción?',
     `${existing.length === 1 ? 'Este audio ya tiene' : `${existing.length} audios ya tienen`} .txt/.srt. Se reemplazarán por la nueva transcripción.`, 'Sobrescribir')) return;
   if (p.engine === 'cloud' && !localStorage.getItem('cloudOk')) {
     const prov = S.config.providers[S.config.cloud.provider]?.label || 'la nube';
@@ -1062,7 +1091,7 @@ async function submitTx(paths, preset, language, resume = false) {
     toast(r.added.length ? `${r.added.length === 1 ? 'Añadido' : r.added.length + ' añadidos'} a la cola · ${presetIcon(p)}${esc(p.label)}` : 'Ya estaba en la cola');
     S.txOpen = false;
     pollJobs(true);
-  } catch (err) { toast(esc(err.message), 'err'); }
+  } catch (err) { toast(err, 'err'); }
 }
 
 function jobSub(j) {
@@ -1127,14 +1156,14 @@ function avisoResumenLocalHtml() {
 function avisoResumenLocalVisto(irAlAjuste) {
   S.config.summary = { ...(S.config.summary || {}), aviso_local: false };
   $('#avisoSumLocal')?.remove();
-  api('/api/settings', { summary: { aviso_visto: true } }).then(setConfig).catch(err => toast(esc(err.message), 'err'));
+  api('/api/settings', { summary: { aviso_visto: true } }).then(setConfig).catch(err => toast(err, 'err'));
   if (!irAlAjuste) return;
   openSettings({ sec: 'procesado' });
   const c = $('#sAutoLocal');
   if (c) { c.scrollIntoView({ block: 'center' }); c.focus(); }
 }
 
-/* Outlook de serie (punto 14 de la ronda del 29/11/2026): quien ya tenía Tenca con Outlook apagado lo encuentra
+/* Outlook de serie: quien ya tenía Tenca con Outlook apagado lo encuentra
    encendido; se dice una vez, arriba en Inicio, qué lee y que se apaga en Ajustes › Calendario y Teams. Se cierra con
    «Entendido» o yendo al ajuste (POST /api/settings {aviso_outlook_visto}). o: /api/config → outlook_aviso */
 function avisoOutlookHtml() {
@@ -1147,7 +1176,7 @@ function avisoOutlookHtml() {
 function avisoOutlookVisto(irAlAjuste) {
   if (S.config?.outlook_aviso) S.config.outlook_aviso = { ...S.config.outlook_aviso, pendiente: false };
   $('#avisoOutlook')?.remove();
-  api('/api/settings', { aviso_outlook_visto: true }).then(setConfig).catch(err => toast(esc(err.message), 'err'));
+  api('/api/settings', { aviso_outlook_visto: true }).then(setConfig).catch(err => toast(err, 'err'));
   if (irAlAjuste) openSettings({ sec: 'calendario' });
 }
 
@@ -1196,7 +1225,7 @@ function viewLive(a) {
 
 function viewAudio(a) {
   S.viewMode = 'normal';
-  // B5 (punto 22 del review): «Quién habla» (#aVoz) va con la transcripción, debajo de las pestañas, y no empuja el resumen
+  // «Quién habla» (#aVoz) va con la transcripción, debajo de las pestañas, y no empuja el resumen
   main.innerHTML = `<div class="page reunion-page">
     <div id="aHead"></div><div id="aJob"></div><div id="aBox"></div>
     <div id="aTabs"></div><section class="sum hidden" id="aSum"></section><div id="aVoz"></div><section class="tx" id="aTx"></section><section class="notes hidden" id="aNotes"></section></div>`;
@@ -1218,7 +1247,7 @@ function renderAudioHead(a, force) {
   if (!force && $('.pmenu:not(.hidden)', el)) return;  // con «⋯» abierto: repintar lo cerraría bajo el ratón
   const st = statusOf(a), has = a.txt || a.srt, p = a.props || {}, job = jobFor(a.path);
   const docs = (a.parent?.docs || []).filter(d => !d.de || d.de === a.path);  // no los de otra reunión de la carpeta
-  /* B5 (punto 22 del review): la cabecera en dos líneas (título; fecha, duración, proyecto y estado con Reproducir y
+  /* la cabecera en dos líneas (título; fecha, duración, proyecto y estado con Reproducir y
      «⋯») y el resto de la ficha en «Detalles», plegado. Así el resumen se ve sin bajar */
   const proy = tblProyTxt(a);
   const visible = job ? '' : a.recording
@@ -1257,7 +1286,7 @@ function renderAudioHead(a, force) {
   }
 }
 
-/* «⋯» de la cabecera de la reunión (B5): un menú con lo poco usado. Escape o un clic fuera lo cierran */
+/* «⋯» de la cabecera de la reunión: un menú con lo poco usado. Escape o un clic fuera lo cierran */
 function pmenuCerrar(volver) {
   const m = $('#aHead .pmenu:not(.hidden)');
   if (!m) return false;
@@ -1277,7 +1306,7 @@ main.addEventListener('click', e => {
     if (abrir) $('[role="menuitem"]', m)?.focus();
   } else if (b.dataset.act === 'det-proy') {
     const d = $('#aHead .pdet');
-    // abierto para esta reunión, sin recordarlo para las demás (revisión 1, P1-6)
+    // abierto para esta reunión, sin recordarlo para las demás
     if (d) { S.detPara = curAudio()?.path || null; d.open = true; $('.pws', d)?.focus(); }
   } else if (b.closest('.pmenu')) pmenuCerrar(false);  // la acción la hace el manejador de siempre (data-act)
 });
@@ -1291,7 +1320,7 @@ main.addEventListener('keydown', e => {
 document.addEventListener('mousedown', e => { if (!e.target.closest('#aHead .pmas')) pmenuCerrar(false); }, true);
 // «Detalles» abierto o cerrado se recuerda solo cuando lo pliegas o despliegas tú (clic o teclado en su título; el
 // teclado también da `click`). No con `toggle`: salta también al pintar un <details open>, y el que abre el proyecto de
-// la cabecera para esta reunión acababa guardado para todas con el primer repintado (revisión 2, N2)
+// la cabecera para esta reunión acababa guardado para todas con el primer repintado
 main.addEventListener('click', e => {
   const sm = e.target.closest && e.target.closest('#aHead .pdet > summary');
   if (!sm) return;
@@ -1300,7 +1329,7 @@ main.addEventListener('click', e => {
   localStorage.setItem('detalles', abrir ? '1' : '0');
 });
 
-/* el lateral plegable (B5, puntos 13 y 22 del review): por debajo de 1.000 px se pliega solo y se abre encima del
+/* el lateral plegable: por debajo de 1.000 px se pliega solo y se abre encima del
    contenido; Ctrl+\ o el botón de arriba lo abren o lo cierran a cualquier ancho (en ancha, se recuerda) */
 const LAT_MQ = matchMedia('(max-width: 1000px)');
 function latEstado() {
@@ -1317,7 +1346,7 @@ function latAlternar(teclado) {
   else localStorage.setItem('lateral', abrir ? '1' : '0');
   latEstado();
   // con el teclado, el foco entra en el lateral solo si se abre encima del contenido; en ancha sigues escribiendo
-  // donde estabas (revisión 2, N3). Al cerrarlo con el foco dentro, vuelve a donde estaba (o al botón del lateral)
+  // donde estabas. Al cerrarlo con el foco dentro, vuelve a donde estaba (o al botón del lateral)
   if (abrir) {
     S.latVolver = null;
     if (teclado === true && document.body.classList.contains('lat-sobre')) { S.latVolver = antes; $('#sideNav a')?.focus(); }
@@ -1330,7 +1359,7 @@ function latFocoFuera() {
   else $('#btnSide')?.focus();
 }
 // encima del contenido, cualquier enlace o botón del lateral lo cierra (Buscar o la reunión en la que ya estás no
-// cambian la ruta: se quedaba tapando el diálogo; revisión 1, P1-7)
+// cambian la ruta: se quedaba tapando el diálogo)
 document.addEventListener('click', e => {
   if (S.latAbierto && LAT_MQ.matches && e.target.closest('.sidebar a, .sidebar [data-go], .sidebar #btnNewFolder, .sidebar .trow[data-audio], .sidebar .trow[data-doc]')) { S.latAbierto = false; latEstado(); }
 });
@@ -1402,7 +1431,7 @@ async function appendLive(a) {
 /* Corrigiendo en directo y el directo rehace lo ya escrito (cambio de idioma: el último minuto, en el idioma nuevo).
    Lo que hay en el editor es el texto de antes: se guarda lo corregido (el servidor no toca lo rehecho y dice desde
    dónde: rehecho_desde, ver saveEdits) y el editor pasa al texto nuevo sin salir de «Editar». Antes, lo rehecho no
-   llegaba al editor y al guardar se daba por borrado (revisión de idioma-directo, 09/11/2026). */
+   llegaba al editor y al guardar se daba por borrado. */
 async function liveRehecho(a) {
   if (S.liveRehaciendo) return;
   S.liveRehaciendo = true;
@@ -1586,7 +1615,7 @@ async function saveEdits(quiet = false) {
   } catch (err) {
     if (S.editing && S.tx && S.tx === payload.tx) {  // sigue en la pagina: el siguiente guardado lo reintenta
       S.dirty = true; setSaveState('No se ha podido guardar');
-      if (!quiet || S.tx.saveErr !== err.message) toast(esc(err.message), 'err');
+      if (!quiet || S.tx.saveErr !== err.message) toast(err, 'err');
       S.tx.saveErr = err.message;
     } else saveTxNow(payload);  // ya ha cambiado de reunion: reintentos y aviso
     return false;
@@ -1675,7 +1704,7 @@ async function restoreOriginal() {
     toast('Restaurado el texto original de Whisper');
   } catch (err) {
     if (S.tx === tx) { S.editing = true; S.dirty = unsaved; if (unsaved) scheduleSave(); }  // sin restaurar: se sigue corrigiendo
-    toast(esc(err.message), 'err');
+    toast(err, 'err');
   }
 }
 
@@ -1778,7 +1807,7 @@ main.addEventListener('scroll', updateToLive, { passive: true });
 // quien habla en cada frase (el sidecar de voces casado con el .srt): el mismo para la pantalla y para «Copiar texto»
 function whoFor(tx) {
   if (!(tx && S.spk && S.spk.path === tx.path && S.spk.exists && tx.kind === 'srt' && S.spk.who)) return null;
-  // mientras se graba con el directo en la nube (punto 56) las voces van por bloques de 30 min: cada frase, por su
+  // mientras se graba con el directo en la nube las voces van por bloques de 30 min: cada frase, por su
   // segundo (el directo sigue añadiendo y puede rehacer el último minuto); lo escrito después de lo identificado, nadie
   if (S.spk.parcial && S.spk.frases) return whoParcial(tx.segs, S.spk.frases);
   return S.spk.who.length === tx.segs.length ? S.spk.who : null;
@@ -1989,7 +2018,7 @@ main.addEventListener('click', async e => {
         S.config.live_preset = preset;
         toast(`Transcripción en directo en marcha · ${esc(S.presetsById[preset]?.live_label || preset)}`);
         pollJobs(true);
-      } catch (err) { toast(esc(err.message), 'err'); }
+      } catch (err) { toast(err, 'err'); }
     }
     else if (a === 'lh-modelos') { e.preventDefault(); S.lhModelos = !S.lhModelos; const au = curAudio(); if (au) renderLiveHero(au); }
     else if (a === 'modelo-bajar') { e.preventDefault(); act.disabled = true; modeloBajar(act.dataset.model); }
@@ -2002,7 +2031,7 @@ main.addEventListener('click', async e => {
           S.config.live_preset = preset;
           toast(`Desde el siguiente trozo: <b>${esc(pr.live_label)}</b>`);
           pollJobs(true);
-        } catch (err) { toast(esc(err.message), 'err'); }
+        } catch (err) { toast(err, 'err'); }
       } else {
         S.livePreset = preset;
         const au = S.audios.get(S.route.path);
@@ -2017,7 +2046,7 @@ main.addEventListener('click', async e => {
         `Se vuelve a transcribir todo lo grabado (${fmtLeft(j.recorded)}) con <b>${esc(pr.live_label)}</b> y se sustituye el texto actual. `
         + `Ponerse al día llevará unos ${fmtLeft(behind)}; mientras tanto sigue grabando sin problema.`, 'Rehacer')) return;
       try { await api('/api/live/model', { id: j.id, preset: j.preset, restart: true }); S.seenSegs = 0; pollJobs(true); }
-      catch (err) { toast(esc(err.message), 'err'); }
+      catch (err) { toast(err, 'err'); }
     }
     else if (a === 'play-live') {
       const au = S.audios.get(p);
@@ -2036,10 +2065,10 @@ main.addEventListener('click', async e => {
       submitTx(box.paths, S.selPreset || S.config.preset, lang === TX_EACH ? null : lang, box.resume);
     }
     else if (a === 'move') openMove(p);
-    else if (a === 'reveal') api('/api/reveal', { path: p }).catch(err => toast(esc(err.message), 'err'));
-    else if (a === 'open-txt') api('/api/open', { path: p, ext: '.txt' }).catch(err => toast(esc(err.message), 'err'));
+    else if (a === 'reveal') api('/api/reveal', { path: p }).catch(err => toast(err, 'err'));
+    else if (a === 'open-txt') api('/api/open', { path: p, ext: '.txt' }).catch(err => toast(err, 'err'));
     else if (a === 'copy-ruta' || a === 'copy-ruta-sum') copiarRuta(p, a === 'copy-ruta-sum');
-    else if (a === 'open-doc') api('/api/open', { path: p }).catch(err => toast(esc(err.message), 'err'));
+    else if (a === 'open-doc') api('/api/open', { path: p }).catch(err => toast(err, 'err'));
     else if (a === 'new-folder') openNewFolder(p);
     else if (a === 'rename-folder') openRenameFolder(p);
     else if (a === 'link-remove') unlinkFolder(p);
@@ -2127,20 +2156,43 @@ async function copyRich(html, text, msg) {
       'text/plain': new Blob([text], { type: 'text/plain' }) })]);
     toast(msg);
   } catch {
-    try { await navigator.clipboard.writeText(text); toast(msg + ' (sin formato)'); } catch { toast('No se pudo copiar', 'err'); }
+    try { await navigator.clipboard.writeText(text); toast(msg + ' (sin formato)'); } catch { copiarAMano(text, msg); }
   }
 }
 async function copy(text, msg) {
-  try { await navigator.clipboard.writeText(text); toast(msg); } catch { toast('No se pudo copiar', 'err'); }
+  try { await navigator.clipboard.writeText(text); toast(msg); } catch { copiarAMano(text, msg); }
 }
-/* «Copiar ruta» y «Copiar ruta del resumen» del menú «⋯» (punto 15 de la ronda del 29-nov): la ruta completa en este PC,
+/* El portapapeles no ha dejado (la ventana sin foco, un permiso de WebView2…): primero la forma de siempre del
+   navegador y, si tampoco, el texto en un diálogo encima, ya seleccionado, para copiarlo con Ctrl+C. Al copiarlo, se
+   cierra y lo dice */
+function copiarAMano(text, msg) {
+  const ta = Object.assign(document.createElement('textarea'), { value: text });
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:-9999px;opacity:0';
+  const antes = document.activeElement;
+  document.body.append(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { /* no lo admite */ }
+  ta.remove();
+  if (antes && document.body.contains(antes)) antes.focus();
+  if (ok) return toast(msg);
+  abrirSobre(`<h3>Copia este texto</h3><div class="help" style="margin-top:0">No se ha podido copiar solo: ya está seleccionado, pulsa <b>Ctrl+C</b>.</div>
+    <pre class="copiar-a-mano" tabindex="0">${esc(text)}</pre><div class="btns"><button class="btn primary" type="button" data-m="ok">Cerrar</button></div>`, d => {
+    d.addEventListener('click', e => { if (e.target.closest('[data-m]')) cerrarSobre(false); });
+    d.addEventListener('copy', () => setTimeout(() => { if (cerrarSobre(true)) toast(msg); }, 0));
+  });
+  const pre = $('#modalSobre .copiar-a-mano');
+  if (pre) { pre.focus(); getSelection().selectAllChildren(pre); }
+}
+/* «Copiar ruta» y «Copiar ruta del resumen» del menú «⋯»: la ruta completa en este PC,
    entre comillas como el «Copiar como ruta» del Explorador, para que una carpeta con espacios llegue entera.
-   «Copiar ruta» es la del documento final («el doc final con nombres y todo»): la transcripción con
+   «Copiar ruta» es la del documento final, con los nombres: la transcripción con
    los nombres de quién habla, <reunión>.hablantes.txt, rehecha antes con los de ahora (POST /api/ruta; luego el
    servidor la mantiene al día al nombrar a alguien). Si la reunión no tiene quién habla, la del .txt, y el aviso lo dice */
 async function copiarRuta(path, resumen) {
   let r;
-  try { r = resumen ? await api('/api/ruta?path=' + enc(path)) : await api('/api/ruta', { path }); } catch (err) { return toast(esc(err.message), 'err'); }
+  try { r = resumen ? await api('/api/ruta?path=' + enc(path)) : await api('/api/ruta', { path }); } catch (err) { return toast(err, 'err'); }
   if (resumen) return r.resumen ? copy(`"${r.resumen}"`, 'Ruta del resumen copiada') : toast('Esta reunión aún no tiene resumen', 'err');
   // con quién habla pero sin ningún nombre puesto, el fichero dice «Persona 1», «Persona 2»…: el aviso no promete nombres
   if (r.con_nombres) return copy(`"${r.con_nombres}"`, r.nombres === 0 ? 'Ruta copiada: la transcripción con quién habla, todavía sin nombres (Persona 1, Persona 2…). Ponles nombre y vuelve a copiarla'
@@ -2160,7 +2212,6 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && k === 'k' && !e.altKey) { e.preventDefault(); const g = $('#gq'); if (g && $('#modal').classList.contains('hidden')) { g.focus(); g.select(); } return; }  // la caja de búsqueda de arriba (su kbd dice Ctrl K)
   // Ctrl+\ pliega o abre el lateral. Nunca con Alt/AltGr: en un teclado español «\» se escribe con AltGr (que el
   // navegador puede dar como Ctrl+Alt) y no debe comerse la barra al escribir; ahí vale Ctrl+º, la misma tecla
-  // (revisión 1, P1-5)
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.getModifierState?.('AltGraph')
       && (e.key === '\\' || e.code === 'Backslash' || e.code === 'Backquote')) { e.preventDefault(); latAlternar(true); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'f' && $('#tq')) { e.preventDefault(); $('#tq').focus(); $('#tq').select(); return; }
@@ -2174,9 +2225,10 @@ document.addEventListener('keydown', e => {
     if (typing) el.blur();
     return;
   }
-  if (typing || e.ctrlKey || e.metaKey || e.altKey || !$('#modal').classList.contains('hidden')) return;
-  // Espacio en el título de «Detalles» lo pliega o despliega, no pone a sonar la reunión (revisión 3, N9)
-  if (e.key === ' ' && el && el.tagName === 'SUMMARY') return;
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || !$('#modal').classList.contains('hidden') || $('#modalSobre:not(.hidden)')) return;
+  // Espacio en el título de «Detalles» lo pliega o despliega, no pone a sonar la reunión; en un botón
+  // o un enlace, lo pulsa (antes sonaba la reunión y el botón no se pulsaba)
+  if (e.key === ' ' && el && el.closest && el.closest('summary, button, a[href], [role="button"]')) return;
   if (e.key === ' ') { e.preventDefault(); togglePlay(); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); seekBy(e.shiftKey ? -15 : -5); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); seekBy(e.shiftKey ? 15 : 5); }
@@ -2201,7 +2253,7 @@ async function pollJobs(now) {
   const active = S.jobs.some(isActive);
   jobsTimer = setTimeout(pollJobs, active ? 1000 : 4000);
 }
-/* un hilo vigía del servidor se ha parado por un error (fallos.py, punto 33 del review): algo deja de funcionar hasta
+/* un hilo vigía del servidor se ha parado por un error (fallos.py): algo deja de funcionar hasta
    reiniciar la app. Se avisa una vez por hilo, con un aviso que se queda hasta cerrarlo. */
 function onHilosCaidos(lista) {
   S.hilosVistos = S.hilosVistos || new Set();
@@ -2261,7 +2313,7 @@ function applyProgress() {
   });
   renderLiveChip();
 }
-/* Acerca de › «Buscar versión nueva» (punto 60 del review): UNA consulta a GitHub al pulsarlo, nunca sola. Si hay una
+/* Acerca de › «Buscar versión nueva»: UNA consulta a GitHub al pulsarlo, nunca sola. Si hay una
    más nueva, su enlace abre la página del Release en el navegador. */
 const VERSION_TXT = {
   nueva: v => `Hay una versión más nueva: <b>${esc(v.ultima)}</b>${v.fecha ? ` (publicada el ${esc(fmtFechaCorta(v.fecha))})` : ''}. <a href="${esc(v.url)}" id="aVersionVer">Ver la versión</a>: baja el zip y ejecuta su INSTALAR.bat (tus grabaciones y ajustes se quedan).`,
@@ -2283,7 +2335,7 @@ async function buscarVersion(d) {
   } catch (e) { res.innerHTML = `<span style="color:var(--err)">✖ ${esc(e.message)}</span>`; }
   finally { btn.disabled = false; }
 }
-/* el botón de explicar.py de un trabajo con error (configurar.js), en su aviso como en la Cola (punto 11) */
+/* el botón de explicar.py de un trabajo con error (configurar.js), en su aviso como en la Cola */
 const jobAccionHtml = j => cfgAccionHtml(j);
 function notifyJob(j) {
   if (j.kind === 'voces') {
@@ -2343,10 +2395,48 @@ $('#jobsPanel').addEventListener('click', async e => {
 document.addEventListener('click', e => { if (!e.target.closest('#jobsPanel, #btnJobs')) $('#jobsPanel').classList.add('hidden'); });
 
 /* ---------------------------------------------------------------- modales */
+/* Los diálogos anidados van en pila. Uno de otra familia (la primera clase: 'gr' la tarjeta de grabar, subir o del
+   móvil, 'aj' Ajustes, 'wz' el asistente, '' el resto) abierto encima deja el de abajo intacto, con su cleanup sin
+   ejecutar; al cerrarse el de arriba (closeModal) se ejecuta solo el suyo y vuelve el de abajo tal cual estaba. Abrir
+   otra vez uno de la misma familia lo repinta en su sitio, como siempre (la tarjeta tras elegir carpeta, Ajustes al
+   cambiar de sección), y si esa familia está debajo, los de encima se cierran y se repinta ella: es el «volver» de
+   los subdiálogos (grVolver, el `after` del editor de listas, el `volver` del asistente) */
 let modalResolve = null;
+const modalPila = [];
+const modalFamilia = cls => String(cls || '').trim().split(/\s+/)[0] || '';
+function modalCerrarArriba() {  // cierra el de arriba (su cleanup y su promesa) sin tocar el de debajo
+  if (S.modalCleanup) { const f = S.modalCleanup; S.modalCleanup = null; f(); }
+  const r = modalResolve; modalResolve = null;
+  return r;
+}
+function modalRecuperar(capa) {  // vuelve a poner el de debajo, tal cual estaba
+  const m = $('#modal');
+  m.replaceChildren(capa.el);
+  S.modalCleanup = capa.cleanup;
+  modalResolve = capa.resolve;
+  m.dataset.familia = capa.familia;
+  document.body.classList.toggle('aj-abierto', capa.familia === 'aj');
+}
 function openModal(html, onOpen, cls = '') {
   const m = $('#modal');
   cerrarSobre(false);  // una confirmación de encima no se queda sobre otro diálogo (p. ej. Ctrl+Alt+R mientras tanto)
+  const fam = modalFamilia(cls), abierto = !m.classList.contains('hidden') && $('.dialog', m);
+  if (abierto && (m.dataset.familia || '') !== fam) {
+    const i = modalPila.map(c => c.familia).lastIndexOf(fam);
+    if (i >= 0) {  // volver a uno de debajo: los de encima se cierran
+      while (modalPila.length > i) {
+        const r = modalCerrarArriba();
+        r && r(false);
+        modalRecuperar(modalPila.pop());
+      }
+    } else {  // otro encima: el de abajo se guarda entero (sus nodos, su cleanup y su promesa)
+      modalPila.push({ el: abierto, cleanup: S.modalCleanup, resolve: modalResolve, familia: m.dataset.familia || '' });
+      abierto.remove();
+      S.modalCleanup = null;
+      modalResolve = null;
+    }
+  } else if (!abierto) modalPila.length = 0;
+  m.dataset.familia = fam;
   m.innerHTML = `<div class="dialog ${cls}">${html}</div>`;
   m.classList.remove('hidden');
   document.body.classList.toggle('aj-abierto', cls === 'aj');  // los avisos, arriba solo con Ajustes (su pie abajo)
@@ -2357,16 +2447,21 @@ function openModal(html, onOpen, cls = '') {
 }
 function closeModal(v) {
   cerrarSobre(false);
-  if (S.modalCleanup) { const f = S.modalCleanup; S.modalCleanup = null; f(); }
-  $('#modal').classList.add('hidden');
-  $('#modal').innerHTML = '';
-  const r = modalResolve; modalResolve = null;
+  const r = modalCerrarArriba(), m = $('#modal');
+  if (modalPila.length) {  // había otro debajo: vuelve, intacto
+    modalRecuperar(modalPila.pop());
+    ($('.dialog [autofocus]', m) || $('.dialog input, .dialog button.primary', m))?.focus();
+  } else {
+    m.classList.add('hidden');
+    m.innerHTML = '';
+    m.dataset.familia = '';
+  }
   r && r(v);
 }
 $('#modal').addEventListener('mousedown', e => { if (e.target.id === 'modal') closeModal(false); });
 /* Una confirmación encima de Ajustes, sin cerrarlo: lo escrito sigue en el formulario. Antes la confirmación ocupaba
-   el hueco de Ajustes y lo escrito se reponía al volver, un mecanismo que en cada revisión traía un fallo nuevo
-   (revisiones 5 a 10 de B2). Escape y un clic fuera la cierran a ella sola. */
+   el hueco de Ajustes y lo escrito se reponía al volver, un mecanismo que en cada cambio traía un fallo nuevo.
+   Escape y un clic fuera la cierran a ella sola. */
 let sobreResolve = null, sobreFoco = null;
 function abrirSobre(html, onOpen) {
   let m = $('#modalSobre');
@@ -2374,9 +2469,9 @@ function abrirSobre(html, onOpen) {
     m = document.createElement('div');
     m.id = 'modalSobre';
     m.className = 'modal sobre hidden';
-    // un clic fuera la cierra sin llevar el foco al cuerpo de la página (vuelve a donde estaba, revisión 11)
+    // un clic fuera la cierra sin llevar el foco al cuerpo de la página (vuelve a donde estaba)
     m.addEventListener('mousedown', e => { if (e.target === m) { e.preventDefault(); cerrarSobre(false); } });
-    // es modal de verdad: Tab y Mayús+Tab dan la vuelta dentro, y el foco no se va a lo de debajo (revisión 11: con
+    // es modal de verdad: Tab y Mayús+Tab dan la vuelta dentro, y el foco no se va a lo de debajo (con
     // Tab se llegaba a «Grabar» o a ⚙, detrás, y Enter sacaba de Ajustes sin preguntar)
     const enfocables = () => $$('button, [href], input, select, textarea', m).filter(x => !x.disabled && !x.hidden);
     m.addEventListener('keydown', e => {
@@ -2442,7 +2537,7 @@ async function linkFolder() {
     await refreshTree(true);
     toast(`🔗 <b>${esc(r.name)}</b> añadida a ${esc(APP_NAME)}: aparece arriba en Carpetas`);
     return r.rel;
-  } catch (err) { toast(esc(err.message), 'err'); return null; }
+  } catch (err) { toast(err, 'err'); return null; }
 }
 async function unlinkFolder(rel) {
   const f = S.folders.get(rel);
@@ -2454,7 +2549,7 @@ async function unlinkFolder(rel) {
     if ((S.route.path || '').startsWith(rel)) go('home', '');
     toast(`«${esc(nfc(f.name))}» ya no aparece en ${esc(APP_NAME)} (sus archivos siguen donde estaban)`);
     return true;
-  } catch (err) { toast(esc(err.message), 'err'); return false; }
+  } catch (err) { toast(err, 'err'); return false; }
 }
 function openMove(path) {
   const item = S.audios.get(path) || S.docs.get(path);
@@ -2475,7 +2570,7 @@ function openMove(path) {
       const name = prompt('Nombre de la nueva carpeta:');
       if (!name) return;
       try { const r = await api('/api/mkdir', { parent: dest, name }); await refreshTree(true); dest = r.path; $('#mvList', d).innerHTML = list(); $('#mvList .on', d)?.scrollIntoView({ block: 'nearest' }); }
-      catch (err) { toast(esc(err.message), 'err'); }
+      catch (err) { toast(err, 'err'); }
     };
     d.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'mvName') $('[data-m="ok"]', d).click(); });
     d.addEventListener('click', e => {
@@ -2496,7 +2591,7 @@ function openNewFolder(parent) {
       const name = $('#nfName', d).value.trim();
       if (!name) return;
       try { const r = await api('/api/mkdir', { parent, name }); closeModal(true); await refreshTree(true); S.exp.add(parent); saveExp(); go('f', r.path); }
-      catch (err) { toast(esc(err.message), 'err'); }
+      catch (err) { toast(err, 'err'); }
     };
     d.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
     d.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) b.dataset.m === 'ok' ? ok() : closeModal(false); });
@@ -2515,7 +2610,7 @@ function openRenameFolder(path) {
         closeModal(true);
         [...S.exp].forEach(p => { if (p === path || p.startsWith(path + '/')) { S.exp.delete(p); S.exp.add(r.path + p.slice(path.length)); } });
         saveExp(); await refreshTree(true); go('f', r.path, null, true);
-      } catch (err) { toast(esc(err.message), 'err'); }
+      } catch (err) { toast(err, 'err'); }
     };
     d.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
     d.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) b.dataset.m === 'ok' ? ok() : closeModal(false); });
@@ -2523,7 +2618,7 @@ function openRenameFolder(path) {
 }
 $('#btnNewFolder').onclick = () => openNewFolder(S.route.kind === 'f' ? S.route.path : '');
 
-/* Ajustes › Procesado (punto 37 del review, 14/11/2026): la tarjeta con lo que hay ahora, «Probar» y «Cambiar…». Las
+/* Ajustes › Procesado: la tarjeta con lo que hay ahora, «Probar» y «Cambiar…». Las
    tres opciones, con sus avisos largos, viven en el asistente: un solo camino para cambiar de opción (antes también
    había «Cambiar de opción aquí», con su «Aplicar ahora»). Debajo, solo lo que se ajusta de la opción que tienes, y se
    guarda al cambiarlo como el resto de Ajustes. pedido: la opción que pide el asistente («Revisar en Ajustes» con
@@ -2575,8 +2670,7 @@ function ajProcesadoHtml(pedido) {
 const lAyuda = api => 'El motor con el que empieza cada directo se elige en Procesado › Motores y se puede cambiar en mitad de la grabación desde la propia pantalla. '
   + (api ? 'En la nube el texto va unos 5–10 s por detrás; en local, unos 20–40 s. El repaso final tarda 1–2 min por hora de reunión (mientras tanto ves el texto del directo), gasta el doble de cupo del proveedor y no se hace si has corregido el texto a mano.'
     : 'En este PC el texto va unos 20–40 s por detrás de lo que se dice.');
-/* Ajustes › Aspecto › Tema (ronda del 29/11/2026: «todos con fondo negro o blanco dependiendo de las
-   preferencias de configuración»): la ventana y los tres avisos flotantes (aviso.py --aspecto, del servidor) siguen el
+/* Ajustes › Aspecto › Tema: la ventana y los tres avisos flotantes (aviso.py --aspecto, del servidor) siguen el
    mismo ajuste `tema`. «Como Windows» es el modo de las apps de Windows (Configuración › Personalización › Colores) */
 const TEMAS = [['windows', 'Como Windows'], ['claro', 'Claro'], ['oscuro', 'Oscuro']];
 function ajAspectoHtml() {
@@ -2596,15 +2690,15 @@ function aplicarTema(t) {
 /* Ajustes por secciones (07/11/2026, configurar.js). Todas las secciones están en el DOM; solo se ve la elegida.
    opts.sec: la que se abre (si no, la última vista). Se llama también como manejador de clic: un Event no trae .sec. */
 // (rediseño B2, 07/11/2026) por lo que se hace: «Al grabar» primero; las carpetas, en Proyectos; el idioma y las
-// instrucciones del resumen, en Resumen; Outlook y Teams, en Calendario y Teams; OBS, en Avanzado. (14/11/2026, punto 37)
+// instrucciones del resumen, en Resumen; Outlook y Teams, en Calendario y Teams; OBS, en Avanzado.
 // las listas de vocabulario, en su sección: Proyectos ocupaba 2,5 pantallas
 const AJ_SECS = [['algrabar', 'Al grabar'], ['proyectos', 'Proyectos'], ['vocabulario', 'Vocabulario'], ['procesado', 'Procesado'],
   ['resumen', 'Resumen'], ['calendario', 'Calendario y Teams'], ['voces', 'Voces'], ['aspecto', 'Aspecto'], ['avanzado', 'Avanzado'],
   ['ayuda', 'Ayuda']];
-/* Ajustes guarda cada control al cambiarlo (punto 12 del review, 14/11/2026: no quedaba claro si lo que se
+/* Ajustes guarda cada control al cambiarlo (no quedaba claro si lo que se
    configuraba era lo que realmente quedaba). Antes convivían cuatro formas: «Guardar» abajo, las filas de Proyectos y
-   Outlook al momento, y «Aplicar ahora» en Procesado; y el borrador de lo escrito sin guardar dio fallos en tres
-   revisiones seguidas. Ahora no hay borrador: lo que se ve es lo guardado, con «Guardado ✓» junto a cada control. La
+   Outlook al momento, y «Aplicar ahora» en Procesado; y el borrador de lo escrito sin guardar dio fallos una y
+   otra vez. Ahora no hay borrador: lo que se ve es lo guardado, con «Guardado ✓» junto a cada control. La
    única excepción es cambiar de opción en Procesado (descarga modelos o manda datos fuera): se hace en el asistente.
    AJ_GUARDA: el id de cada control y lo que manda a /api/settings (solo esa parte: el servidor guarda lo que llega).
    null = no se guarda (y vuelve a lo guardado). */
@@ -2617,7 +2711,7 @@ const AJ_GUARDA = {
   agMic: el => ({ rec_mic: el.value }),
   agSys: el => ({ rec_sys: el.value }),
   agDirecto: el => ({ rec_directo: el.checked }),
-  agAudio: el => ({ audio_defecto: el.value }),  // punto 13: el de serie de las reuniones nuevas
+  agAudio: el => ({ audio_defecto: el.value }),  // el de serie de las reuniones nuevas
   lMeet: el => ({ meeting_detect: el.checked }),
   agParar: el => ({ parar_al_colgar: el.checked }),  // fin de llamada → fin de grabación (cuenta atrás de 30 s)
   aTema: el => ({ tema: el.value }),  // la ventana y los avisos flotantes: Como Windows / Claro / Oscuro (aplicarTema)
@@ -2762,7 +2856,7 @@ function openSettings(opts) {
     d.irSec = irSec;
     document.body.classList.add('aj-abierto');
     // el foco, dentro del diálogo (no en ⚙). Tras repintar (otra ventana guardó), donde estaba, con lo seleccionado:
-    // si no, lo que se siguiera tecleando se perdía (revisión 1 de ajustes-uno, P2-1)
+    // si no, lo que se siguiera tecleando se perdía
     const foco = opts && typeof opts === 'object' ? opts.foco : null;
     setTimeout(() => {
       const f = foco && $('#' + CSS.escape(foco.id), d);
@@ -2776,7 +2870,7 @@ function openSettings(opts) {
       e.preventDefault();
       irSec(x.dataset.sec || x.dataset.secIr);
       // desde un enlace de dentro (el origen de una línea del plan, «Proyectos»…), el foco a su sección en el menú: si
-      // no, con el teclado caía en el cuerpo de la página, fuera del diálogo (revisión 2 de B2)
+      // no, con el teclado caía en el cuerpo de la página, fuera del diálogo
       if (x.dataset.secIr) $(`.aj-nav [data-sec="${x.dataset.secIr}"]`, d)?.focus();
     });
 
@@ -2791,7 +2885,7 @@ function openSettings(opts) {
       else el.value = el.dataset.guardado;
     };
     // la marca, junto al control y fuera de su <label> (si no, entraba en el nombre de la casilla para un lector de
-    // pantalla); con dos desplegables en una fila (micro y audio del PC), al final de la fila (revisión 1, P2-6/P2-10)
+    // pantalla); con dos desplegables en una fila (micro y audio del PC), al final de la fila
     const marcaDe = el => {
       if (ESP[el.id]) return ESP[el.id].marca();
       if (el._ajMarca && el._ajMarca.isConnected) return el._ajMarca;
@@ -2803,7 +2897,7 @@ function openSettings(opts) {
       else el.after(s);
       return (el._ajMarca = s);
     };
-    // detalle: el texto técnico de un 500 que vio api(), al pasar por encima de «No se ha guardado: Algo ha fallado…» (punto 11)
+    // detalle: el texto técnico de un 500 que vio api(), al pasar por encima de «No se ha guardado: Algo ha fallado…»
     const marcar = (el, estado, txt = '', detalle = '') => {
       if (!document.body.contains(el)) return;
       const m = marcaDe(el);
@@ -2818,9 +2912,9 @@ function openSettings(opts) {
     const pend = new Set(), textos = new Map();  // textos: el temporizador de lo que se está escribiendo
     let enVuelo = null, guardados = 0, refrescar = '';  // refrescar: repintar al terminar (con su aviso, si es un texto)
     // el config_rev de lo que enseña este Ajustes (al abrir y tras cada guardado suyo). No el de S.config: lo ponen al
-    // día otras cosas con Ajustes abierto (una carpeta vinculada, una fila de Proyectos) sin repintarlo (P2-3)
+    // día otras cosas con Ajustes abierto (una carpeta vinculada, una fila de Proyectos) sin repintarlo
     let rev = S.config.config_rev;
-    // lo escrito que no se pudo guardar: se vuelve a intentar en el siguiente guardado y al cerrar (revisión 2, P2-3)
+    // lo escrito que no se pudo guardar: se vuelve a intentar en el siguiente guardado y al cerrar
     const fallidos = new Set();
     const ajeno = () => !document.body.contains(d);
     const mandar = () => enVuelo || (enVuelo = (async () => {
@@ -2837,7 +2931,7 @@ function openSettings(opts) {
           const p = patchDe(el);
           if (!p) {
             // vacío (o no vale) mientras se escribe: se deja como está; al salir de la casilla, vuelve y se dice. Antes
-            // volvía solo a los 0,7 s y lo que se tecleaba después quedaba pegado al valor viejo (revisión 1, P1-3)
+            // volvía solo a los 0,7 s y lo que se tecleaba después quedaba pegado al valor viejo
             if (document.activeElement === el && !ajeno()) { marcar(el, 'nada'); continue; }
             volver(el);
             marcar(el, 'err', 'no puede quedar vacío; sigue el de antes');
@@ -2866,8 +2960,8 @@ function openSettings(opts) {
             const ajustado = norm != null && !visto && norm !== String(v).trim();
             marcar(el, 'ok', !ajustado ? '' : el.type === 'number' ? `Guardado como «${norm}» ✓` : 'Guardado, recortado ✓');
           });
-          // la tarjeta de Procesado, con lo que se acaba de guardar (modelo, motor…): antes seguía con lo de antes (P1-1).
-          // Solo su texto: con los botones, un clic en «Cambiar…» justo entonces se perdía (revisión 2, P2-2)
+          // la tarjeta de Procesado, con lo que se acaba de guardar (modelo, motor…): antes seguía con lo de antes.
+          // Solo su texto: con los botones, un clic en «Cambiar…» justo entonces se perdía
           const txt = $('.cfg-estado .cfg-txt', d);
           if (txt) {
             const tmp = document.createElement('div');
@@ -2879,7 +2973,7 @@ function openSettings(opts) {
           d.ajTrasGuardar?.(cuerpo);
         } catch (err) {
           // lo elegido vuelve a lo guardado; lo escrito se queda, con su error (un fallo pasajero no borra un texto
-          // largo: se vuelve a intentar al cambiarlo, revisión 1, P2-4). Si no está a la vista, también arriba
+          // largo: se vuelve a intentar al cambiarlo). Si no está a la vista, también arriba
           let oculto = ajeno();
           van.forEach(([el]) => {
             if (pend.has(el) || textos.has(el)) return;
@@ -2943,7 +3037,7 @@ function openSettings(opts) {
       window.removeEventListener('focus', mirarOtroCambio);
       const top = $('.aj-main', d).scrollTop, a = document.activeElement;
       const foco = a?.id && d.contains(a) ? { id: a.id, a: a.selectionStart ?? null, b: a.selectionEnd ?? null } : null;
-      openSettings({ sec: S.ajSec, proc: pedido, foco });  // con la opción pedida, si la había (P2-2)
+      openSettings({ sec: S.ajSec, proc: pedido, foco });  // con la opción pedida, si la había
       const nd = $('#modal .dialog.aj');
       if (nd) $('.aj-main', nd).scrollTop = top;
       if (msg) toast(msg);
@@ -3007,7 +3101,7 @@ function openSettings(opts) {
       } catch (err) { res.innerHTML = `<span style="color:var(--err)">✖ ${esc(err.message)}</span> <span class="muted">(tras ${seg()} s)</span>`; }
       finally { clearInterval(timer); btn.disabled = false; }
     };
-    $('#aDatos', d).onclick = () => api('/api/acerca/abrir', { que: 'datos' }).catch(e => toast(esc(e.message), 'err'));
+    $('#aDatos', d).onclick = () => api('/api/acerca/abrir', { que: 'datos' }).catch(e => toast(e, 'err'));
     $('#aRepo', d).onclick = e => { e.preventDefault(); api('/api/acerca/abrir', { que: 'repo' }).catch(() => window.open(ac.repo, '_blank')); };
     $('#aDonar', d).onclick = e => { e.preventDefault(); if (ac.donar) api('/api/acerca/abrir', { que: 'donar' }).catch(() => window.open(ac.donar, '_blank')); };
     const cafe = $('#ajCafe', d);
@@ -3015,7 +3109,7 @@ function openSettings(opts) {
     const tenca = $('#aTenca', d);
     if (tenca) tenca.onclick = e => { e.preventDefault(); api('/api/acerca/abrir', { que: 'tenca' }).catch(() => window.open(ac.tenca, '_blank')); };
     $('#aDiag', d).onclick = async () => {
-      try { const r = await api('/api/diagnostico'); await copy(r.texto, 'Diagnóstico copiado: revísalo antes de pegarlo donde pidas ayuda'); } catch (e) { toast(esc(e.message), 'err'); }
+      try { const r = await api('/api/diagnostico'); await copy(r.texto, 'Diagnóstico copiado: revísalo antes de pegarlo donde pidas ayuda'); } catch (e) { toast(e, 'err'); }
     };
     $('#aVersion', d).onclick = () => buscarVersion(d);
     const autoLocal = $('#sAutoLocal', d);
@@ -3057,7 +3151,7 @@ function openSettings(opts) {
       // las dos cosas llegan como «change» de las filas
       dk.addEventListener('change', () => pedirGuardar(dk));
       // tras guardar, las claves nuevas vuelven enmascaradas: solo se rehacen las filas (repintar Ajustes entero se
-      // comía el clic con el que se salió de la casilla y llevaba el foco al menú, revisión 1, P1-2). No mientras se
+      // comía el clic con el que se salió de la casilla y llevaba el foco al menú). No mientras se
       // escribe otra
       d.ajTrasGuardar = cuerpo => {
         const a = document.activeElement;  // no mientras se escribe otra clave (una casilla nueva, aún sin guardar)
@@ -3113,7 +3207,7 @@ function openSettings(opts) {
     };
     d.ajPintarListas = drawVocab;
     loadVocab(S.config.language ?? 'es-en').then(drawVocab);
-    // cuánto cabe en el vocabulario de las reuniones sin proyecto, desde que se abre y al escribir (punto 11)
+    // cuánto cabe en el vocabulario de las reuniones sin proyecto, desde que se abre y al escribir
     const genTxt = $('#sPrompt', d), genFit = $('#sPromptFit', d);
     if (genTxt && genFit) {
       let espera = null;
@@ -3146,7 +3240,7 @@ function openSettings(opts) {
       if (ed) d.ajAntesDeSalir().then(() => openVocabEditor(S.vocab.find(v => v.id === ed.dataset.vedit)));
       if (nw) d.ajAntesDeSalir().then(() => openVocabEditor(null, openSettings, nw.dataset.vnew));
       const rev = r ? r.dataset.vdir : vo ? vo.dataset.vopen : null;
-      if (rev != null) api('/api/reveal', { path: rev }).catch(err => toast(esc(err.message), 'err'));
+      if (rev != null) api('/api/reveal', { path: rev }).catch(err => toast(err, 'err'));
     });
     $('#xExport', d).onclick = async () => {
       const res = $('#xRes', d);
@@ -3170,7 +3264,7 @@ async function confirmShutdown() {
   // desde Ajustes, la confirmación va encima: al cancelar, Ajustes sigue ahí, con lo escrito
   if (!ok) return;
   try { await api('/api/apagar', {}); shutdownScreen(); }
-  catch (err) { toast(esc(err.message), 'err'); }
+  catch (err) { toast(err, 'err'); }
 }
 /* La ventana propia (window.py) llama a esto al pulsar la X: la app sigue en segundo plano. Devuelve 'handled' si la
    pagina se encarga de pedir /api/ocultar (tras el aviso, la primera vez); si no, window.py oculta por su cuenta. */
@@ -3200,40 +3294,70 @@ function shutdownScreen() {
     <h2 style="margin:16px 0 8px">${esc(APP_NAME)} se ha apagado</h2><p class="muted">Cierra esta ventana. Para volver a usar ${esc(APP_NAME)}, ábrela con el acceso directo del escritorio.</p></div>`;
 }
 
-/* Avisos (review del 14/11/2026, punto 11). Los de error no caducan: se cierran con ✕ (a los 9 s no daba tiempo a leer
+/* Avisos. Los de error no caducan: se cierran con ✕ (a los 9 s no daba tiempo a leer
    una frase de explicar.py) y quedan en «Avisos», en la Cola, para releerlos. Un clic en el texto hace lo suyo (abrir
    la reunión, si lo tiene) y lo cierra; en un botón de dentro (el de explicar.py) o en «Detalle», solo lo de ese botón;
    con un diálogo abierto, no abre nada detrás de él.
    Van en pila: a la vista solo el último, y los de antes detrás de «N avisos más · Ver en la Cola»; al cerrar el de la
-   vista sale el anterior. Así no tapan la página (revisión 1, P1-3: tres a la vez tapaban botones de Hoy y de
+   vista sale el anterior. Así no tapan la página (tres a la vez tapaban botones de Hoy y de
    Ajustes). El mismo aviso otra vez no se apila: queda el último.
    keep === true: tampoco caduca, siempre a la vista y fuera de la pila, y cualquier clic, ✕ incluida, hace lo suyo y
    lo cierra (la grabación cortada: su clic es «visto»; «quedan N min de disco»…). keep === false: un error que sí se
-   va solo, a los 9 s. Los demás avisos, a los 4 s. */
+   va solo, a los 9 s. Los demás avisos, a los 4 s.
+   estado === true: un error que dice cómo están las cosas y se vuelve a anunciar en cada carga («settings.json estaba
+   dañado»): en «Avisos» sale una vez, como los keep, y no «N veces».
+   «Tenca no responde» de una acción con el latido sano (el servidor contesta: fue esa petición) se va solo; si el
+   latido falló, se va al volver a responder (renderLatido), no antes de AVISO_LEER_MS. */
 const TOAST_X = '<button type="button" class="toast-x" aria-label="Cerrar este aviso" title="Cerrar">✕</button>';
-const PILA_MAX = 10, AVISOS_MAX = 20, AVISOS_CLAVE = 'tenca.avisos';
+const PILA_MAX = 10, AVISOS_MAX = 20, AVISOS_CLAVE = 'tenca.avisos', AVISO_LEER_MS = 5000;
 function avisosLista() {
   if (!S.avisos) { try { S.avisos = JSON.parse(sessionStorage.getItem(AVISOS_CLAVE) || '[]'); } catch { S.avisos = []; } }
   return S.avisos;
 }
 /* estado: un aviso de los que no caducan (keep: la grabación cortada, el disco…), que se vuelve a anunciar al recargar
-   la página; si ya está en la lista, no se apunta otra vez (revisiones 1 y 2, P2-6 y P2-2). Lo demás que se repite
-   seguido suma «N veces» */
+   la página; si ya está en la lista, no se apunta otra vez. Si vuelve en la misma
+   carga (el disco en otra grabación, otro «sigue sin responder»), pasa arriba con la hora de ahora, sin sumar. Lo
+   demás que se repite seguido suma «N veces» */
+const avisosDeEstaCarga = new Set();
 function apuntarAviso(html, estado) {
   const l = avisosLista(), u = l[l.length - 1], t = Date.now();
-  if (estado && l.some(x => x.html === html)) return;
+  if (estado) {
+    const i = l.findIndex(x => x.html === html), otraVez = avisosDeEstaCarga.has(html);
+    avisosDeEstaCarga.add(html);
+    if (i >= 0 && !otraVez) return;  // el mismo, anunciado otra vez al recargar
+    if (i >= 0) { const [x] = l.splice(i, 1); x.t = t; l.push(x); return guardarAvisos(l); }
+  }
   if (u && u.html === html) { u.t = t; u.n = (u.n || 1) + 1; } else l.push({ html, t });
+  guardarAvisos(l);
+}
+/* un aviso que cambia de texto (un corte que pasa de «Intentando seguir…» a lo que pasó): el de ahora, con su hora */
+function cambiarAviso(viejo, nuevo) {
+  const l = avisosLista(), i = l.findIndex(x => x.html === viejo);
+  if (i < 0) return;
+  const [x] = l.splice(i, 1);
+  if (!l.some(y => y.html === nuevo)) l.push(Object.assign(x, { html: nuevo, t: Date.now() }));
+  avisosDeEstaCarga.add(nuevo);
+  guardarAvisos(l);
+}
+function guardarAvisos(l) {
   S.avisos = l.slice(-AVISOS_MAX);
   try { sessionStorage.setItem(AVISOS_CLAVE, JSON.stringify(S.avisos)); } catch { /* sin almacenamiento */ }
   if (!$('#jobsPanel').classList.contains('hidden')) renderJobsPanel();
 }
 /* El texto técnico del último 500 que vio api(), plegado en «Detalle», para el aviso que dice su frase justo después (el
-   catch de esa petición). Pasados 5 s, o ya contado, no se pega a otro aviso. */
+   catch de esa petición). Pasados 5 s, o ya contado, no se pega a otro aviso. Es el plan B: el aviso que recibe el
+   error (toast(err, 'err')) lleva el «Detalle» de ESE error, aunque haya llegado otro 500 después. */
 function detalleInternoHtml(html) {
   const f = falloInternoUltimo;
   if (!f || Date.now() - f.t > 5000 || !html.includes(esc(f.frase))) return '';
   falloInternoUltimo = null;
-  return `<details class="toast-det"><summary>Detalle</summary><div class="toast-tec">${esc(f.detalle)}</div></details>`;
+  return detalleHtml({ interno: true, detalle: f.detalle });
+}
+/* Lo mismo para lo que pinta la frase de un error fuera de un aviso («Ahora» de Hoy, la tarjeta de subir…): con un
+   500 (err.interno), su texto técnico plegado en «Detalle»; si no, nada */
+function detalleHtml(err) {
+  return err && err.interno && err.detalle
+    ? `<details class="toast-det"><summary>Detalle</summary><div class="toast-tec">${esc(err.detalle)}</div></details>` : '';
 }
 function abrirCola() {
   const p = $('#jobsPanel');
@@ -3258,13 +3382,23 @@ function pilaOrden() {
   mas.textContent = `${n} ${n === 1 ? 'aviso más' : 'avisos más'} · Ver en la Cola`;
   pila[pila.length - 1].before(mas);
 }
-function toast(html, kind = '', onclick, keep) {
-  const err = kind === 'err', fijo = keep === true || (err && keep !== false), box = $('#toasts');
-  if (err) { html += detalleInternoHtml(html); apuntarAviso(html, keep === true); }
+function toast(html, kind = '', onclick, keep, estado) {
+  const err = kind === 'err';
+  let det = null;  // toast(error, 'err'): su frase y, si es un 500, su «Detalle» (no el del último que llegó)
+  if (typeof html !== 'string') {
+    const e = html;
+    html = esc((e && e.message) || String(e));
+    det = detalleHtml(e);
+    if (falloInternoUltimo && falloInternoUltimo.err === e) falloInternoUltimo = null;  // ya contado
+  }
+  if (err && keep === undefined && !S.latido.fallos && html.startsWith(esc(`${APP_NAME} no responde`))) keep = false;
+  const fijo = keep === true || (err && keep !== false), box = $('#toasts');
+  if (err) { html += det ?? detalleInternoHtml(html); apuntarAviso(html, keep === true || estado === true); }
   if (fijo) $$('.toast.fijo', box).forEach(t => { if (t.dataset.k === html) t.remove(); });
   const el = document.createElement('div');
   el.className = 'toast ' + kind + (fijo ? ' fijo' : '') + (keep === true ? ' keep' : fijo ? ' pila' : '');
   el.dataset.k = html;
+  el.dataset.t = Date.now();
   el.innerHTML = html + (fijo ? TOAST_X : '');
   const quitar = () => { el.remove(); if (fijo) pilaOrden(); };
   el.onclick = e => {
@@ -3272,7 +3406,7 @@ function toast(html, kind = '', onclick, keep) {
     if (keep !== true && x) return quitar();
     if (keep !== true && e.target.closest('button, a, summary, details, input, select, textarea')) return;
     // con un diálogo encima no se abre nada detrás (el clic iba a lo tapado): el aviso con destino se queda para
-    // después; el que no tiene, se cierra como siempre (revisión 2, P2-1)
+    // después; el que no tiene, se cierra como siempre
     if (keep !== true && !$('#modal').classList.contains('hidden')) return onclick && fijo ? undefined : quitar();
     onclick && onclick();
     quitar();
@@ -3391,7 +3525,7 @@ function avisoError(msg) {
 window.addEventListener('error', e => avisoError(e.message || (e.error && e.error.message)));
 window.addEventListener('unhandledrejection', e => {
   const r = e.reason;  // un fallo de api() sin catch ya es una frase para ti («Tenca no responde», «Algo ha fallado…»)
-  if (r && (r.interno || r.noResponde)) return toast(esc(r.message), 'err');
+  if (r && (r.interno || r.noResponde)) return toast(r, 'err');
   avisoError((r && r.message) || r);
 });
 
@@ -3406,7 +3540,7 @@ async function init() {
     setConfig(await api('/api/config'));
     clearInterval(lento);
     if (otraVersion(S.config)) { main.innerHTML = otraVersionHtml(S.config); return; }
-    if (S.config.settings_broken) toast(settingsBrokenHtml(S.config.settings_broken), 'err', openSettings);
+    if (S.config.settings_broken) toast(settingsBrokenHtml(S.config.settings_broken), 'err', openSettings, undefined, true);
     const r = await api('/api/tree');
     S.version = r.version;
     indexTree(r.tree);
@@ -3427,7 +3561,7 @@ addEventListener('DOMContentLoaded', init);  // tras cargar tambien notas.js
 export {
   $, $$, aDate, AJ_GUARDA, allAudios, api, APP_NAME, ask, audio, avisoOutlookHtml, avisoResumenLocalHtml, avisosLista,
   clockNow,
-  closeModal, copy, copyRich, DIA, enc, errorInterno, esc, estDuration, flatFolders, fmtClock, fmtDur, fmtSize, fold,
+  closeModal, copy, copyRich, detalleHtml, DIA, enc, errorInterno, esc, estDuration, flatFolders, fmtClock, fmtDur, fmtSize, fold,
   folderName, folderOpts, foldMap, franja, fullTitle, go, hlTerms, href, I, isActive, isLive, jobFor, LANGS,
   langSelect, lastJobFor, lastTxJobFor, linkFolder, liveAudios, liveBanner, liveFit, liveJob, loadAudio,
   loadTranscript, longTitle, main, md, MES, nfc, nodeName, onWindowClosing, openModal, openNewFolder, openRec,

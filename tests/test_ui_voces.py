@@ -126,6 +126,26 @@ class VocesEnNavegadorTests(unittest.TestCase):
     def chip(self, pg, h):
         return pg.inner_text(f"#txBody .spk[data-spk='{h}']")
 
+    def test_modelo_en_uso_en_ajustes(self):
+        """Un modelo de voces que no se puede cambiar porque está abierto (en Windows, mientras se graba con «Quién
+        habla»): Ajustes › Voces lo dice con su texto, y «Reintentar»."""
+        ctx = nuevo_contexto(self.browser, bypass_csp=True)
+        self.addCleanup(ctx.close)
+        pg = ctx.new_page()
+        errores = []
+        pg.on("pageerror", lambda e: errores.append(f"pageerror: {e}"))
+        estado = {"enabled": True, "available": True, "personas": [],
+                  "models": {"ready": False, "downloading": False, "error": voices.EN_USO}}
+        pg.route("**/api/voces", lambda r: r.fulfill(json=estado))
+        pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
+        pg.wait_for_selector("#main h1", timeout=15000)
+        pg.click("#btnSettings")
+        pg.wait_for_function("document.querySelector('#vzModels')?.innerText.includes('está en uso')", timeout=10000)
+        self.assertEqual(pg.evaluate("document.querySelector('#vzModels').textContent.trim()"),
+                         f"✖ No se pudieron descargar los modelos: {voices.EN_USO} Reintentar")
+        self.assertEqual(pg.locator("#vzRetry").count(), 1)
+        self.assertEqual(errores, [])
+
     def test_nombrar_al_tu_equivocado(self):
         rel = self.reunion("R nombre")
         pg, errores, red = self.abrir(rel)
@@ -158,8 +178,8 @@ class VocesEnNavegadorTests(unittest.TestCase):
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     def test_es_el_mismo_que(self):
-        """«Es el mismo que…»: la app partio una voz en dos hablantes y se juntan desde la etiqueta (la
-        revision de la integracion del 08/11/2026 vio que ningun test pulsaba el desplegable)."""
+        """«Es el mismo que…»: la app partio una voz en dos hablantes y se juntan desde la etiqueta (antes
+        ningun test pulsaba el desplegable)."""
         nombre = "R unir"
         base = os.path.join(self.root, nombre)
         with open(base + ".wav", "wb") as f:
@@ -186,7 +206,7 @@ class VocesEnNavegadorTests(unittest.TestCase):
 
     def test_fusionar_que_falla_repinta(self):
         """«Fusionar con…» que falla (una reunion abierta en otro programa): aviso de error y el cuadro se repinta con
-        los hablantes releidos (parte de las reuniones puede haber cambiado; revision de la integracion del 08/11)."""
+        los hablantes releidos (parte de las reuniones puede haber cambiado)."""
         rel = self.reunion("R fusionar")
         ana = self.api("/api/voces/persona", {"nombre": "Ana Fusión"})["id"]
         luis = self.api("/api/voces/persona", {"nombre": "Luis Fusión"})["id"]
@@ -235,7 +255,7 @@ class VocesEnNavegadorTests(unittest.TestCase):
         return nombre + ".wav"
 
     def test_quien_habla_embebido(self):
-        """B8 (punto 21 del review: embebido, sin abrir otra ventana): «Ponles nombre» lleva al bloque «Quién habla»
+        """B8 (embebido, sin abrir otra ventana): «Ponles nombre» lleva al bloque «Quién habla»
         de la página, con todas las voces por tiempo hablado, los asistentes de la cita como sugerencia, «Recordar»
         solo con consentimiento y «Son la misma persona» con varias a la vez. Escape
         cierra el globo de una etiqueta."""
@@ -329,7 +349,7 @@ class VocesEnNavegadorTests(unittest.TestCase):
         return pg, errores, red
 
     def test_juntar_no_deja_ninguna_marcada(self):
-        """Revisión 2, N1: tras «Son la misma persona», la voz que queda seguía marcada y la siguiente unión se la
+        """Tras «Son la misma persona», la voz que queda seguía marcada y la siguiente unión se la
         llevaba también (sin deshacer)."""
         rel = self.nueva("R juntar", {"h1": 50.0, "h2": 40.0, "h3": 30.0, "h4": 20.0, "h5": 10.0})
         pg, errores, red = self.bloque(rel)
@@ -351,8 +371,8 @@ class VocesEnNavegadorTests(unittest.TestCase):
         self.assertEqual(self.limpio(errores, red), ([], []))
 
     def test_consentimiento_y_borrador(self):
-        """Revisión 2: el consentimiento no se queda marcado para la siguiente persona tras guardar con «Recordar»
-        (N4), y un refresco de trabajos mientras se vuelven a leer las voces no quita el bloque ni lo escrito (N6)."""
+        """El consentimiento no se queda marcado para la siguiente persona tras guardar con «Recordar»,
+        y un refresco de trabajos mientras se vuelven a leer las voces no quita el bloque ni lo escrito."""
         rel = self.nueva("R consiento", {"h1": 20.0, "h2": 10.0, "h3": 5.0})
         enviados = []
 
@@ -376,13 +396,13 @@ class VocesEnNavegadorTests(unittest.TestCase):
         pg.click(fila.format("h2") + "[data-qh-guardar]")
         pg.wait_for_function("document.querySelector('#toasts').textContent.includes('consentimiento')", timeout=5000)
         self.assertEqual(len(enviados), 1)
-        # N6: S.spk a null (se están releyendo las voces) y llega un refresco de la barra
+        # S.spk a null (se están releyendo las voces) y llega un refresco de la barra
         pg.uncheck(fila.format("h2") + "[data-qh-rec]")
         pg.fill(fila.format("h3") + "[data-qh-nombre]", "Borrador")
         pg.evaluate("() => { document.activeElement.blur(); S.spk = null; renderVoicesBar(curAudio()); }")
         self.assertTrue(pg.is_visible("#qhBloque"))
         self.assertEqual(pg.input_value(fila.format("h3") + "[data-qh-nombre]"), "Borrador")
-        # y al llegar las voces se repinta (sin `sucio`, como tras guardar) con lo escrito (revisión 3, N10)
+        # y al llegar las voces se repinta (sin `sucio`, como tras guardar) con lo escrito
         pg.evaluate("() => { const b = document.querySelector('#qhBloque'); b.dataset.viejo = '1'; "
                     "delete b.dataset.sucio; return loadSpeakers(curAudio()); }")
         pg.wait_for_function("(b => b && !b.dataset.viejo)(document.querySelector('#qhBloque'))", timeout=5000)
@@ -394,7 +414,7 @@ class VocesEnNavegadorTests(unittest.TestCase):
         """«Oír»: la muestra la da el servidor (/api/hablantes/muestra, de los tramos del sidecar), también sin la
         transcripción. Sin él (una respuesta que no llega), la frase más larga de la transcripción: si aún no ha
         llegado lo dice (no que falte el .srt; era el fallo de ui-smoke en la CI). Pulsar otra frase mientras suena la
-        muestra no la pausa (revisión 2, N5)."""
+        muestra no la pausa."""
         nombre = "R oir"
         base = os.path.join(self.root, nombre)
         with open(base + ".wav", "wb") as f:
@@ -467,7 +487,7 @@ class VocesEnNavegadorTests(unittest.TestCase):
                              arg=rel, timeout=15000)
 
     def test_detalles_del_proyecto_no_se_quedan_para_todas(self):
-        """Revisión 2, N2: abrir «Detalles» desde el proyecto de la cabecera lo abre en esa reunión; el primer repintado
+        """Abrir «Detalles» desde el proyecto de la cabecera lo abre en esa reunión; el primer repintado
         (Chromium lanza `toggle` al pintar un <details open>) lo guardaba para todas. Y plegarlo a mano después de
         ese clic se ignoraba."""
         una = self.nueva("R det una", {"h1": 10.0})
@@ -496,7 +516,7 @@ class VocesEnNavegadorTests(unittest.TestCase):
         self.assertFalse(pg.evaluate(abierto))
         self.ir(pg, una)
         self.assertFalse(pg.evaluate(abierto))
-        # con el teclado en su título también se recuerda; Espacio no pone a sonar la reunión (revisión 3, N9)
+        # con el teclado en su título también se recuerda; Espacio no pone a sonar la reunión
         pg.focus("#aHead .pdet summary")
         pg.keyboard.press("Enter")
         self.assertEqual(pg.evaluate(guardado), "1")
@@ -507,9 +527,9 @@ class VocesEnNavegadorTests(unittest.TestCase):
         self.assertEqual(errores, [])
 
     def test_lateral_con_teclado_no_quita_el_foco(self):
-        """Revisión 2, N3: en ancha, abrir el lateral con Ctrl+\\ llevaba el foco a «Hoy» y lo que escribías en Notas
+        """En ancha, abrir el lateral con Ctrl+\\ llevaba el foco a «Hoy» y lo que escribías en Notas
         acababa navegando. En estrecha (se abre encima) el foco entra en el lateral y vuelve a donde estaba al
-        cerrarlo, con Escape o con Ctrl+\\ (N8: se quedaba en <body>)."""
+        cerrarlo, con Escape o con Ctrl+\\ (se quedaba en <body>)."""
         for w, h in ((1280, 800), (900, 600)):
             rel = self.nueva(f"R lateral {w}", {"h1": 10.0})  # cada una con sus notas
             pg, errores = self.pagina(rel, w, h)
@@ -537,7 +557,7 @@ class VocesEnNavegadorTests(unittest.TestCase):
                     self.assertTrue(pg.evaluate(en_notas), cerrar)  # y vuelve a las notas
                 pg.keyboard.type("cd")
                 self.assertEqual(pg.evaluate("document.querySelector('#aNotes .nt').textContent"), "abcd")
-                # encima, un clic en la reunión en la que ya estás (no cambia la ruta) también lo cierra (N8)
+                # encima, un clic en la reunión en la que ya estás (no cambia la ruta) también lo cierra
                 pg.click("#btnSide")
                 self.assertIn("lat-sobre", pg.evaluate("document.body.className"))
                 pg.click(f"#tree .trow[data-audio='{rel}']")
@@ -545,7 +565,7 @@ class VocesEnNavegadorTests(unittest.TestCase):
             self.assertEqual(errores, [])
 
     def test_pagina_de_la_reunion_compacta(self):
-        """B5 (puntos 13 y 22 del review): el resumen se ve sin bajar a 1500×920 y a 900×600 (antes, y = 805 y 932);
+        """El resumen se ve sin bajar a 1500×920 y a 900×600 (antes, y = 805 y 932);
         lo poco usado en «⋯»; «Detalles» plegado; resumen y transcripción lado a lado con ancho; el aviso dice quién
         hizo el resumen y cuándo; el lateral se pliega solo por debajo de 1.000 px y con Ctrl+\\."""
         resumen = ("---\nmodelo: claude-sonnet-4-5\ngenerado: 2026-11-12 16:09\n---\n\n## Resumen\nPrimera línea del "

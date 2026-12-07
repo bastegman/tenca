@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Directo en la nube, arreglos de la auditoria final (P1-05, P1-14, P1-15, P1-16, P2-09 y P2-18 a P2-25).
+"""Directo en la nube, arreglos de la auditoria final.
 
 Claves adicionales por proveedor, ponerse al dia sin mandar nunca mas de 25 MB, el modelo del directo con una pasarela
 propia, trozos que fallan sin tumbar la sesion, el repaso final al cancelar o apagar, claves no validas, respuestas 200
@@ -136,7 +136,7 @@ def run_session(spans, total, latency=0.8, remaining=None, translate=False, fail
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-# ----------------------------------------------------------------------------- P1-05: claves de un proveedor
+# ----------------------------------------------------------------------------- claves de un proveedor
 
 class ClavesPorProveedorTests(unittest.TestCase):
     def test_las_de_groq_no_salen_hacia_azure(self):
@@ -272,7 +272,7 @@ class InterfazJsTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
 
-    def test_dice_de_quien_son_las_claves(self):  # P1-05
+    def test_dice_de_quien_son_las_claves(self):
         out = self.run_js("console.log(directoOwnerText('azure', {groq: [{mask: 'gsk_…0000', value: ''}, "
                           "{mask: '', value: 'gsk_nueva'}], azure: [], openai: [{mask: '', value: '  '}]}))")
         self.assertIn("Estas claves son solo de Azure OpenAI", out)
@@ -280,7 +280,7 @@ class InterfazJsTests(unittest.TestCase):
         self.assertIn("Tienes 2 claves adicionales de Groq: se conservan y solo se usan con Groq", out)
         self.assertNotIn("de OpenAI", out)  # una fila vacia no cuenta
 
-    def test_traduccion_con_el_modelo_y_el_proveedor_reales(self):  # P2-24
+    def test_traduccion_con_el_modelo_y_el_proveedor_reales(self):
         out = self.run_js("console.log([directoTradLabel({translate_model: 'openai/gpt-oss-20b', provider: 'Groq'}), "
                           "directoTradLabel({translate_model: 'gpt-4o-mini', provider: 'OpenAI'}), "
                           "JSON.stringify(directoTradLabel({translate_model: null, provider: 'Azure OpenAI'}))]"
@@ -289,7 +289,7 @@ class InterfazJsTests(unittest.TestCase):
 
 
 class InterfazTextosTests(unittest.TestCase):
-    def test_claves_y_modelo_por_proveedor(self):  # P1-05 y P1-15
+    def test_claves_y_modelo_por_proveedor(self):
         js = read("directo.js")
         self.assertIn("extra_keys_by", js)  # cada proveedor, sus claves
         self.assertIn("directoOwnerText(cur, state)", js)
@@ -297,7 +297,7 @@ class InterfazTextosTests(unittest.TestCase):
         self.assertIn('id="cLiveModelCustom"', js)  # «Otra (compatible)»: su modelo del directo
         self.assertIn("out.live_model_custom", js)
 
-    def test_traduccion_sin_groq_fijo_y_apagada_sin_chat(self):  # P2-24
+    def test_traduccion_sin_groq_fijo_y_apagada_sin_chat(self):
         js = read("directo.js")
         self.assertNotIn("con gpt-oss-20b en Groq.", js)  # ni en el title de la casilla
         self.assertNotIn('<span class="muted">gpt-oss-20b en Groq', js)  # ni en la cabecera de la columna
@@ -305,14 +305,14 @@ class InterfazTextosTests(unittest.TestCase):
         self.assertIn('data-id="${esc(j.id)}" disabled', js)
         self.assertIn("d.translate_why", js)
 
-    def test_resumen_con_azure_no_manda_a_configurar(self):  # P2-25
+    def test_resumen_con_azure_no_manda_a_configurar(self):
         notas = read("notas.js")
         self.assertIn("S.config?.cloud?.provider === 'azure' && !s.ready", notas)
         self.assertIn("El resumen con IA aún no funciona con Azure OpenAI", notas)
         self.assertIn(": azure ? azureNote", notas)
 
 
-# ----------------------------------------------------------------------------- P1-14: ponerse al dia
+# ----------------------------------------------------------------------------- ponerse al dia
 
 class PonerseAlDiaTests(unittest.TestCase):
     def buf(self, secs):
@@ -358,7 +358,7 @@ class PonerseAlDiaTests(unittest.TestCase):
         self.assertGreater(len(r.segs), 10)
 
 
-class SinPasarDelLimitePorMinutoTests(unittest.TestCase):  # P1-14: ponerse al dia sin pasar de las RPM
+class SinPasarDelLimitePorMinutoTests(unittest.TestCase):  # ponerse al dia sin pasar de las RPM
     def test_con_un_limite_por_minuto_declarado_no_se_pasa(self):
         tmp, chunk = chunk_file(self)
         eng = engines.CloudEngine(tmp)
@@ -381,7 +381,7 @@ class SinPasarDelLimitePorMinutoTests(unittest.TestCase):  # P1-14: ponerse al d
         self.assertEqual(q.reserve("k", "whisper"), 3.0)
 
 
-# ----------------------------------------------------------------------------- P1-15: modelo con una pasarela
+# ----------------------------------------------------------------------------- modelo con una pasarela
 
 class ModeloDirectoPasarelaTests(unittest.TestCase):
     def test_con_otra_compatible_el_de_la_pasarela_o_el_general(self):
@@ -410,7 +410,7 @@ class ModeloDirectoPasarelaTests(unittest.TestCase):
         self.assertEqual(app.settings.get()["cloud"]["live_model_custom"], "rapido-v1")
 
 
-# ----------------------------------------------------------------------------- P1-16 y P2-19: trozos que fallan
+# ----------------------------------------------------------------------------- trozos que fallan
 
 class TrozosQueFallanTests(unittest.TestCase):
     def test_el_ultimo_trozo_falla_y_la_sesion_acaba_bien(self):
@@ -435,7 +435,7 @@ class TrozosQueFallanTests(unittest.TestCase):
         self.assertGreaterEqual(len(r.cloud.calls), 3)
         self.assertIn("HTTP 500", r.job.live_error)
 
-    def test_un_fallo_que_no_es_engine_error_tampoco(self):  # P2-19
+    def test_un_fallo_que_no_es_engine_error_tampoco(self):
         r = run_session([(0.0, 3.4), (4.0, 7.6), (8.2, 11.3)], 13.0, cloud_cls=OddCloud)
         self.assertEqual(len(r.cloud.calls), 3)
         self.assertEqual(len(r.segs), 2)
@@ -492,7 +492,7 @@ class LiveJobs(TempTree):
         return job
 
 
-class RepasoTrasErroresTests(LiveJobs):  # P1-16: el repaso final, el resumen y los destinos se hacen igual
+class RepasoTrasErroresTests(LiveJobs):  # el repaso final, el resumen y los destinos se hacen igual
     def test_sin_texto_del_directo_se_encola_el_repaso_final(self):
         jobs = self.jobs()
 
@@ -523,7 +523,7 @@ class RepasoTrasErroresTests(LiveJobs):  # P1-16: el repaso final, el resumen y 
         self.run_live(jobs, fake_run)
         self.assertEqual(self.final_passes(jobs), [])
 
-    def test_lee_los_ajustes_vigentes_en_cada_trozo(self):  # P2-20
+    def test_lee_los_ajustes_vigentes_en_cada_trozo(self):
         jobs = self.jobs()
         seen = {}
 
@@ -537,7 +537,7 @@ class RepasoTrasErroresTests(LiveJobs):  # P1-16: el repaso final, el resumen y 
         self.assertEqual(seen["cfg"]["summary_model"], server.DEFAULT_SETTINGS["summary_model"])
 
 
-class RepasoPendienteTests(LiveJobs):  # P2-09
+class RepasoPendienteTests(LiveJobs):
     def test_cancelar_el_repaso_en_cola_hace_destinos_y_resumen_con_el_texto_del_directo(self):
         jobs = self.jobs()
         self.assertTrue(jobs._final_pass(self.live_job()))
@@ -654,6 +654,31 @@ class RepasoConTramoLocalTests(LiveJobs):
             self.assertEqual(self.pending_file(), {"r.wav": {"local_part": local_part}})
             again._final_pass_over("r.wav")
 
+    def test_los_tramos_de_idioma_sobreviven_al_reinicio(self):
+        """El idioma cambió en pleno directo: el repaso retomado tras reiniciar repasa cada tramo con el suyo (antes,
+        con un solo idioma: no se apuntaba)."""
+        jobs = self.jobs()
+        live = self.live_job(False)
+        live.idiomas_directo = ["es", "en"]
+        live.idiomas_tramos = [(0.0, "es"), (600.0, "en")]
+        self.assertTrue(jobs._final_pass(live))
+        antes = self.final_passes(jobs)[-1]
+        jobs.shutdown()
+        again = self.jobs()
+        again._resume_final_passes(delay=0)
+        j = [j for j in self.final_passes(again) if j.status == "queued"][-1]
+        self.assertEqual((j.idioma_repaso, j.idiomas_tramos), (antes.idioma_repaso, [(0.0, "es"), (600.0, "en")]))
+        self.assertEqual(self.pending_file()["r.wav"]["tramos_idioma"], [[0.0, "es"], [600.0, "en"]])
+        again._final_pass_over("r.wav")
+
+    def test_unos_tramos_editados_a_mano_no_tumban_nada(self):
+        with open(os.path.join(self.data_dir, "repasos_pendientes.json"), "w", encoding="utf-8") as f:
+            json.dump({"r.wav": {"local_part": False, "idioma_repaso": 3, "tramos_idioma": [["x", "es"], [1]]}}, f)
+        jobs = self.jobs()
+        jobs._resume_final_passes(delay=0)
+        j = self.final_passes(jobs)[-1]
+        self.assertEqual((j.local_part, j.idioma_repaso, j.idiomas_tramos), (False, None, None))
+
     def test_un_pendiente_del_formato_anterior_se_retoma_como_local(self):
         with open(os.path.join(self.data_dir, "repasos_pendientes.json"), "w", encoding="utf-8") as f:
             json.dump(["r.wav"], f)  # antes solo se apuntaban las rutas
@@ -663,7 +688,7 @@ class RepasoConTramoLocalTests(LiveJobs):
         self.assertEqual(self.pending_file(), {"r.wav": {"local_part": True}})
 
 
-# ----------------------------------------------------------------------------- P2-18: claves no validas
+# ----------------------------------------------------------------------------- claves no validas
 
 class ClaveNoValidaTests(unittest.TestCase):
     def test_401_pasa_a_la_siguiente_y_la_deja_de_usar(self):
@@ -727,7 +752,7 @@ class ClaveNoValidaTests(unittest.TestCase):
         self.assertEqual(net.auths(), [f"Bearer {K1}", f"Bearer {K2}"])
 
 
-# ----------------------------------------------------------------------------- P2-19: 200 que no es JSON
+# ----------------------------------------------------------------------------- 200 que no es JSON
 
 class SinJsonTests(unittest.TestCase):
     def test_transcripcion(self):
@@ -752,7 +777,7 @@ class SinJsonTests(unittest.TestCase):
                 s.translate(CFG2, "Bom dia.", lambda **k: None, lambda: False)
 
 
-# ----------------------------------------------------------------------------- P2-20: ajustes vigentes
+# ----------------------------------------------------------------------------- ajustes vigentes
 
 class AjustesVigentesTests(unittest.TestCase):
     def test_pegar_la_clave_a_mitad_no_tumba_el_directo(self):
@@ -771,7 +796,7 @@ class AjustesVigentesTests(unittest.TestCase):
         self.assertTrue(all(t < 1008.0 + 1.0 for t in r.cloud.sent_at), r.cloud.sent_at)
 
 
-# ----------------------------------------------------------------------------- P2-21 y P2-22: traduccion
+# ----------------------------------------------------------------------------- traduccion
 
 class TraduccionTests(unittest.TestCase):
     def tr(self, segs, summ=None):
@@ -936,7 +961,7 @@ class RedLenta(FakeRequests):
         return resp
 
 
-class UltimoPasoConPlazoTests(unittest.TestCase):  # P2-22: el plazo del ultimo paso es el total, no solo las esperas
+class UltimoPasoConPlazoTests(unittest.TestCase):  # el plazo del ultimo paso es el total, no solo las esperas
     BUDGET = 10.0
 
     def final(self, steps, prep=None, cfg=CFG2, late=0.0):
@@ -1053,7 +1078,7 @@ class UltimoPasoConPlazoTests(unittest.TestCase):  # P2-22: el plazo del ultimo 
         self.assertEqual(net.fake.calls[0][1]["timeout"], (engines.CONNECT_TIMEOUT, 60))
 
 
-# ----------------------------------------------------------------------------- P2-23: cupo por modelo
+# ----------------------------------------------------------------------------- cupo por modelo
 
 class CupoPorModeloTests(unittest.TestCase):
     def test_turbo_y_large_v3_no_se_descuentan_uno_al_otro(self):
@@ -1089,7 +1114,7 @@ class CupoPorModeloTests(unittest.TestCase):
         self.assertAlmostEqual(p.reserve(K1, "whisper", TURBO), 20.0)
 
 
-# ----------------------------------------------------------------------------- P2-24 y P2-25: chat y Azure
+# ----------------------------------------------------------------------------- chat y Azure
 
 class TraduccionProveedorTests(unittest.TestCase):
     def test_modelo_segun_el_proveedor(self):

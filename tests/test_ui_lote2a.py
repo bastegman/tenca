@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
 """Lote 2a del motor en un navegador real (Playwright + Chromium), con la app de verdad:
 
-- arranca con unos ajustes raros escritos a mano (punto 5): la interfaz abre Hoy y Ajustes sin errores y el
+- arranca con unos ajustes raros escritos a mano: la interfaz abre Hoy y Ajustes sin errores y el
   diagnóstico dice qué ajustes se corrigieron;
-- Ajustes › Acerca de › «Buscar versión nueva» (punto 60): nada consulta GitHub hasta pulsarlo; al pulsarlo, una
+- Ajustes › Acerca de › «Buscar versión nueva»: nada consulta GitHub hasta pulsarlo; al pulsarlo, una
   petición (a un GitHub falso en local) y el aviso con el enlace a su Release;
-- un hilo vigía parado (punto 33): el aviso sale una vez y se queda;
-- «Copiar diagnóstico» lleva el PC despierto, los hilos y los informes técnicos de las últimas reuniones (puntos 30, 33
-  y 32), sin nombres.
+- un hilo vigía parado: el aviso sale una vez y se queda;
+- «Copiar diagnóstico» lleva el PC despierto, los hilos y los informes técnicos de las últimas reuniones,
+  sin nombres.
 Capturas en NOTAS_ARTEFACTOS (ui-smoke.yml las sube). Se salta sin Playwright."""
 import json
 import os

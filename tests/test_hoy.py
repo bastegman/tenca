@@ -109,7 +109,7 @@ class AgendaTests(Base):
         self.assertEqual((datos, fallo[0]), (None, "sin_outlook"))
 
     def test_cortada_solo_si_quedaban_mas(self):
-        """Revisión 1: con exactamente el tope no está cortada; con una más, sí."""
+        """Con exactamente el tope no está cortada; con una más, sí."""
         tres = [cita(f"C{i}", NOW + timedelta(hours=i)) for i in range(3)]
         (datos, _), _ = leer(tres, max_citas=3)
         self.assertEqual((len(datos["citas"]), datos["cortada"]), (3, False))
@@ -457,7 +457,7 @@ class ServidorTests(TempTree):
             self.assertEqual(a.agenda.publica(True)["estado"], "leyendo")
 
     def test_hoy_pide_la_agenda_al_abrirla_si_es_vieja_y_el_sondeo_no(self):
-        """Revisión 1: con el sondeo de 30 s pidiendo cada vez que tenía más de 2 min, Outlook se releía cada ~2 min con
+        """Con el sondeo de 30 s pidiendo cada vez que tenía más de 2 min, Outlook se releía cada ~2 min con
         Hoy a la vista. Ahora solo al abrir Hoy (abrir=1) si es vieja, o con «Actualizar» (refrescar=1)."""
         a = self.app(outlook_on=True)
         a.agenda.despertar.clear()
@@ -474,7 +474,7 @@ class ServidorTests(TempTree):
         self.assertTrue(a.hoy({})["agenda"]["comprobada"])
 
     def test_una_agenda_vieja_se_ensena_pero_no_pone_nombre(self):
-        """Revisión 1: con Outlook cerrado horas, una cita movida o cancelada seguiría nombrando las grabaciones."""
+        """Con Outlook cerrado horas, una cita movida o cancelada seguiría nombrando las grabaciones."""
         a = self.app(outlook_on=True)
         self.assertEqual(a.hoy({})["ahora"]["titulo"], "Comité de seguimiento")
         a.agenda.leida -= calendario.AGENDA_FRESCA + 1
@@ -484,7 +484,7 @@ class ServidorTests(TempTree):
         self.assertEqual(a._reunion_ahora()[0], {})
 
     def test_preparada_con_signos_en_el_asunto(self):
-        """Revisión 1 (P1): «Comité: Q4» de Outlook es «Comité Q4» en la reunión de ahora (nombre_archivo)."""
+        """«Comité: Q4» de Outlook es «Comité Q4» en la reunión de ahora (nombre_archivo)."""
         a = self.app(outlook_on=True)
         ini = datetime.now().replace(second=0, microsecond=0) - timedelta(minutes=20)
         largo = "RE: Alfa | Sync / Q4 «presupuesto» " + "x" * 90
@@ -526,7 +526,7 @@ class ServidorTests(TempTree):
             self.assertEqual(llamadas, [1])
 
     def test_activar_prueba_antes_de_pedir_la_agenda(self):
-        """Revisión 1: «Activar» lanza «Probar» con el usuario delante; si la agenda se pidiera antes, competirían por
+        """«Activar» lanza «Probar» con el usuario delante; si la agenda se pidiera antes, competirían por
         el candado de Outlook y «Probar» podría decir «ocupado»."""
         a = self.app(outlook_on=False)
         orden = []
@@ -643,7 +643,7 @@ class SiguienteReglaTests(unittest.TestCase):
         self.assertFalse(f(self.A, "Revisión", "2026-11-09T09:30"))
         self.assertFalse(f([{"asunto": "", "inicio": None}, "rara"], "Comité Alfa"))
         self.assertTrue(f([{"asunto": "Comité Alfa", "inicio": None}], "Comité Alfa", "2026-11-09T10:30"))
-        # sin hora en ninguno de los dos, el mismo nombre: «Daily» no tapa «Daily de producto» (revisión 2, P2)
+        # sin hora en ninguno de los dos, el mismo nombre: «Daily» no tapa «Daily de producto»
         self.assertFalse(f([{"asunto": "Daily", "inicio": None}], "Daily de producto"))
         self.assertTrue(f([{"asunto": "Daily", "inicio": None}], "daily"))
         self.assertTrue(f([{"asunto": "Daily", "inicio": None}], "Daily de producto", "2026-11-09T10:30"))
@@ -769,7 +769,7 @@ class SiguienteServidorTests(TempTree):
         self.assertEqual(a.rec_status({})["siguiente"]["titulo"], quien["titulo"])
 
     def test_solo_teams_con_otro_nombre_no_propone_la_misma_llamada(self):
-        """Revisión 3: una llamada de Teams sin cita (sin hora), grabada con otro nombre, y se para aún en ella: no se
+        """Una llamada de Teams sin cita (sin hora), grabada con otro nombre, y se para aún en ella: no se
         propone esa misma llamada."""
         a = self.app(outlook_on=False)
         self.lect = {"teams": {"title": "Llamada rápida"}, "sugerencia": {"name": "Llamada rápida", "source": "teams"}}
@@ -983,11 +983,11 @@ class HoyJsTests(unittest.TestCase):
             ["e", "transcribir", "No se pudo transcribir · ¿De qué proyecto es?", "Sin sesión"],
             ["f", "resumir", "No se pudo resumir", "Sin cupo"],
         ])  # c (en la cola), g (nada que hacer), h (hace más de 30 días), j (en directo) y k y l («No es de ningún
-        # proyecto», por la cabecera o apuntado aquí) no salen; e y f dicen por qué fallaron (punto 38)
+        # proyecto», por la cabecera o apuntado aquí) no salen; e y f dicen por qué fallaron
 
     def test_fila_de_ningun_proyecto_sin_aviso(self):
         """Una reunión que «No es de ningún proyecto» y sigue en «Para revisar» por otra cosa: «Ningún proyecto», sin el
-        color de aviso de «Sin proyecto» (revisión 1 de interfaz-lote2, P2-7)."""
+        color de aviso de «Sin proyecto»."""
         out = self.node("""const now = new Date(2026, 10, 9, 10, 30);
           const A = [{path: 'n', date: '2026-11-09T09:00:00', st: 'pending', props: {sin_proyecto: 'sí'}, dur: 60},
             {path: 's', date: '2026-11-09T08:00:00', st: 'pending', props: {}, dur: 60}];

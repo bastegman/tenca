@@ -202,7 +202,7 @@ class CountParticipantsTests(unittest.TestCase):
 
 
 class ParticipantesDeOutlookTests(unittest.TestCase):
-    """fix-calendario x fix-sobresegmentacion (revision de la integracion del 08/11/2026): Outlook da los nombres del
+    """Calendario y sobresegmentacion juntos: Outlook da los nombres del
     directorio de la empresa como «Apellido, Nombre»; unidos con «, » eran el doble de personas en la pista."""
 
     def test_de_la_cita_a_la_pista(self):
@@ -523,7 +523,7 @@ J(spkJoinOptions({ h1: { segundos: 20 }, h2: { segundos: 75 }, h3: { segundos: 4
 
 
 # ----------------------------------------------------------------------------- el cableado, sin sherpa-onnx
-# Revision de la integracion del 08/11/2026: quitar la llamada a consolidate en diarize, la pista en el subproceso o la
+# quitar la llamada a consolidate en diarize, la pista en el subproceso o la
 # ruta /api/hablantes/unir no hacia caer ningun test (consolidate y speakers_join se probaban sueltos, y el unico test
 # de diarize de verdad necesita sherpa-onnx, que no instala ninguna CI). La interfaz, en test_ui_voces.
 
@@ -638,7 +638,7 @@ class CorregirMientrasSeMueveTests(Reunion):
     """Corregir los hablantes (unir, reasignar, nombre) mientras la reunion se mueve (B1c: se mueve sola al quedar
     libre, justo cuando se corrigen las voces): en los dos ordenes, la correccion y el movimiento no se pisan y la
     correccion acaba en la reunion movida, como las notas. Antes se escribia en la ruta vieja (sidecar huerfano) o se
-    leia de alli con el sidecar ya movido («Ese hablante ya no está…») (revision de la integracion del 08/11/2026)."""
+    leia de alli con el sidecar ya movido («Ese hablante ya no está…»)."""
 
     UNIR = staticmethod(lambda app, ana: app.speakers_join({"path": "r.wav", "h": "h3", "con": "h1"}))
     REASIGNAR = staticmethod(lambda app, ana: app.voices_reassign({"path": "r.wav", "h": "h3", "persona": ana}))
@@ -810,8 +810,8 @@ class CorregirMientrasSeMueveTests(Reunion):
 
 class FusionarPersonasTests(Reunion):
     """«Fusionar con…» (el cuadro de un hablante) con una reunion cuyo sidecar no se puede escribir (OneDrive, el
-    antivirus): no borra a la persona hasta haber reescrito todas, dice cuantas faltan y se puede repetir (revision de
-    la integracion del 08/11/2026: antes la borraba primero y esas reuniones se quedaban con un id que no existia)."""
+    antivirus): no borra a la persona hasta haber reescrito todas, dice cuantas faltan y se puede repetir (antes la
+    borraba primero y esas reuniones se quedaban con un id que no existia)."""
 
     def test_una_reunion_bloqueada_y_luego_libre(self):
         self.identificar(micro_en=None)

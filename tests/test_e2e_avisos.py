@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""E2E de los avisos de la franja del directo (B6, puntos 1-3) con la app de verdad: el servidor como lo
+"""E2E de los avisos de la franja del directo con la app de verdad: el servidor como lo
 arranca el acceso directo, la grabadora real con la tarjeta de sonido falsa de tests/fake_soundcard (el micro calla a
 los 6 s: FAKESC_MIC_MUDO), el directo en una API falsa en 127.0.0.1 y la interfaz en Chromium (Playwright):
 
@@ -182,7 +182,7 @@ class AvisosDirectoE2E(unittest.TestCase):
         """El micro de Teams y los títulos de sus ventanas de reunión, como los leería la app."""
         tmp = cls.teams + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            # y qué app tiene el micro (llamada_estado, ronda del 29/11/2026): Teams mientras dura la llamada
+            # y qué app tiene el micro (llamada_estado): Teams mientras dura la llamada
             json.dump({"mic": mic, "ventanas": list(ventanas),
                        "apps": ["MSTeams_8wekyb3d8bbwe"] if mic == "uso" else []}, f)
         os.replace(tmp, cls.teams)

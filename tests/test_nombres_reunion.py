@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""El panel de carpetas y audios (ronda del 29/11/2026, punto 7, la parte de datos):
+"""El panel de carpetas y audios (la parte de datos):
 - las grabaciones nuevas se llaman «AAAA-MM-DD HH-MM - Nombre», sin segundos; dos en el mismo minuto, «… (2)»; las de
   antes (con segundos) se siguen entendiendo igual;
 - «una reunión, una línea»: los documentos que son de una reunión llevan `de` y la reunión, `archivos`; en la carpeta

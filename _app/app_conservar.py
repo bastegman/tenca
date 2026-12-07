@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""App, la parte de qué pasa con el audio de cada reunión (punto 17 del review del 14/11/2026, conservar.py): el
+"""App, la parte de qué pasa con el audio de cada reunión (conservar.py): el
 vigilante que, al arrancar y cada pocos minutos, manda a la papelera el audio de las reuniones con «Guardar 15 días»
 (pasado el plazo) o «Borrar al terminar», cuando ya están transcritas enteras y resumidas. Nunca mientras se graba.
 
@@ -8,6 +8,7 @@ con la propiedad «audio», que despierta al vigilante)."""
 import os
 import threading
 import time
+from datetime import datetime
 
 import conservar
 from biblioteca import parse_notes
@@ -41,8 +42,8 @@ class Conservar:
             ev.clear()
             if despierto:
                 time.sleep(RESPIRO_S)
-            # lo que se dejó para luego: los resúmenes que esperaban a los nombres (punto 12 de la ronda del 29/11) y lo
-            # que se paró por falta de memoria, si ya la hay (punto 6)
+            # lo que se dejó para luego: los resúmenes que esperaban a los nombres (resumen_voces) y lo
+            # que se paró por falta de memoria, si ya la hay
             for f in (getattr(getattr(self, "jobs", None), "resumenes_vencidos", None),
                       getattr(getattr(self, "jobs", None), "reintentar_sin_memoria", None),
                       getattr(self, "rehacer_si_toca", None)):
@@ -70,15 +71,30 @@ class Conservar:
         return any(a.get("recording") for a in list(self.library.flat))
 
     def _voces_por_reintentar(self, rel):
-        """«Quién habla» de esa reunión falló por falta de memoria y espera a reintentarse (trabajos._sin_memoria,
-        punto 6): su audio no se borra hasta entonces, porque sin él ya no se podría identificar (con «Borrar al
-        terminar», el resumen ya estaba y se borraba antes del reintento; revisión de la integración del 29/11/2026)."""
+        """«Quién habla» de esa reunión falló por falta de memoria y espera a reintentarse (trabajos._sin_memoria):
+        su audio no se borra hasta entonces, porque sin él ya no se podría identificar (con «Borrar al
+        terminar», el resumen ya estaba y se borraba antes del reintento)."""
         f = getattr(getattr(self, "jobs", None), "_sin_memoria", None)
         try:
             d = f() if f is not None else None
             return bool(d) and (rel in d["pend"] or rel in d.get("reintentando", ()))
         except Exception:
             return False
+
+    def _voces_sin_identificar(self, a, pol):
+        """Con «Borrar al terminar» y «Voces» activado, la reunión aún no tiene «Quién habla» (sin sidecar: no se ha
+        hecho, o falló): sin el audio ya no se podría identificar. Se espera como a los nombres (conservar.NOMBRES_S
+        desde que terminó la grabación), para que se pueda «Volver a identificar»; pasado ese tope, como antes. Con
+        los días no hace falta: el plazo ya es mayor. Ante la duda (no se sabe cuándo terminó), se espera."""
+        if pol != "borrar" or a.get("speakers"):
+            return False
+        try:
+            if not self.jobs.voices_on():
+                return False
+        except Exception:
+            return False
+        tope = conservar.tope_nombres(a)
+        return tope is None or datetime.now() < tope
 
     def audio_estado(self, a):
         """(toca, motivo): si ya toca mandar el audio de esa reunión a la papelera y, si no, por qué (ESPERAS)."""
@@ -90,9 +106,11 @@ class Conservar:
             return False, "ocupada"
         if self._voces_por_reintentar(a["path"]):
             return False, "voces"
+        if self._voces_sin_identificar(a, pol):
+            return False, "voces"
         no = self.library.audio_no.get(a["path"])
         if no in ("sin_papelera", "grande"):  # ya se vio (o Windows preguntó y se le dijo que no): no se repite
-            return False, no  # hasta que se cambie su política o se vuelva a abrir la app (revisión 2, P3)
+            return False, no  # hasta que se cambie su política o se vuelva a abrir la app
         return True, None
 
     def audio_repaso(self):
@@ -111,6 +129,9 @@ class Conservar:
             if not a.get("sin_audio") and os.path.isfile(conservar.marca_de(abs_audio)):
                 self._audio_marca_vieja(a, abs_audio)
                 continue
+            if self.library.audio_no.get(a["path"]) == "marca_ajena":  # ya no está el de otro programa
+                self.library.audio_no.pop(a["path"], None)
+                self.library.at = 0
             if not self.audio_estado(a)[0]:
                 continue
             n += self._audio_borrar(a["path"])
@@ -118,7 +139,7 @@ class Conservar:
             self.library.at = 0
         return n
 
-    # --- las reuniones de antes del valor de Ajustes (punto 13 de la ronda del 29/11/2026)
+    # --- las reuniones de antes del valor de serie de Ajustes (sin `audio:` en su cabecera)
     def _sin_politica(self, corte=None):
         """Las reuniones con audio y sin `audio:` en su cabecera (las de antes del ajuste, o llegadas de fuera): a
         esas no se les aplica el valor de Ajustes solo; hay que pedirlo (audio_aplicar). No las que se graban, ni las
@@ -198,6 +219,13 @@ class Conservar:
                     log(f"🔊 {a['path']}: el audio ha vuelto de la papelera; se guarda")
             elif fase and conservar.quitar_marca(abs_audio):
                 log(f"   {a['path']}: el borrado del audio no terminó; se vuelve a mirar")
+            elif (not fase and conservar.politica_de(a.get("props")) != conservar.POR_DEFECTO
+                  and conservar.marca_ajena(abs_audio)):
+                # un «.audio.json» de otro programa: no se toca y el audio no se borra mientras esté; se dice en su
+                # página (antes se quedaba sin borrar para siempre sin decir por qué)
+                if self.library.audio_no.get(a["path"]) != "marca_ajena":
+                    log(f"   {a['path']}: junto al audio hay un .audio.json de otro programa; el audio no se borra")
+                self.library.audio_no[a["path"]] = "marca_ajena"
         self.library.at = 0
 
     def _audio_de_disco(self, a, abs_audio):

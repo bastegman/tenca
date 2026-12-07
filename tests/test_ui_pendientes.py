@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""«Mis pendientes» (review del 14/11/2026, punto 28) en un navegador real (Playwright + Chromium), con la app de
+"""«Mis pendientes» en un navegador real (Playwright + Chromium), con la app de
 verdad.
 
 - Hoy: la tarjeta «Mis pendientes» con «Tuyas» por defecto y «Todas», el minuto que abre la reunión en ese punto, y la
@@ -96,6 +96,27 @@ class PendientesTests(Base):
                                  f"'{'☐' if t == 'reservar sala' else '☑'}')", timeout=5000)
         self.assertIn("- [ ] Ana: preparar el presupuesto [12:34]", self.leer(self.comite))
         self.assertIn("- [x] Luis: reservar sala", self.leer(self.comite))
+        self.sin_errores()
+
+
+class PendientesEnInglesTests(Base):
+    """Un resumen en inglés: «Me» (el «Yo» traducido) es tuya; «I+D» no."""
+
+    @classmethod
+    def preparar(cls, root):
+        now = datetime.now().replace(second=0, microsecond=0)
+        reunion(root, "Alfa", now - timedelta(days=1), "Weekly sync", 30, {"titulo": "Weekly sync"}, txt=True,
+                resumen="## Summary\nOk.\n\n## Next steps\n- [ ] Me: send the deck [1:10]\n"
+                        "- [ ] I+D: revisar el piloto\n- [ ] Ana: book the room\n")
+
+    def test_me_es_tuya(self):
+        pg = self.pagina()
+        pg.wait_for_selector(".hoy-pendientes h2:has-text('Mis pendientes')", timeout=30000)
+        caja = pg.inner_text(".hoy-pendientes")
+        self.assertIn("Tuyas (1)", caja)
+        self.assertIn("Todas (3)", caja)
+        filas = [t.split("\n")[0] for t in pg.locator(".hoy-pendientes .mp-fila").all_inner_texts()]
+        self.assertEqual(filas, ["Me: send the deck"])
         self.sin_errores()
 
 

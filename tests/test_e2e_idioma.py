@@ -270,7 +270,7 @@ class IdiomaEnDirectoE2E(unittest.TestCase):
               f"({sum(1 for p in self.groq.peticiones if p[0] == 'tx')} de transcripción)", flush=True)
 
     def test_corrigiendo_y_cambiando_el_idioma_no_se_pierde_nada(self):
-        """Revisión de idioma-directo (P1): con el texto en «Editar», cambiar el idioma no deja el editor con el texto
+        """Con el texto en «Editar», cambiar el idioma no deja el editor con el texto
         de antes ni, al guardar, da por borrado lo rehecho. El editor pasa al texto nuevo sin salir de «Editar» y una
         corrección hecha después se guarda sobre él."""
         pg = self.pg

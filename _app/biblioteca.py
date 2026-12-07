@@ -24,14 +24,14 @@ from rutas import (AUDIO_EXT, CLOUD_ONLY, DATA_DIR, LINK, LINKS, MARCA_SIN_AUDIO
 
 
 # lo que acompana a cada audio (se mueve y borra con el): texto, subtitulos, notas, resumen, hablantes y su exportacion
-# y el informe tecnico (informe.py, punto 32 del review del 14/11/2026) y, si el audio ya se mando a la papelera
-# (conservar.py, punto 17), lo que queda de el
+# y el informe tecnico (informe.py) y, si el audio ya se mando a la papelera
+# (conservar.py), lo que queda de el
 SIDE_EXTS = (".txt", ".srt", ".md", ".resumen.md", voices.SIDECAR_EXT, ".hablantes.txt", ".informe.json",
              MARCA_SIN_AUDIO)
 
 
-# la fecha y la hora del nombre de una grabación: «AAAA-MM-DD HH-MM» (desde el 29/11/2026, sin segundos: punto 7
-# de la ronda, «Los nombres no deben llevar segundos») o «AAAA-MM-DD HH-MM-SS» (las de antes, y otras grabadoras)
+# la fecha y la hora del nombre de una grabación: «AAAA-MM-DD HH-MM» (desde el 29/11/2026, sin segundos, que no
+# aportan nada en el nombre) o «AAAA-MM-DD HH-MM-SS» (las de antes, y otras grabadoras)
 DATE_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})[ _-](\d{2})-(\d{2})(?:-(\d{2}))?")
 STEM_FMT = "%Y-%m-%d %H-%M"  # el de las grabaciones nuevas (rec_start, subir)
 
@@ -57,7 +57,7 @@ def sufijo_libre(carpeta, stem):
 
 
 def _de_la_reunion(node, sola=False):
-    """«Una reunión, una línea» (punto 7 de la ronda del 29/11/2026): los documentos de una carpeta que son de una de
+    """Una reunión, una línea en el panel: los documentos de una carpeta que son de una de
     sus reuniones llevan `de` (la ruta de la reunión) y la reunión, `archivos` (sus rutas). Lo son los que empiezan
     por el nombre de la reunión («X (copia).txt», «X.en.srt», «X - acta.md») y, en la carpeta de una reunión (la
     creó la app, con una sola reunión dentro: sola), todos. Siguen en `docs` (se abren igual); la interfaz los
@@ -313,8 +313,8 @@ class Library:
                         # sin nombre: ni persona ni «Tú» (Hoy › Para revisar, «2 voces sin nombre»)
                         "sin_nombre": 0}
                 # sin nombre: ni persona ni «Tú», y sin las que hablan poco (breves o < 3 %, voices.pocas): las que
-                # la interfaz pliega no se piden en Hoy ni las espera «Borrar al terminar» (puntos 10 y 13 de la
-                # ronda del 29/11/2026; antes, solo sin las breves)
+                # la interfaz pliega no se piden en Hoy ni las espera «Borrar al terminar» (antes,
+                # solo sin las breves)
                 poca = voices.pocas(hs)
                 info["sin_nombre"] = info["sin_nombre_relevantes"] = sum(
                     1 for h, i in hs.items() if h not in poca and h != "varios" and not i.get("persona")
@@ -394,7 +394,7 @@ class Library:
             a["has_speakers"] = bool(a["speakers"])
             if self.audio_no.get(a["path"]):
                 a["audio_no"] = self.audio_no[a["path"]]
-            # para decidir si su audio puede ir a la papelera (punto 17, conservar.entera): si se sabe completa y si
+            # para decidir si su audio puede ir a la papelera (conservar.entera): si se sabe completa y si
             # su texto tiene huecos (un directo que se salto trozos sin un repaso que los recuperase)
             a["_completa"] = bool(COMPLETE is not None and a["path"] in COMPLETE)
             a["_huecos"] = a["path"] in conservar.huecos()
@@ -963,9 +963,9 @@ def public_transcript(data):
 NOTE_KEYS = ("titulo", "icono", "etiquetas", "estado", "participantes", "participantes_origen", "proyecto",
              "workstream", "idioma", "contexto",
              "interrumpida",  # «hh:mm · motivo»: la grabadora se corto (o Tenca se cerro) sin que nadie la parase
-             "sin_proyecto",  # «sí»: «No es de ningún proyecto» en Hoy (punto 38); elegir un proyecto lo quita
-             "audio")  # «15-dias» o «borrar» (punto 17, conservar.py); sin la clave, se guarda
-# un idioma, una mezcla de dos o la de los tres («es-en-pt», punto 54): el de engines, el mismo en todo el servidor
+             "sin_proyecto",  # «sí»: «No es de ningún proyecto» en Hoy; elegir un proyecto lo quita
+             "audio")  # «15-dias» o «borrar» (conservar.py); sin la clave, se guarda
+# un idioma, una mezcla de dos o la de los tres («es-en-pt»): el de engines, el mismo en todo el servidor
 IDIOMA_RE = engines.IDIOMA_RE
 NOTE_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]*$")  # una clave de la cabecera (las que no conocemos se conservan)
 ICON_BAD = re.compile(r"[<>&\"'\x00-\x1f\x7f]")
@@ -975,7 +975,7 @@ ICON_MAX = 8  # code points: cabe cualquier emoji compuesto (banderas, tonos de 
 def clean_icon(v):
     """El icono de una reunion es un emoji o un texto corto (como mucho 8 code points) sin < > & " ' ni controles; si
     no, ninguno. El .md puede venir de una carpeta vinculada compartida (OneDrive, SharePoint) y la interfaz pinta el
-    icono como HTML: un valor con marcado ejecutaria codigo en la app (P0-2)."""
+    icono como HTML: un valor con marcado ejecutaria codigo en la app."""
     v = " ".join(str(v or "").split())
     return v if len(v) <= ICON_MAX and not ICON_BAD.search(v) else ""
 

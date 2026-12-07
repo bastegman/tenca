@@ -137,7 +137,7 @@ class Job:
         # cada vez que el directo rehace texto ya escrito (cambio de idioma, «rehacer desde el principio») cambia
         # text_gen y se apunta desde qué segundo (rewrites): lo que se corrige sobre un texto anterior no toca lo
         # rehecho. Sale de un contador de todo el proceso: el directo siguiente de la misma reunión (pausar y volver a
-        # transcribir) no repite números de este (revisión 2)
+        # transcribir) no repite números de este
         self.text_gen, self.rewrites = next(TEXT_GEN), []
 
     def public(self):
@@ -233,11 +233,17 @@ class PendingPasses(Complete):
             json.dump(self.data, f, ensure_ascii=False, sort_keys=True)
         os.replace(self.path + ".tmp", self.path)
 
-    def set(self, rel, done=True, local_part=True):
-        """done: apuntarla (con local_part) o, con False, quitarla."""
+    def set(self, rel, done=True, local_part=True, idioma_repaso=None, tramos_idioma=None):
+        """done: apuntarla (con local_part y, si el idioma cambió en pleno directo, idioma_repaso y tramos_idioma: el
+        retomado al arrancar repasa cada tramo con el suyo, como el de antes de apagar) o, con False, quitarla."""
         with self.lock:
             if done:
                 info = {"local_part": bool(local_part)}
+                if isinstance(idioma_repaso, str):
+                    info["idioma_repaso"] = idioma_repaso
+                tramos = [[float(t), lang or None] for t, lang in (tramos_idioma or ())]
+                if tramos:
+                    info["tramos_idioma"] = tramos
                 if self.data.get(rel) == info:
                     return
                 self.data[rel] = info
@@ -251,19 +257,33 @@ class PendingPasses(Complete):
         """Si el directo de esa reunion tuvo algun trozo en local (sin el dato, si)."""
         return (self.data.get(rel) or {}).get("local_part") is not False
 
+    def idiomas(self, rel):
+        """(idioma_repaso, tramos_idioma) apuntados con el repaso: (None, None) sin ellos (el formato anterior, o el
+        directo no cambió de idioma) o si el fichero se editó con otra cosa."""
+        info = self.data.get(rel) or {}
+        ir = info.get("idioma_repaso")
+        tramos = []
+        for x in info.get("tramos_idioma") or ():
+            if not (isinstance(x, (list, tuple)) and len(x) == 2 and isinstance(x[0], (int, float))
+                    and not isinstance(x[0], bool) and (x[1] is None or isinstance(x[1], str))):
+                tramos = []
+                break
+            tramos.append((float(x[0]), x[1]))
+        return (ir if isinstance(ir, str) else None), (tramos or None)
+
 
 # un repaso retomado al arrancar se aparta ante un directo en la nube como mucho este tiempo en total
 CEDER_DIRECTO_S = 300.0
 _SALIDAS_LOCK = threading.Lock()  # temporizadores de la reescritura agrupada de los destinos de salida
 # una sola Voices (voces.json) aunque la pidan dos hilos a la vez: el que rehace las huellas al arrancar
 # (app_voces.rehacer_huellas) y la interfaz. Con dos, cada una con su copia de las personas, la que guardara despues
-# pisaria lo de la otra (revision 3 de motor-lote1, P2-9)
+# pisaria lo de la otra
 _VOICES_LOCK = threading.Lock()
 
 
 def proveedor_resumen(st):
     """Quien hace el resumen, para la cabecera del .resumen.md (proveedor:): la interfaz lo dice encima del resumen
-    («Resumen hecho con IA por OpenAI…», «…por tu cuenta de Claude…») sin adivinarlo por el nombre del modelo (B5)."""
+    («Resumen hecho con IA por OpenAI…», «…por tu cuenta de Claude…») sin adivinarlo por el nombre del modelo."""
     if procesado_de(st) == "agente":
         cls, _ = agente_de(st)
         return "tu cuenta de Claude" if cls.tipo == "claude" else f"tu cuenta de {cls.label}"
@@ -300,7 +320,7 @@ class Jobs:
         # resumen) ya esta en cola cuando se sueltan. on_idle(rel): la reunion ha quedado libre; on_tick(): cada 3 s
         # (App: los movimientos pendientes, cambiar la carpeta en pleno directo)
         self.held, self.on_idle, self.on_tick = {}, None, None
-        # «Quién habla» bloque a bloque mientras se graba, solo con el directo en la nube (punto 56, voces_directo.py)
+        # «Quién habla» bloque a bloque mientras se graba, solo con el directo en la nube (voces_directo.py)
         self.voces_directo = voces_directo.VocesDirecto(self)
         voces_directo.purgar(todo=not voices.enabled(settings.get()))  # bloques de reuniones que no se cerraron
         threading.Thread(target=self.voces_directo.bucle, daemon=True, name="voces-directo").start()
@@ -371,15 +391,23 @@ class Jobs:
             return next((j for j in self.list if j.path == path and j.kind in kinds
                          and j.status in ("queued", "running")), None)
 
-    def _hold(self, rel):
-        """Un trabajo de esa reunion empieza a ejecutarse (en su hilo): hasta _release, busy_for la da por ocupada."""
+    def _hold(self, rel, resumen=False):
+        """Un trabajo de esa reunion empieza a ejecutarse (en su hilo): hasta _release, busy_for la da por ocupada.
+        resumen: la retencion es la de un resumen (held_resumen la cuenta aparte: rehacer huellas no le espera)."""
         with self.lock:
-            held = self.__dict__.setdefault("held", {})
-            held[rel] = held.get(rel, 0) + 1
+            for d in (("held", "held_resumen") if resumen else ("held",)):
+                held = self.__dict__.setdefault(d, {})
+                held[rel] = held.get(rel, 0) + 1
 
-    def _release(self, rel):
+    def _release(self, rel, resumen=False):
         """El trabajo ha terminado del todo (con lo que encadena ya en cola): si la reunion queda libre, on_idle."""
         with self.lock:
+            if resumen:
+                de_resumen = self.__dict__.setdefault("held_resumen", {})
+                if de_resumen.get(rel, 0) > 1:
+                    de_resumen[rel] -= 1
+                else:
+                    de_resumen.pop(rel, None)
             held = self.__dict__.setdefault("held", {})
             n = held.get(rel, 0) - 1
             if n > 0:
@@ -445,7 +473,7 @@ class Jobs:
             preset = "medium"
         if preset == "nube" and procesado_de(st) != "api":
             preset = "medium"  # la nube esta desactivada en Ajustes: en local
-        cae = False  # pedido en la nube y empieza en este PC: el informe tecnico lo cuenta (punto 32)
+        cae = False  # pedido en la nube y empieza en este PC: el informe tecnico lo cuenta
         if preset == "nube":
             try:
                 engines.CloudEngine.endpoint(st["cloud"])
@@ -459,7 +487,7 @@ class Jobs:
             raise ApiError("Ese audio ya se está transcribiendo.")
         job = Job(rel, os.path.basename(rel), preset, meeting_setup(abs_path, st)["language"] or None)
         job.engine, job.live, job.recording = "live", True, True
-        job.informe = informe.ApuntesDirecto()  # lo que live.run apunta por trozo para el informe tecnico (punto 32)
+        job.informe = informe.ApuntesDirecto()  # lo que live.run apunta por trozo para el informe tecnico
         if cae:
             informe.caida_a_local(job)
         job.translate_to = traduccion_destino(rel, st)  # el ultimo de esta reunion o el idioma del resumen (ítem 13a)
@@ -498,7 +526,7 @@ class Jobs:
             log(f"   {job.name}: el idioma cambió en el directo; el repaso final, con "
                 f"{idioma or 'detección'} (no solo el del final)")
         # y los cambios de idioma que vio el directo (live: job.idiomas_tramos): cada tramo se repasa con el suyo
-        # (punto 35; engines.CloudEngine.plan_parts)
+        # (engines.CloudEngine.plan_parts)
         self._queue_final_pass(job.path, job.name, job.language, local_part=getattr(job, "local_part", True),
                                idioma_repaso=idioma, tramos_idioma=getattr(job, "idiomas_tramos", None))
         return True
@@ -517,10 +545,10 @@ class Jobs:
         j.fondo = cola is not None
         j.final_pass, j.stage, j.local_part = True, "En cola: repaso final en la nube", local_part is not False
         # el idioma cambió en pleno directo (idioma_repaso, y en qué segundo: tramos_idioma): antes de entrar en la
-        # cola, que el hilo lo vea. No se apunta en repasos_pendientes.json: uno retomado tras reiniciar usa el de la
-        # reunión al terminar
+        # cola, que el hilo lo vea. Se apunta también en repasos_pendientes.json: uno retomado tras reiniciar repasa
+        # cada tramo con su idioma, no con el de la reunión al terminar
         j.idioma_repaso, j.idiomas_tramos = idioma_repaso, list(tramos_idioma or ()) or None
-        self._pending().set(rel, local_part=j.local_part)
+        self._pending().set(rel, local_part=j.local_part, idioma_repaso=idioma_repaso, tramos_idioma=j.idiomas_tramos)
         with self.lock:
             self.list.append(j)
         (cola or self.queues[j.engine]).put(j)
@@ -554,7 +582,7 @@ class Jobs:
             job.cede_directo_ult = None
             return motivo
         # solo cuenta el rato cedido ante un directo (entre dos consultas seguidas, como mucho 2 s): no el reloj desde
-        # la primera vez, que cedia menos de lo dicho si el directo iba y venia (revision 2, P3-2)
+        # la primera vez, que cedia menos de lo dicho si el directo iba y venia
         ult, cedido = getattr(job, "cede_directo_ult", None), getattr(job, "cede_directo_s", 0.0)
         if ult is not None:
             cedido += min(ahora - ult, 2.0)
@@ -608,8 +636,10 @@ class Jobs:
                         ok = False
                 if ok:
                     log(f"   {os.path.basename(abs_path)}: el repaso final se quedó pendiente al apagar; se retoma")
+                    ir, tramos = self._pending().idiomas(rel)
                     self._queue_final_pass(rel, os.path.basename(abs_path), None,
-                                           local_part=self._pending().local_part(rel), fondo=True)
+                                           local_part=self._pending().local_part(rel), idioma_repaso=ir,
+                                           tramos_idioma=tramos, fondo=True)
                 else:
                     log(f"   {os.path.basename(abs_path)}: el repaso final pendiente ya no se puede hacer")
                     self._final_pass_over(rel, keep_live_text=True)
@@ -687,11 +717,11 @@ class Jobs:
                 # o quitada en Ajustes vale desde el siguiente
                 "cloud_cfg_fn": lambda: live_cloud_cfg(self.settings.get()),
                 "tmp_dir": os.path.join(DATA_DIR, "tmp"), "resume": resume, "summarizer": self.summarizer,
-                # idiomas propuestos que ya rechazaste en esta grabación (B6): no se vuelven a proponer, tampoco si el
+                # idiomas propuestos que ya rechazaste en esta grabación: no se vuelven a proponer, tampoco si el
                 # directo se para y se reanuda
                 "rechazos": self.__dict__.setdefault("rechazos_idioma", {}).setdefault(job.path, set()),
-                # un trozo de la nube saltado se apunta en ese momento (punto 17): si la app se cierra o se cae a mitad
-                # del directo, al volver se sabe que el texto tiene huecos (revisión 3 de motor-lote2b, R1)
+                # un trozo de la nube saltado se apunta en ese momento: si la app se cierra o se cae a mitad
+                # del directo, al volver se sabe que el texto tiene huecos
                 "hueco": lambda: self._huecos_del_directo(job)}
         job.opts = opts  # live.run los lee en cada trozo: si cambias tema, idioma o contexto, vale desde el siguiente
         job.out = LiveOutputs(abs_path)
@@ -712,6 +742,8 @@ class Jobs:
                 if job.edits:  # lo que transcribio Whisper, para poder "Restaurar original" despues
                     save_original(job.path, segs)
                 COMPLETE.set(job.path)  # llego hasta el final (si se corta antes, queda "a medias")
+                if getattr(job, "desde_cero", False) and not err:  # «Rehacer desde el principio» sin trozos saltados:
+                    conservar.huecos().set(job.path, con_huecos=False)  # entera, como «Volver a transcribir»
                 if not self._final_pass(job):  # si hay repaso final, el resumen se hace al acabar este
                     self._after_transcribe(job.path)
                 job.status, job.stage, job.progress = "done", "Hecho", 1.0
@@ -745,9 +777,9 @@ class Jobs:
     @staticmethod
     def _huecos_del_directo(job):
         """Si el directo se saltó algún trozo de la nube (job.live_error; también uno que se para, se corta o falla),
-        su texto tiene huecos: se apunta (punto 17, conservar.Huecos) y su audio no va a la papelera hasta que una
+        su texto tiene huecos: se apunta (conservar.Huecos) y su audio no va a la papelera hasta que una
         transcripción de la reunión entera (el repaso final, «Volver a transcribir») termine bien. Aquí solo se
-        apunta: un directo reanudado sin errores no quita los huecos del anterior (revisión 2, P1)."""
+        apunta: un directo reanudado sin errores no quita los huecos del anterior."""
         if getattr(job, "live_error", None):
             try:
                 conservar.huecos().set(job.path, True)
@@ -788,8 +820,8 @@ class Jobs:
         st = self.settings.get()
         mode = procesado_de(st)
         if mode == "local":
-            return ("El resumen con IA está desactivado: en Ajustes → «Dónde se procesan tus reuniones» elige «Con tu "
-                    "cuenta de Claude» o «API externa».")
+            return ("El resumen con IA está desactivado: en Ajustes → Procesado, pulsa «Cambiar…» y elige «Con tu "
+                    "cuenta de Claude» o «Con una API externa».")
         if mode == "agente":
             cls, _ = agente_de(st)
             if cls.find():
@@ -854,7 +886,7 @@ class Jobs:
         contexto al proveedor de la nube: si el texto no se transcribio entero en la nube (_tx_in_cloud), solo con el
         consentimiento de Ajustes (summary_auto_local). A mano, siempre. Con el agente del PC (procesado "agente") el
         consentimiento es haber elegido esa opcion, con su aviso: todo lo transcrito en local se resume.
-        Con voces que cuentan sin nombre, espera a que se nombren (resumen_voces, punto 12 de la ronda del 29/11/2026),
+        Con voces que cuentan sin nombre, espera a que se nombren (resumen_voces),
         como mucho resumen_voces.ESPERA_S; con esperar=False (ya están, o se acabó la espera), no."""
         st = self.settings.get()
         if not st.get("summary_auto", True) or not self.summary_ready():
@@ -904,8 +936,8 @@ class Jobs:
         """{pend: las reuniones cuyo «Quién habla» falló por falta de memoria y esperan memoria libre, reintentando:
         las que tienen el reintento pedido y aún sin terminar, intentos: {ruta: reintentos hechos}}. Se guarda en
         DATA_DIR (SIN_MEMORIA_JSON, como resumen_espera.json): al cerrar y abrir Tenca siguen esperando, y con «Borrar
-        al terminar» su audio no va a la papelera antes de saber quién habla (app_conservar; reverificación de la
-        integración del 29/11/2026). Un reintento que se quedó a medias al cerrar vuelve a esperar."""
+        al terminar» su audio no va a la papelera antes de saber quién habla (app_conservar).
+        Un reintento que se quedó a medias al cerrar vuelve a esperar."""
         d = self.__dict__.get("_voces_sin_memoria")
         if d is None:
             d = {"pend": set(), "reintentando": set(), "intentos": {}}
@@ -932,10 +964,28 @@ class Jobs:
         except OSError as e:
             log(f"   no se pudo guardar {SIN_MEMORIA_JSON} ({e.__class__.__name__})")
 
+    def sin_memoria_moved(self, old, new, folder=False):
+        """La espera del reintento sigue a la reunión movida o renombrada (con folder, a las de dentro de la carpeta
+        `old`): con la ruta vieja ni se reintentaba (ya no está) ni frenaba «Borrar al terminar» (app_conservar)."""
+        def dest(k):
+            if k == old:
+                return new
+            if folder and k.startswith(old + "/"):
+                return new + k[len(old):]
+            return k
+        d = self._sin_memoria()
+        cambia = any(dest(k) != k for k in list(d["pend"]) + list(d["reintentando"]) + list(d["intentos"]))
+        if not cambia:
+            return
+        d["pend"] = {dest(k) for k in list(d["pend"])}
+        d["reintentando"] = {dest(k) for k in list(d["reintentando"])}
+        d["intentos"] = {dest(k): v for k, v in list(d["intentos"].items())}
+        self._sin_memoria_guardar()
+
     def reintentar_sin_memoria(self):
         """Del vigilante (cada pocos minutos): «Quién habla» de las reuniones en las que falló por falta de memoria,
         otra vez, si ahora hay memoria libre (como mucho VOCES_REINTENTOS_MEMORIA veces cada una). Antes el error se
-        quedaba en la reunión aunque el PC ya tuviera memoria (punto 6 de la ronda del 29/11/2026)."""
+        quedaba en la reunión aunque el PC ya tuviera memoria."""
         sm = self._sin_memoria()
         if not sm["pend"] or not self.voices_on():
             return 0
@@ -1072,7 +1122,7 @@ class Jobs:
             head = (f"---\nmodelo: {model}\n" + (f"proveedor: {prov}\n" if prov else "")
                     + f"generado: {time.strftime('%Y-%m-%d %H:%M')}\n" + "".join(l + "\n" for l in voces_cab)
                     + "---\n\n")
-            # sin perder lo marcado como hecho en el anterior (punto 28): leerlo y escribir el nuevo, con el candado
+            # sin perder lo marcado como hecho en el anterior: leerlo y escribir el nuevo, con el candado
             # de «marcar» (pendientes.LOCK): una tarea marcada entretanto no se pisa
             with pendientes.LOCK:
                 text = self._con_lo_hecho(base + ".resumen.md", text.strip())
@@ -1095,7 +1145,7 @@ class Jobs:
     @staticmethod
     def _con_lo_hecho(path, text):
         """El resumen nuevo con las tareas que estaban hechas en el anterior (pendientes.conservar_hechas; «Mis
-        pendientes», punto 28). Se llama con pendientes.LOCK. Sin anterior, o sin poder leerlo, el nuevo tal cual."""
+        pendientes»). Se llama con pendientes.LOCK. Sin anterior, o sin poder leerlo, el nuevo tal cual."""
         if not os.path.isfile(path):
             return text
         try:
@@ -1120,7 +1170,7 @@ class Jobs:
     def nube_apagada(self):
         """Ajustes deja de ser «API externa»: lo que estuviera en la nube no sigue. Los directos en nube pasan a local
         desde el siguiente trozo (como set_live_preset) y los trabajos de nube y los resumenes en cola se cancelan."""
-        cambiados = []
+        cambiados, repasos = [], []
         with self.lock:
             for j in self.list:
                 en_nube = (engines.PRESETS_BY_ID.get(j.preset) or {}).get("engine") == "cloud"
@@ -1131,6 +1181,8 @@ class Jobs:
                 elif j.status == "queued" and (j.engine == "cloud" or j.kind == "summary"):
                     j.status, j.stage = "cancelled", "Cancelado: la nube se ha desactivado en Ajustes"
                     j.finished = time.time()
+                    if getattr(j, "final_pass", False):  # un repaso final en cola: como al cancelarlo a mano (cancel)
+                        repasos.append(j.path)
                 elif j.status == "running" and getattr(j, "fondo", False):  # el repaso retomado (quiza en pausa):
                     # se queda el texto del directo (_run), como con uno que ya no se puede hacer, y con el los
                     # destinos y el resumen ya (los de la cola, al volver a abrir)
@@ -1138,6 +1190,11 @@ class Jobs:
         for j in cambiados:
             self._cloud_text().set(j.path, False)
             log(f"   directo {j.name}: modelo medium (la nube se ha desactivado en Ajustes)")
+        # se queda el texto del directo y con él los destinos, las voces y el resumen, ya (antes seguían apuntados en
+        # repasos_pendientes.json y se cerraban al volver a abrir la app)
+        for rel in repasos:
+            threading.Thread(target=self._final_pass_over, args=(rel, True), daemon=True,
+                             name="repaso-sin-nube").start()
         return len(cambiados)
 
     # --- quien habla (voces): subproceso de prioridad baja al terminar cada transcripcion
@@ -1318,7 +1375,7 @@ class Jobs:
 
     def outputs_for_persona(self, pid=None):
         """Quien habla cambia de nombre (o se fusiona u olvida): los documentos de las reuniones donde sale (con None,
-        las de cualquier persona reconocida) se reescriben, que llevan los nombres. Y sus resúmenes (punto 12)."""
+        las de cualquier persona reconocida) se reescriben, que llevan los nombres. Y sus resúmenes."""
         self.nombres_cambiados(pid)
         if not perfil_de(self.settings.get())["outputs"]:
             return 0
@@ -1472,7 +1529,7 @@ class Jobs:
             return vec, None
         abs_path = _con_audio(rel)
         if (voices.read_sidecar(voices.sidecar_path(abs_path)) or {}).get("parcial"):
-            # identificada por bloques mientras se graba (punto 56): con el bloque siguiente «h2» puede ser otra voz
+            # identificada por bloques mientras se graba: con el bloque siguiente «h2» puede ser otra voz
             raise ApiError("Las voces de esta reunión están identificadas solo en parte: ponle nombre sin "
                            "«Recordar» y guarda su huella cuando estén enteras.", 409)
         args = ["--fingerprint", h, "--diarize", abs_path, "--out", voices.sidecar_path(abs_path)]
@@ -1538,7 +1595,7 @@ class Jobs:
     @staticmethod
     def proyecto_de(abs_path):
         """El proyecto de una reunión (su .md), o "" (sin proyecto, o sin poder leerlo): con él, «Quién habla» la
-        compara solo con las personas generales y las de ese proyecto (punto 4 de la ronda del 29/11/2026)."""
+        compara solo con las personas generales y las de ese proyecto."""
         md = os.path.splitext(abs_path)[0] + ".md"
         try:
             props = parse_notes(read_text(md))[0] if os.path.isfile(md) else {}
@@ -1654,7 +1711,7 @@ class Jobs:
             log(f"✖ {job.name}  voces: {job.error}")
             if not isinstance(e, (engines.EngineError, ApiError, voices.VoicesError)):
                 log_exc()
-            if sin_memoria(e):  # se reintenta solo cuando el PC tenga memoria libre (punto 6)
+            if sin_memoria(e):  # se reintenta solo cuando el PC tenga memoria libre
                 sm = self._sin_memoria()
                 if sm["intentos"].get(job.path, 0) < VOCES_REINTENTOS_MEMORIA:
                     sm["pend"].add(job.path)
@@ -1707,7 +1764,8 @@ class Jobs:
             job = q.get()
             if job.status != "queued":
                 continue
-            self._hold(job.path)  # hasta que termine con lo que encadene (voces, resumen): la reunion esta ocupada
+            # hasta que termine con lo que encadene (voces, resumen): la reunion esta ocupada
+            self._hold(job.path, resumen=job.kind == "summary")
             try:
                 if job.kind == "summary":
                     self._run_summary(job)
@@ -1721,10 +1779,10 @@ class Jobs:
                 job.finished = job.finished or time.time()
             finally:
                 self._informe_trabajo(job)  # antes de soltarla: no se mueve mientras se escribe
-                self._release(job.path)
+                self._release(job.path, resumen=job.kind == "summary")
 
     def _informe_trabajo(self, job):
-        """El informe tecnico de la reunion (punto 32): al terminar una transcripcion de la cola o el repaso final."""
+        """El informe tecnico de la reunion: al terminar una transcripcion de la cola o el repaso final."""
         if job.kind != "transcribe" or job.status not in informe.ESTADOS:
             return
         try:
@@ -1740,7 +1798,7 @@ class Jobs:
 
         def report(frac=None, stage=None, transcribing=False, pausa=0.0):
             # lo que un repaso retomado ha esperado en pausa (fondo) mientras transcribia: no es tiempo de transcribir.
-            # La de antes de empezar (antes de t_transcribe) no cae dentro de lo que se mide (revision 2, P2-1)
+            # La de antes de empezar (antes de t_transcribe) no cae dentro de lo que se mide
             if pausa and job.t_transcribe is not None:
                 job.pausa_s += pausa
             if transcribing and job.t_transcribe is None:
@@ -1807,7 +1865,7 @@ class Jobs:
             self._cloud_text().set(job.path, job.engine == "cloud" and (not start or job.path in self._cloud_text()))
             COMPLETE.set(job.path)  # aunque el texto acabe antes que el audio, esta completa
             if not start:  # transcrita entera desde el principio: si el directo dejo huecos, ya no los hay (continuar
-                conservar.huecos().set(job.path, False)  # desde donde se corto no los recupera: revision 2, P1)
+                conservar.huecos().set(job.path, False)  # desde donde se corto no los recupera)
             if job.final_pass:
                 self._final_pass_over(job.path)
             self._after_transcribe(job.path)
@@ -1848,7 +1906,7 @@ class Jobs:
 
 def borrar_pcm_voces(pid):
     """El audio decodificado de un subproceso de voces (voices.main lo borra al acabar, pero uno cancelado o que muere
-    no llega a su finally: ~115 MB por hora de audio hasta el siguiente arranque; revisión de fix-subir-memoria)."""
+    no llega a su finally: ~115 MB por hora de audio hasta el siguiente arranque)."""
     d = os.path.join(DATA_DIR, "tmp")
     try:
         nombres = [e.name for e in os.scandir(d) if e.name.startswith(f"voces-{pid}-") and e.name.endswith(".pcm")]

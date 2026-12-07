@@ -103,7 +103,7 @@ def project_folders_resolved(st):
     """proyecto -> carpeta principal de cada proyecto con listas (la asignada o la suya en el arbol), para la
     interfaz. Solo con las listas del arbol: las de una carpeta conectada no tienen carpeta propia (project_home) y la
     asignada a su proyecto sale igual en el segundo paso. Asi /api/config no lee las carpetas conectadas, que pueden
-    estar en la red o sin sincronizar (revision de la integracion del 08/11/2026)."""
+    estar en la red o sin sincronizar."""
     out, vs = {}, _list_vocab(conectadas=False)
     for v in vs:
         if v["project"] not in out:
@@ -241,7 +241,7 @@ def meeting_dir_preview(folder_rel, label="", st=None, when=None):
         return folder_rel
     parent = safe(folder_rel, "dir")
     lt = time.localtime(when) if isinstance(when, (int, float)) else (when or time.localtime())
-    stem = time.strftime("%Y-%m-%d %H-%M", lt) + (f" - {label}" if label else "")  # como rec_start (punto 7)
+    stem = time.strftime("%Y-%m-%d %H-%M", lt) + (f" - {label}" if label else "")  # como rec_start
     name = fit_meeting_dir(parent, label, lt, stem)
     return rel_of(free_dir(parent, name)) if name else folder_rel
 
@@ -416,9 +416,12 @@ def save_original(rel, segs):
 
 def copia_original(rel, base, auto=False):
     """La copia de lo que transcribio Whisper (si aun no hay): la hacen la primera correccion a mano y el primer cambio
-    que Tenca aprende de ti (auto). Devuelve si la ha hecho ahora."""
+    que Tenca aprende de ti (auto). Devuelve si la ha hecho ahora. Una correccion a mano sobre una copia que hizo
+    Tenca la apunta en meta.json («a_mano»): «Volver a transcribir» avisa de que se pierde."""
     bdir = backup_dir(rel)
     if os.path.isdir(bdir):
+        if not auto:
+            _marcar_a_mano(bdir)
         return False
     os.makedirs(bdir)
     for ext in (".srt", ".txt"):
@@ -427,3 +430,19 @@ def copia_original(rel, base, auto=False):
     with open(os.path.join(bdir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(dict({"path": rel, "at": time.time()}, **({"auto": True} if auto else {})), f, ensure_ascii=False)
     return True
+
+
+def _marcar_a_mano(bdir):
+    p = os.path.join(bdir, "meta.json")
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+        if not isinstance(meta, dict) or not meta.get("auto") or meta.get("a_mano"):
+            return  # una copia de una correccion a mano (o ilegible: cuenta como a mano)
+        meta["a_mano"] = True
+        tmp = f"{p}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False)
+        os.replace(tmp, p)
+    except (OSError, ValueError):
+        pass

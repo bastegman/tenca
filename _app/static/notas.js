@@ -22,7 +22,7 @@ import { conservarPropHtml } from './conservar.js';
 /* ---------------------------------------------------------------- titulos, iconos */
 const ESTADOS = [['', 'Sin estado'], ['Por revisar', 'Por revisar'], ['Revisada', 'Revisada'], ['Enviada', 'Enviada'], ['Archivada', 'Archivada']];
 const ESTADO_CLS = { 'Por revisar': 'pending', 'Revisada': 'ok', 'Enviada': 'cloud', 'Archivada': '' };
-/* «Estado» (Por revisar, Revisada…) fuera de la vista (punto 2 de la ronda del 29-nov: no se usaba y ocupaba sitio):
+/* «Estado» (Por revisar, Revisada…) fuera de la vista (no se usaba y ocupaba sitio):
    ni columna, ni filtro, ni agrupar en Reuniones, ni fila en Detalles. Lo guardado en la cabecera de cada reunión no
    se toca: con `true` vuelve todo como estaba */
 const ESTADO_VISIBLE = false;
@@ -33,7 +33,7 @@ const CONSENT_TEXT = 'Aviso: voy a grabar y transcribir esta reunión para tomar
   + 'Aviso: vou gravar e transcrever esta reunião para tomar notas. Se alguém preferir que não, digam-me.';
 
 const titleOf = a => nfc((a && a.props && a.props.titulo) || '');
-// el icono viene del .md (que puede estar en una carpeta compartida) y se pinta como HTML: siempre escapado (P0-2)
+// el icono viene del .md (que puede estar en una carpeta compartida) y se pinta como HTML: siempre escapado
 const iconOf = a => esc((a && a.props && a.props.icono) || '');
 const pageTitle = a => titleOf(a) || longTitle(a);
 const fIcon = f => (S.config && S.config.folder_icons && S.config.folder_icons[f.path]) || (f.linked ? '🔗' : '');
@@ -161,6 +161,18 @@ async function loadVocab(language) {
     return { items: S.vocab, last: S.vocabLast || '', carpetas: S.vocabCarpetas || [] };
   }
 }
+/* las listas que se llaman así. Durante un repintado de la tabla de Reuniones, de un índice por nombre (tblMemo, en
+   viewTable) */
+let tblMemo = null;
+function vocabMismoNombre(ws) {
+  const k = fold(ws);
+  if (!tblMemo) return S.vocab.filter(v => fold(v.name) === k);
+  if (!tblMemo.listas) {
+    tblMemo.listas = new Map();
+    for (const v of S.vocab || []) { const f = fold(v.name); if (!tblMemo.listas.has(f)) tblMemo.listas.set(f, []); tblMemo.listas.get(f).push(v); }
+  }
+  return tblMemo.listas.get(k) || [];
+}
 function vocabOf(a) {
   const p = a.props || {};
   if (!p.workstream) return null;
@@ -169,13 +181,13 @@ function vocabOf(a) {
   // no dicen cuál es
   const byId = p.vocabulario ? S.vocab.find(v => v.id === p.vocabulario) : null;
   if (byId && fold(byId.name) === fold(p.workstream) && deProyecto(byId, p.proyecto)) return byId;
-  const same = S.vocab.filter(v => fold(v.name) === fold(p.workstream));
+  const same = vocabMismoNombre(p.workstream);
   return same.find(v => fold(v.project) === fold(p.proyecto || '')) || same.find(v => deProyecto(v, p.proyecto))
     || (same.length === 1 ? same[0] : null);
 }
 /* la lista es del proyecto que dice la cabecera de la reunión: se llama así o es de la raíz y la cabecera lleva uno de
    sus nombres (el de su carpeta, el de la app o uno anterior: config.root_names), como _of_project en server.py. Una
-   reunión de la raíz grabada con «Tenca» en una carpeta que se llama «Chuleta» sigue con su lista (revisión de b7b9bea) */
+   reunión de la raíz grabada con «Tenca» en una carpeta que se llama «Chuleta» sigue con su lista */
 function deProyecto(v, proyecto) {
   const p = fold(proyecto || '');
   return fold(v.project) === p || (v.folder === '' && !v.conectada && (S.config?.root_names || []).some(n => fold(n) === p));
@@ -186,7 +198,7 @@ function vocabOptions(sel, none = 'Ninguno · vocabulario general de Ajustes') {
   return `<option value="">${esc(none)}</option>` + Object.entries(groups).map(([p, vs]) => `<optgroup label="${esc(p)}">${vs.map(v =>
     `<option value="${esc(v.id)}"${v.id === sel ? ' selected' : ''}>${esc(v.name)}${v.desc ? ' · ' + esc(v.desc) : ''}</option>`).join('')}</optgroup>`).join('');
 }
-/* cuánto cabe, en términos y no en tokens (punto 11 de la ronda del 29-nov: el límite no se veía). Whisper lee como mucho
+/* cuánto cabe, en términos y no en tokens (antes el límite no se veía). Whisper lee como mucho
    `limit` tokens (223) con la frase de estilo; lo que no cabe se quita por el final. Lo que cuesta un término sale de la
    propia lista (sus tokens entre sus términos, con su coma) y, sin términos, de uno corto («KPI», «Proyecto Alfa»): ~5.
    Es una estimación: los de una palabra caben más, los nombres largos menos. `v`: lo de /api/vocab/check o la lista. */
@@ -251,7 +263,7 @@ function openVocabEditor(v, after = openSettings, project = '') {
         await loadVocab(S.config.language ?? 'es-en');
         await refreshTree(true);
         // renombrar o borrar una lista cambia lo guardado que la nombra («Proyecto al grabar», sus idiomas): quien abre
-        // después (Ajustes) lo pinta con lo de ahora (revisión 11: «(no se encuentra)» y «Guardar» con un 400)
+        // después (Ajustes) lo pinta con lo de ahora («(no se encuentra)» y «Guardar» con un 400)
         setConfig(await api('/api/config'));
         after();
       } catch (err) { toast(esc(err.message), 'err'); }
@@ -368,7 +380,7 @@ main.addEventListener('focusout', e => {
 
 /* ---------------------------------------------------------------- pestanas Resumen / Transcripcion / Notas */
 const defaultTab = a => S.tab || (isLive(a) ? 'tx' : a.has_summary ? 'sum' : (a.txt || a.srt) ? 'tx' : 'notes');
-/* resumen y transcripción lado a lado cuando hay ancho (B5, punto 22 del review): con resumen y texto, en la página de
+/* resumen y transcripción lado a lado cuando hay ancho: con resumen y texto, en la página de
    una reunión que no está en directo. Notas sigue en su pestaña */
 const DUAL_MQ = matchMedia('(min-width: 1360px)');
 const dosCol = a => S.viewMode === 'normal' && DUAL_MQ.matches && !!a.has_summary && !!(a.txt || a.srt) && !isLive(a);
@@ -400,8 +412,8 @@ function applyTab(a) {
 function resumenAutor(m) {
   const mod = String(m.modelo || '').trim(), prov = String(m.proveedor || '').trim();
   const quien = prov ? (mod ? `${prov} (${mod})` : prov) : !mod ? '' : /claude|sonnet|opus|haiku/i.test(mod) ? `Claude (${mod})` : mod;
-  const g = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(m.generado || '');
-  const cuando = g ? `el ${+g[3]} ${MES[+g[2] - 1]} ${g[1]} a las ${g[4]}:${g[5]}` : '';
+  const gen = String(m.generado || '').trim(), g = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(gen);
+  const cuando = g ? `el ${+g[3]} ${MES[+g[2] - 1]} ${g[1]}${g[4] ? ` a las ${g[4]}:${g[5]}` : ''}` : gen ? `(${esc(gen)})` : '';
   return `Resumen hecho con IA${quien ? ` por ${esc(quien)}` : ''}${cuando ? ` ${cuando}` : ''}`;
 }
 
@@ -411,17 +423,17 @@ function linkStamps(html) {  // [12:34] -> enlace que salta a ese minuto del aud
   return html.replace(/\[((?:\d+:)?\d{1,2}:\d{2})\]/g, (m, t) => `<a class="tsl" data-ts="${t}" title="Escuchar desde aquí">${m}</a>`);
 }
 const stampSecs = t => t.split(':').reduce((acc, x) => acc * 60 + +x, 0);
-/* Las tareas del resumen («- [ ] Responsable: tarea», «1. [x] …») se pueden marcar (review del 14/11/2026, punto 28):
+/* Las tareas del resumen («- [ ] Responsable: tarea», «1. [x] …») se pueden marcar:
    la casilla manda la línea del .resumen.md (la del cuerpo + S.sum.desde) y su texto a POST /api/pendientes/hecha, como
    «Mis pendientes» en Hoy. Cada línea de tarea lleva una marca (\uE000n\uE001, n = su línea en el cuerpo) que md()
    deja pasar tal cual: así la casilla es la de esa línea y no la n-ésima de la lista (una tarea que md() no pinta como
-   lista no descuadra las demás). Solo «-», «*» y «1.», sangradas con espacios o tabuladores: las que md() pinta como
-   lista y el servidor (pendientes._TAREA) cuenta como tarea. */
-const SUM_TAREA = /^([ \t]*(?:[-*]|\d+[.)])[ \t]+)\[([ xX])\][ \t]*(\S.*?)[ \t]*$/;
+   lista no descuadra las demás). Solo «-», «*», «+» y «1.», sangradas con espacios o tabuladores: las que el servidor
+   (pendientes._TAREA) cuenta como tarea; md() no pinta «+» como lista, así que esas van a md() como «-». */
+const SUM_TAREA = /^([ \t]*(?:[-*+]|\d+[.)])[ \t]+)\[([ xX])\][ \t]*(\S.*?)[ \t]*$/;
 function sumHtml(text) {
   const src = String(text || '').split('\n').map((l, k) => {
     const m = l.match(SUM_TAREA);
-    return m ? `${m[1]}[${m[2]}] \uE000${k}\uE001${m[3]}` : l;
+    return m ? `${m[1].replace('+', '-')}[${m[2]}] \uE000${k}\uE001${m[3]}` : l;
   }).join('\n');
   return linkStamps(md(src)
     .replace(/<li>\[([ xX])\]\s?\uE000(\d+)\uE001/g, (x, c, k) => {
@@ -566,7 +578,7 @@ function renderSummary(a) {
     ${desact ? `<div class="notice sum-desact">${I.voice}<span>Quién habla ha cambiado desde que se hizo este resumen (voces juntadas o identificadas otra vez): algún nombre del texto puede no ser el de ahora.${azure ? '' : ' Con «Regenerar» se rehace con los de ahora.'}</span></div>` : ''}
     <div class="card docview sumview">${sumHtml(s.text)}</div>`;
 }
-/* el automático espera a que se nombre a quien habla (punto 12 de la ronda del 29/11/2026), como mucho hasta esa hora
+/* el automático espera a que se nombre a quien habla (resumen_voces, en el servidor), como mucho hasta esa hora
    (espera_nombres, «AAAA-MM-DDTHH:MM»); «Resumir ya» no espera */
 function sumEsperaTxt(iso) {
   const d = new Date(iso), hoy = new Date();
@@ -904,8 +916,8 @@ async function addSegToNotes() {
 /* ---------------------------------------------------------------- vista "Reuniones" (base de datos) */
 const TBL_GUARDADO = (() => { try { return JSON.parse(localStorage.getItem('tbl') || '{}') || {}; } catch { return {}; } })();
 S.tbl = Object.assign({ q: '', folder: '*', proy: '*', tag: '*', estado: '*', tx: '*', group: 'day', sort: 'asc' }, TBL_GUARDADO);
-/* punto 8 de la ronda del 29-nov (abrir en las de hoy, con las otras fechas arriba y abajo, como la vista Agenda de un
-   calendario): Reuniones va por días, de lo más antiguo (arriba) a lo que viene (abajo, las citas de Outlook), y
+/* abrir en las de hoy, con las otras fechas arriba y abajo, como la vista Agenda de un
+   calendario: Reuniones va por días, de lo más antiguo (arriba) a lo que viene (abajo, las citas de Outlook), y
    abre en «Hoy». Lo de serie de antes (por mes, lo más reciente arriba) pasa una vez a lo de ahora; lo que hubieras
    cambiado tú (agrupar por proyecto, otro orden) se queda */
 if ((TBL_GUARDADO.v || 0) < 2) {
@@ -919,15 +931,21 @@ function dbTabs(kind) {
   return `<div class="db-tabs"><a href="#/r/" class="${kind === 'r' ? 'on' : ''}">${I.table}Tabla</a><a href="#/c/" class="${kind === 'c' ? 'on' : ''}">${I.calendar}Calendario</a></div>`;
 }
 function allTags() { const s = new Set(); allAudios().forEach(a => ((a.props || {}).etiquetas || []).forEach(t => s.add(t))); return [...s].sort((x, y) => fold(x).localeCompare(fold(y))); }
-/* el proyecto de una reunión en la tabla (punto 43 del review): el de su cabecera, como en Hoy («Proyecto › Workstream»);
+/* el proyecto de una reunión en la tabla: el de su cabecera, como en Hoy («Proyecto › Workstream»);
    el nombre del proyecto, de su lista si se encuentra (una lista de la raíz lleva en la cabecera el nombre de la carpeta).
    '' = sin proyecto */
 function tblProy(a) {
+  if (tblMemo && tblMemo.proy.has(a)) return tblMemo.proy.get(a);
+  const r = tblProyCalc(a);
+  if (tblMemo) tblMemo.proy.set(a, r);
+  return r;
+}
+function tblProyCalc(a) {
   const p = a.props || {};
   if (!p.workstream) return '';
   const v = (S.vocab || []).length ? vocabOf(a) : null;
   // el de la lista solo si es del proyecto de la cabecera (vocabOf se queda con la única lista de ese nombre aunque sea
-  // de otro proyecto; find_vocab en server.py no): si no, lo que dice la cabecera, como Hoy (revisión 1, P1-1)
+  // de otro proyecto; find_vocab en server.py no): si no, lo que dice la cabecera, como Hoy
   return (v && deProyecto(v, p.proyecto) && v.project) || p.proyecto || '';
 }
 function tblProyTxt(a) { const pr = tblProy(a), ws = (a.props || {}).workstream; return pr && ws ? `${pr} › ${ws}` : pr || ws || ''; }
@@ -989,12 +1007,13 @@ function groupKey(a) {
   return '';
 }
 function rowHtml(a, cols = { carpeta: true, tags: true, estado: true }) {
-  const p = a.props || {}, d = aDate(a), proy = cols.proy ? tblProyTxt(a) : '';
+  // un workstream sin proyecto va en «Sin proyecto» (el grupo y el filtro), y así lo dice su celda
+  const p = a.props || {}, d = aDate(a), proy = !cols.proy ? '' : tblProy(a) ? tblProyTxt(a) : p.workstream ? `Sin proyecto › ${p.workstream}` : '';
   return `<tr data-go="a" data-path="${esc(a.path)}" draggable="true" data-drag="${esc(a.path)}">
     <td class="nm"><span class="ticon">${iconOf(a) || I.mic}</span>${esc(titleOf(a) || longTitle(a))}${titleOf(a) ? '' : (a.label ? ` <small class="muted">${esc(nfc(a.label))}</small>` : '')}</td>
     <td class="nw">${d ? `${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}` : '—'}</td>
     <td class="nw num">${fmtDur(estDuration(a))}</td>
-    ${cols.proy ? `<td class="${proy ? '' : 'muted'}">${esc(proy || 'Sin proyecto')}</td>` : ''}
+    ${cols.proy ? `<td class="${tblProy(a) ? '' : 'muted'}">${esc(proy || 'Sin proyecto')}</td>` : ''}
     ${cols.carpeta ? `<td class="muted">${esc(homeFolder(a) ? folderName(homeFolder(a)) : 'Sin clasificar')}</td>` : ''}
     ${cols.tags ? `<td>${(p.etiquetas || []).map(x => `<span class="tag-chip sm">${esc(x)}</span>`).join('')}</td>` : ''}
     ${cols.estado ? `<td>${p.estado ? `<span class="pill ${ESTADO_CLS[p.estado] || ''}">${esc(p.estado)}</span>` : ''}</td>` : ''}
@@ -1018,9 +1037,16 @@ function tblCitas() {
   const q = fold(t.q.trim());
   return hoyCitasProximas().filter(c => !q || fold(c.subject || '').includes(q)).map(c => ({ cita: c }));
 }
-/* los desplegables con su nombre (punto 43 del review: los lectores de pantalla decían «cuadro combinado» a secas) */
+/* los desplegables con su nombre (los lectores de pantalla decían «cuadro combinado» a secas) */
 const TBL_NOMBRES = { folder: 'Carpeta', proy: 'Proyecto', tag: 'Etiqueta', estado: 'Estado', tx: 'Transcripción', group: 'Agrupar', sort: 'Orden' };
+/* durante un repintado de la tabla, el proyecto de cada reunión se calcula una vez y las listas se buscan por nombre en
+   un índice: antes cada fila recorría todas las listas varias veces (con 2.000 reuniones y 200 listas, ~0,9 s por
+   repintado, y el filtro repinta con cada tecla) */
 function viewTable(opts) {
+  tblMemo = { proy: new Map(), listas: null };
+  try { return viewTablePintar(opts); } finally { tblMemo = null; }
+}
+function viewTablePintar(opts) {
   const t = S.tbl, cols = tblCols();
   // al entrar en Reuniones (lo de antes no era esta tabla) o al cambiar el orden o la agrupación: se abre en «Hoy»
   const anclar = (opts && opts.anclar) || !main.querySelector('.db-table');
@@ -1045,7 +1071,7 @@ function viewTable(opts) {
     }
   }
   // agrupado por proyecto, carpeta o estado: cada grupo junto, en el orden de su reunión más reciente (ordenadas solo
-  // por fecha, un grupo se abría cada vez que cambiaba: «Alfa, Beta, Alfa»; revisión 1, P1-2)
+  // por fecha, un grupo se abría cada vez que cambiaba: «Alfa, Beta, Alfa»)
   if (['proy', 'folder', 'estado'].includes(t.group) || (t.sort === 'dur' && t.group !== 'none')) {
     const g = new Map();
     list.forEach(a => { const k = groupKey(a); if (!g.has(k)) g.set(k, []); g.get(k).push(a); });
@@ -1251,7 +1277,7 @@ async function importFiles(files, folder) {
       const x = await fetch(`/api/import?folder=${enc(folder)}&name=${enc(f.name)}`, { method: 'POST', headers: { 'X-Audios': '1' }, body: f })
         .catch(() => { throw new Error(`${APP_NAME} no responde`); });
       const r = await x.json().catch(() => ({ error: x.statusText }));
-      if (x.status >= 500) throw errorInterno(x.status, r, x.statusText);  // sin el texto de Python (punto 11)
+      if (x.status >= 500) throw errorInterno(x.status, r, x.statusText);  // sin el texto de Python
       if (r.error) throw new Error(r.error);
       last = r.path;
     } catch (err) { toast(`${esc(f.name)}: ${esc(err.message)}`, 'err'); }
@@ -1287,6 +1313,6 @@ $('#sideNav').addEventListener('click', e => { const a = e.target.closest('[data
 export {
   applyTab, closePop, closeSlash, CONSENT_TEXT, curAudio, favHtml, fIcon, fillTagList, flushNotes, iconOf,
   importFiles, isFav, loadSummary, loadVocab, onSummaryJobs, openPalette, openVocabEditor, pageTitle, propsHtml, pushRecent,
-  renderMeetChip, renderSideNav, saveProps, tabsHtml, tblProyTxt, titleOf, titleRowHtml, viewCalendar, viewTable,
-  vocabCaben, vocabFit, vocabOf, vocabOptions, welcomeCard, wsPatch, wsSelect,
+  renderMeetChip, renderSideNav, resumenAutor, saveProps, tabsHtml, tblProyTxt, titleOf, titleRowHtml, viewCalendar,
+  viewTable, vocabCaben, vocabFit, vocabOf, vocabOptions, welcomeCard, wsPatch, wsSelect,
 };

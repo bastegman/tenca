@@ -1,4 +1,4 @@
-/* Tenca · reproductor de las grabaciones en dos pistas (punto 20 del review del 14/11/2026).
+/* Tenca · reproductor de las grabaciones en dos pistas.
    La grabadora guarda tu micro en el canal izquierdo y lo que suena en el PC en el derecho (pistas.py). Sin esto se
    oirían tú en un oído y los demás en el otro. Al cargar un audio se mira su cabecera (una petición Range de 4 KB): si
    lleva la marca, el <audio> pasa por Web Audio y pistas-worklet.js lo mezcla en mono, con «Tú» y «Los demás» por
@@ -10,7 +10,7 @@
    «Exportar audio mezclado» (POST /api/audio/mezclado) guarda en el Escritorio un WAV normal con esa mezcla. */
 // orden de arranque: este fichero se evalúa justo después de conservar.js (la cadena, en main.js)
 import './conservar.js';
-import { $, api, audio, esc, toast } from './app.js';
+import { $, api, audio, esc, S, toast } from './app.js';
 
 const Pistas = (() => {
   const MARCA = 'tenca:pistas=micro,sistema', ECO = ' eco=';
@@ -55,7 +55,7 @@ const Pistas = (() => {
     if (!cache.has(path)) {
       cache.set(path, (async () => {
         try {
-          const r = await fetch('/media?path=' + encodeURIComponent(path), { headers: { Range: 'bytes=0-4095' } });
+          const r = await fetch('/media?path=' + encodeURIComponent(path), { headers: { Range: 'bytes=0-4095' }, cache: 'no-store' });
           if (!r.ok) return { doble: false, eco: null, error: true };
           return leerCabecera(new Uint8Array(await r.arrayBuffer()));
         } catch { return { doble: false, eco: null, error: true }; }
@@ -111,6 +111,27 @@ const Pistas = (() => {
     if (b) b.classList.toggle('ajustado', cfg.tu !== 1 || cfg.demas !== 1);
   }
 
+  /* una grabación en curso aún no sabe si hubo eco (eco=?): mientras se graba, se vuelve a mirar su cabecera cada poco y,
+     en cuanto la grabadora escribe eco=1 (o eco=0 al cerrar), se aplica al momento, sin tener que volver a cargarla.
+     Tras parar, aún se mira un par de veces (el eco=0 del cierre llega justo después) */
+  const vigia = { ms: 15000, t: null };
+  const grabando = path => { const a = S.audios && S.audios.get(path); return !!(a && a.recording); };
+  function vigilarEco(path, quedan = 2) {
+    clearTimeout(vigia.t);
+    vigia.t = setTimeout(async () => {
+      if (ruta !== path || !doble || ecoArchivo !== null) return;
+      const v = await esDoble(path);
+      if (ruta !== path || !doble || ecoArchivo !== null) return;
+      if (v.doble && v.eco !== null) {
+        ecoArchivo = v.eco;
+        enviar();
+        const p = $('#pistasPanel');
+        if (p && !p.classList.contains('hidden')) p.pintar();
+      } else if (grabando(path)) vigilarEco(path, 2);
+      else if (quedan > 0) vigilarEco(path, quedan - 1);
+    }, vigia.ms);
+  }
+
   /* loadAudio (app.js) la llama al cambiar de audio. Hasta saber qué es, el nodo pasa el audio tal cual: un audio de
      antes nunca suena mezclado como si fuera de dos pistas, aunque su cabecera tarde en llegar. */
   async function cargar(path) {
@@ -124,6 +145,7 @@ const Pistas = (() => {
     if (ruta !== path) return;  // ya se ha cambiado a otro
     doble = v.doble && !fallo;
     ecoArchivo = v.eco;
+    if (doble && v.eco === null && grabando(path)) vigilarEco(path);
     $('#player').classList.toggle('pistas', v.doble);
     marcarBoton();
     const p = $('#pistasPanel');
@@ -229,7 +251,7 @@ const Pistas = (() => {
       node.port.postMessage({ estado: true });
     });
   }
-  return { cargar, esDoble, leerCabecera, estado, cfg };
+  return { cargar, esDoble, leerCabecera, estado, cfg, vigia };
 })();
 
 export { Pistas };

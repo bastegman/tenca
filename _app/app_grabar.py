@@ -26,7 +26,7 @@ from carpetas import (display_rel, fecha_subida, fit_meeting_dir, free_dir, por_
 # el plan la busca con globals().get (la regla de la rama de carpetas), como rec_folder_origin: tiene que estar aqui
 from carpetas import meeting_dir_preview  # noqa: F401
 from common import APP_NAME, ApiError, clean_name, log, log_exc
-from instancia import open_ui
+from instancia import open_ui, traer_edge
 from listas import (LIVE_PRESETS, SIN_AUDIO, _con_o_sin, _norm_dir, _project_dir, ajustes_previstos, check_perfil,
                     find_vocab, list_vocab, perfil_de, perfil_folder, read_vocab, update_perfil)
 import pistas
@@ -38,7 +38,7 @@ from common import MAC, ruta_datos  # noqa: E402,I100 (aparte: lo de Mac y las r
 
 
 # Lo que rec_start espera a que la grabadora cree el WAV con su cabecera antes de escribir la del .md y arrancar el
-# directo. Eran 3 s: con el PC cargado la grabadora tardo mas (medido en la revision de la integracion del 08/11/2026)
+# directo. Eran 3 s: con el PC cargado la grabadora tardo mas (medido)
 # y la reunion se quedaba sin cabecera ni directo («No existe el archivo»). Se sale en cuanto existe.
 REC_ARRANQUE_S = 10.0
 
@@ -62,8 +62,8 @@ def teams_estado():
 
 def llamada_estado(empezo=None):
     """(micro de la llamada, títulos de las ventanas de reunión de Teams, apps con el micro abierto) para
-    directo_avisos.FinDeLlamada, con cualquier app que use el micro (ronda del 29/11/2026, petición 1; hasta entonces
-    solo Teams: teams_estado). empezo: cuándo empezó la grabación (epoch): lo que ya tenía el micro abierto desde más
+    directo_avisos.FinDeLlamada, con cualquier app que use el micro (antes, solo
+    Teams: teams_estado). empezo: cuándo empezó la grabación (epoch): lo que ya tenía el micro abierto desde más
     de LLAMADA_ANTES_S antes no es la llamada. CHULETA_PRUEBAS_TEAMS (solo los E2E): el JSON de teams_estado, con
     "apps": [...] opcional (sin ella, None: como antes, solo Teams)."""
     fake = os.environ.get("CHULETA_PRUEBAS_TEAMS")
@@ -78,6 +78,13 @@ def llamada_estado(empezo=None):
     desde = None if empezo is None else float(empezo) - LLAMADA_ANTES_S
     mic, apps = llamada_mic_estado(desde)
     return mic, calendario.teams_reuniones, apps
+
+
+TARJETA_LOCK = threading.Lock()  # «vista» de la tarjeta pedida desde el aviso: una sola página la abre
+
+
+class NoSeguir(Exception):
+    """«Parar» (o Ctrl+Alt+R) llegó mientras arrancaba la continuación de una grabación cortada: ya no se sigue."""
 
 
 class Grabar:
@@ -146,7 +153,7 @@ class Grabar:
         (rec_folder_origin), su rec_folder_for ya lo decide así y esto no hace nada: una sola regla."""
         fv = full.get(v["id"]) if v else None
         # con las listas ya leídas (full): si no, cada lista de una carpeta conectada las volvía a leer todas
-        # (project_home), y Ajustes › Proyectos las leía una vez por lista (revisión de la fusión de ux-grabar)
+        # (project_home), y Ajustes › Proyectos las leía una vez por lista
         rel = self.rec_folder_for(fv, st, full.values())
         if not fv or callable(globals().get("rec_folder_origin")):
             return rel
@@ -201,7 +208,7 @@ class Grabar:
             motores=self._motores(st), links={k: l["name"] for k, l in LINKS.items()},
             carpeta_reunion=self._carpeta_reunion(st, plantilla, cuando), raiz=root_name())
         # la carpeta de Ajustes (la de las reuniones sin proyecto) guardada que ahora no se encuentra (una vinculada
-        # desconectada): se graba en otra y se dice por qué en su línea (revisión 3 de B2)
+        # desconectada): se graba en otra y se dice por qué en su línea
         fija = perfil_de(st)["folder"]
         car = next((x for x in p["lineas"] if x["clave"] == "carpeta"), None)
         if fija is not None and perfil_folder(st) is None and car and car["origen"] in ("ajustes", "ultima") \
@@ -363,7 +370,7 @@ class Grabar:
             if m and time.time() - self.monitor_seen > 8:
                 self.monitor = None
                 m.stop(timeout=2)
-            # el PC despierto mientras se graba o hay trabajos (punto 30): desde este hilo, que vive lo que la app (la
+            # el PC despierto mientras se graba o hay trabajos: desde este hilo, que vive lo que la app (la
             # peticion a Windows es del hilo que la hace)
             try:
                 self.despierto.al_dia(self._motivo_despierto())
@@ -475,7 +482,8 @@ class Grabar:
         if r and r.alive():
             out.update(path=rel_of(r.path), started=r.started, resumen=getattr(self, "rec_resumen", ""), **r.status)
             out["sin_estado_s"] = r.sin_estado_s()  # la grabadora atascada (escritura bloqueada): la franja lo dice
-            # avisos de la franja del directo (B6): fuente callada y «paro en 30 s»
+            out["atascada"] = bool(getattr(r, "atascada", False))  # pasados ATASCADA_S (_vigilar_escritura)
+            # avisos de la franja del directo: fuente callada y «paro en 30 s»
             out["callada"] = r.callada.estado(time.monotonic()) if getattr(r, "callada", None) else {}
             quedan = self.fin_llamada.quedan(time.monotonic())
             nombre = getattr(self.fin_llamada, "nombre", lambda: None)()  # «Zoom», «Teams o Chrome»… o None
@@ -516,9 +524,14 @@ class Grabar:
             self.monitor = RecorderProcess(None, b.get("mic"), b.get("sys"), APP_DIR, DATA_DIR)
         return {"ok": True}
 
-    def rec_start(self, b, _cont=None):
-        """_cont: la continuacion de una grabacion cortada (solo _continuar; nunca desde la peticion HTTP)."""
+    def rec_start(self, b, _cont=None, _de=None):
+        """_cont: la continuacion de una grabacion cortada (solo _continuar; nunca desde la peticion HTTP); _de, la
+        grabacion cortada de la que sigue."""
         with self.rec_lock:
+            # la continuacion, mirado otra vez con el candado de rec_stop: un «Parar» que llego despues de que
+            # _continuar lo mirase (y antes de aqui) no deja que empiece a grabar
+            if _de is not None and (self.rec is not _de or getattr(self, "_sin_seguir", None) is _de):
+                raise NoSeguir()
             if self.rec and self.rec.alive():
                 raise ApiError("Ya hay una grabación en marcha.")
             mic, sys_dev = b.get("mic") or "default", b.get("sys") or "default"
@@ -539,7 +552,7 @@ class Grabar:
                 por_regla = False
             lt = time.localtime()
             label = clean_name(b["name"]) if b.get("name") else ""
-            name = time.strftime(STEM_FMT, lt) + (f" - {label}" if label else "")  # sin segundos (punto 7)
+            name = time.strftime(STEM_FMT, lt) + (f" - {label}" if label else "")  # sin segundos
             cont = _cont  # la grabacion se corto: se sigue en la misma carpeta (_rec_terminada)
             # una carpeta por reunion, «AAAA-MM-DD Nombre», dentro de la principal; se crea al grabar
             mname = fit_meeting_dir(folder, label, lt, name) if por_reunion(self.settings.get()) and not cont else None
@@ -593,6 +606,8 @@ class Grabar:
                 avisos = [aviso_disco] if aviso_disco else []
                 self.rec_body, self.rec_cadena = dict(b), cont or {"intentos": 0, "nombre": label}
                 self.rec.on_end = self._rec_terminada  # desde aqui, si se corta sola, se avisa y se sigue
+                threading.Thread(target=self._vigilar_escritura, args=(self.rec,), daemon=True,
+                                 name="vigia-escritura").start()
                 preset = b.get("preset") or self.settings.get().get("live_preset") or "medium"
                 v = find_vocab(None, None, b["vocab"]) if b.get("vocab") else None
                 props = {"proyecto": v["project"], "workstream": v["name"], "vocabulario": v["id"]} if v else {}
@@ -625,8 +640,8 @@ class Grabar:
                 ctx = " ".join(str(ctx or "").split())[:engines.ABOUT_CHARS]
                 if ctx:
                     props["contexto"] = ctx
-                # qué pasa con el audio al terminar (punto 17): lo de la tarjeta o, sin ella (Ctrl+Alt+R, el aviso
-                # flotante), el de Ajustes (punto 13 de la ronda del 29/11/2026): se sella en la reunión, también
+                # qué pasa con el audio al terminar: lo de la tarjeta o, sin ella (Ctrl+Alt+R, el aviso
+                # flotante), el de serie de Ajustes: se sella en la reunión, también
                 # «No borrar» (escrito: así no cuenta como una de las de antes, a las que se les puede aplicar otra)
                 pol = (conservar.politica(b.get("conservar")) if b.get("conservar")
                        else conservar.de_ajustes(self.settings.get()))
@@ -652,7 +667,7 @@ class Grabar:
                         d["rec_vocab"] = v["id"] if v else ""
                     # la proxima vez (y con Ctrl+Alt+R) se graba en la misma carpeta. Desde el plan, solo la de una
                     # reunion sin proyecto y si no se eligio «solo esta reunion»: la carpeta de un proyecto no pasa a
-                    # ser «la ultima usada» de las reuniones sin proyecto (revision de B1)
+                    # ser «la ultima usada» de las reuniones sin proyecto
                     if not b.get("plan") or (not v and b.get("recordar_carpeta", True)):
                         d["rec_folder"] = rel_of(folder)
                     # si el proyecto no tiene «la suya» en el arbol (solo tiene listas de una carpeta de vocabulario
@@ -743,20 +758,22 @@ class Grabar:
                 raise ApiError("No hay ninguna grabación en marcha.")
             secs = r.stop()
             self.rec = None
+            # la línea del micro y el informe, antes de soltar la reserva: suelta, la cola puede moverla o renombrarla
+            # y lo escrito después se quedaría en la ruta vieja
+            try:  # cuando hablo yo (micro por encima del audio del PC): sirve para etiquetar «Tu» sin biometria
+                tl = r.timeline()
+                if tl and os.path.isfile(r.path):
+                    voices.write_micro(voices.sidecar_path(r.path), tl)
+            except Exception:
+                log_exc()
+            if os.path.isfile(r.path):  # informe tecnico: segundos, audio perdido y eco; antes de moverla
+                informe.grabacion(r.path, r.status, secs)
             self.jobs.claimed.discard(rel_of(r.path))
             self.cortes.cerrada(r.path)
         if getattr(r, "fatal", None):  # parada pedida, pero no se pudo escribir lo ultimo: se dice
             log(f"✖ Grabación parada a medias: {rel_of(r.path)} ({r.fatal})")
             cue("error")
             notify("✖ Grabación guardada a medias", r.fatal)
-        try:  # cuando hablo yo (micro por encima del audio del PC): sirve para etiquetar «Tu» sin biometria
-            tl = r.timeline()
-            if tl and os.path.isfile(r.path):
-                voices.write_micro(voices.sidecar_path(r.path), tl)
-        except Exception:
-            log_exc()
-        if os.path.isfile(r.path):  # informe tecnico (punto 32): segundos, audio perdido y eco; antes de moverla
-            informe.grabacion(r.path, r.status, secs)
         self.library.at = 0
         log(f"■ Grabación parada: {rel_of(r.path)} ({secs / 60:.1f} min)")
         # «Ya ha empezado «X» · Grabar · Ahora no»: durante SIGUIENTE_S, la reunión de ahora que no sea la grabada
@@ -795,7 +812,7 @@ class Grabar:
                 self.notes_save({"path": rel, "props": {"interrumpida": f"{a_las} · {motivo}"}, "_al_grabar": True})
         except Exception:
             log_exc()
-        if os.path.isfile(r.path):  # informe tecnico (punto 32), tambien de la que se corto
+        if os.path.isfile(r.path):  # informe tecnico, tambien de la que se corto
             informe.grabacion(r.path, r.status)
         self.library.at = 0
         log(f"✖ Grabación interrumpida a las {a_las}: {rel} ({motivo})"
@@ -815,11 +832,53 @@ class Grabar:
             if not (c["sigue"] and not c["continuacion"]):
                 return False
             self.cortes.cambiar(c["id"], sigue=False, error="parada a mano")
-        elif not (r.on_end and not r.stopping):  # ni cortada ni a punto de apuntarse como cortada
+        elif not (r.on_end and not r.stopping and not getattr(r, "apuntado", True)):
+            # ni cortada ni a punto de apuntarse como cortada (una ya apuntada cuyo corte caducó o salió de la lista
+            # es una grabación muerta: no hay nada que cancelar y el atajo graba)
             return False
         self._sin_seguir = r  # tambien si el corte aun no se ha apuntado: _rec_terminada ya no sigue
         log("■ Parada a mano antes de seguir en la continuación")
         return True
+
+    ATASCADA_S = 20  # sin estado de la grabadora (manda uno cada 0,25 s): se avisa también fuera de la ventana
+    VIGIA_ESCRITURA_S = 1.0
+
+    def _vigilar_escritura(self, r):
+        """La escritura del WAV bloqueada (un disco de red colgado) no falla: la grabadora deja de mandar su estado y
+        solo lo decía la franja del directo. Si sigue así ATASCADA_S, un aviso de Windows y un sonido, una vez, y
+        «atascada» en rec_status; al volver, otro aviso. Hasta que la grabación termine o sea otra. Una grabadora
+        que no sabe decir cuánto lleva sin estado (otra implementación) no se vigila: sin esto, un error por segundo
+        en el registro."""
+        if not callable(getattr(r, "sin_estado_s", None)):
+            return
+        avisada = False
+        while self.rec is r and r.alive():
+            try:
+                s = r.sin_estado_s()
+                if not avisada and s >= self.ATASCADA_S:
+                    avisada = r.atascada = True
+                    log(f"⚠ La grabadora no contesta desde hace {int(s)} s: {rel_of(r.path)}")
+                    cue("error")
+                    notify("⚠ La grabadora no contesta", f"Desde hace {int(s)} s no llega nada de la grabación. "
+                           "¿Graba en un disco de red o en OneDrive? Si sigue así, para y vuelve a grabar.")
+                elif avisada and s < 2:
+                    avisada = r.atascada = False
+                    log(f"   la grabadora vuelve a contestar: {rel_of(r.path)}")
+                    notify("● La grabadora vuelve a contestar", "Sigue grabando.")
+            except Exception:
+                log_exc()
+            time.sleep(self.VIGIA_ESCRITURA_S)
+
+    def toggle_continuacion(self):
+        """Ctrl+Alt+R en los ~2 s antes de la continuación de una grabación cortada: lo mismo que «Parar» (ya no se
+        sigue), no una grabación nueva en otra carpeta. None si no había una continuación pendiente."""
+        with self.rec_lock:
+            r = self.rec
+            if not r or r.alive() or not self._cancelar_continuacion(r):
+                return None
+        cue("stop")
+        notify("■ Grabación parada", "Se había cortado y ya no se sigue en una continuación.")
+        return {"path": rel_of(r.path), "seconds": (r.status or {}).get("t", 0), "recording": False}
 
     def _continuar(self, r, corte, cadena):
         """La continuación de una grabación cortada: lo mismo (tema, participantes, idioma, directo) en su carpeta."""
@@ -834,7 +893,10 @@ class Grabar:
                             mute=bool((r.status or {}).get("mic_muted")))
             body = dict(self.rec_body or {}, name=nombre)
             try:
-                res = self.rec_start(body, _cont=sigue_en)
+                res = self.rec_start(body, _cont=sigue_en, _de=r)
+            except NoSeguir:
+                self.cortes.cambiar(corte, sigue=False)
+                return
             except Exception as err:
                 msg = err.msg if isinstance(err, ApiError) else f"{err.__class__.__name__}: {err}"
                 self.cortes.cambiar(corte, sigue=False, error=msg, continuacion=None)
@@ -931,12 +993,16 @@ class Grabar:
         plan de la reunión; para elegir otro proyecto › lista al empezar, pide la tarjeta de Grabar: se trae la ventana
         y la interfaz, al ver `tarjeta` en /api/rec/status (rec_status), la abre con la reunión de ahora. Con una
         grabación en marcha no hay nada que elegir (lo dice `recording`). {vista: N}: la interfaz ya ha atendido la
-        petición N; ninguna otra página (otra ventana, o la misma al recargarse) la vuelve a abrir."""
+        petición N; ninguna otra página (otra ventana, o la misma al recargarse) la vuelve a abrir. Contesta `abrir`:
+        solo la primera página que la atiende la abre (dos pestañas que la ven en el mismo sondeo no la abren dos
+        veces)."""
         if "vista" in b:
-            t = getattr(self, "tarjeta_pedida", None)
-            if t and t["seq"] == b.get("vista"):
-                self.tarjeta_pedida = dict(t, at=0)
-            return {"ok": True}
+            with TARJETA_LOCK:
+                t = getattr(self, "tarjeta_pedida", None)
+                abrir = bool(t and t["seq"] == b.get("vista") and t["at"])
+                if t and t["seq"] == b.get("vista"):
+                    self.tarjeta_pedida = dict(t, at=0)
+            return {"ok": True, "abrir": abrir}
         if self.rec and self.rec.alive():
             return {"ok": False, "recording": True}
         anterior = getattr(self, "tarjeta_pedida", None) or {}
@@ -944,8 +1010,9 @@ class Grabar:
         log(f"   tarjeta de grabar pedida desde {'el aviso flotante' if b.get('origen') == 'aviso' else 'fuera'}")
         vista = getattr(self, "ui_vista", None)
         if WINDOW is None and vista is not None and time.monotonic() - vista < self.UI_VIVA_S:
-            # sin ventana propia (Edge) pero con la interfaz abierta y sondeando: abre ella la tarjeta, sin otro Edge
-            return {"ok": True, "abierta": True, "tarjeta": self.tarjeta_pedida["seq"]}
+            # sin ventana propia (Edge) pero con la interfaz abierta y sondeando: abre ella la tarjeta, sin otro Edge;
+            # su ventana, delante si Windows deja (el aviso que se acaba de pulsar cede el permiso)
+            return {"ok": True, "abierta": True, "delante": traer_edge(), "tarjeta": self.tarjeta_pedida["seq"]}
         return dict(self.mostrar({}), tarjeta=self.tarjeta_pedida["seq"])
 
     def tema_del_plan(self, st=None):

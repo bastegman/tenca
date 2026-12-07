@@ -69,7 +69,7 @@ class ExplicarTests(unittest.TestCase):
             ("Tu organización no deja usar Claude Code con esta cuenta (Your organization has disabled API key "
              "authentication): no admite API keys; en PowerShell escribe claude y luego /login, entra con tu cuenta de "
              "Claude (la de la empresa) y vuelve a probar.", "abrir_powershell"),
-            # con la copia de VS Code se entra en su panel: PowerShell no sirve (revisión 2 de B2, P2-1)
+            # con la copia de VS Code se entra en su panel: PowerShell no sirve
             ("Tu organización no deja usar Claude Code con esta cuenta (Your organization has disabled API key "
              "authentication): no admite API keys; abre VS Code y, en el panel de Claude Code, vuelve a iniciar sesión "
              "con tu cuenta de Claude (la de la empresa) y vuelve a probar.", "reintentar"),
@@ -84,8 +84,8 @@ class ExplicarTests(unittest.TestCase):
              "elige otro modelo en Ajustes o pide a tu IT que lo active, y vuelve a probar.", "procesado"),
             ("Claude Code está renovando tu sesión en otra ventana (por ejemplo, en VS Code): espera un minuto y "
              "vuelve a probar.", "reintentar"),
-            # la de engines antes de claude-empresa, tal cual: propone primero entrar con otra cuenta en PowerShell
-            # (revisión de B2). Literal, para que valga también con el engines de esa rama fusionado
+            # la de engines antes de claude-empresa, tal cual: propone primero entrar con otra cuenta en PowerShell.
+            # Literal, para que valga también con el engines de esa rama fusionado
             ("Tu organización no deja usar Claude Code con esta cuenta (Your organization has disabled Claude Code for "
              "this account.): entra con tu cuenta personal (en PowerShell escribe claude y luego /login) o pide acceso "
              "a tu IT, y vuelve a probar.", "abrir_powershell"))
@@ -159,13 +159,13 @@ class AppJsTests(unittest.TestCase):
     def test_ningun_texto_manda_a_una_seccion_que_no_existe(self):
         """Ajustes por lo que se hace (rediseño B2, 07/11/2026): Grabar, Vocabulario, Carpetas, Reuniones, Perfil de
         reunión y Transcripción ya no son secciones. Ningún texto de la app ni de README/LEEME manda allí, y ningún
-        test ni script entra por un `data-sec` o un `sec:` que no esté en AJ_SECS (revisión 2 de B2: P0-3 y P1-6, que
-        solo aparecían al fusionar con vocab-carpeta). El CHANGELOG cuenta lo que hubo, y se queda."""
+        test ni script entra por un `data-sec` o un `sec:` que no esté en AJ_SECS (esos
+        fallos solo aparecían al fusionar con vocab-carpeta). El CHANGELOG cuenta lo que hubo, y se queda."""
         import re
         with open(os.path.join(APP, "static", "app.js"), encoding="utf-8") as fh:
             m = re.search(r"const AJ_SECS = (\[.*?\]\]);", fh.read(), re.S)
         secs = dict(json.loads(m.group(1).replace("'", '"')))
-        # (14/11/2026, punto 37 del review) «Vocabulario» vuelve a ser una sección: las listas salen de Proyectos
+        # «Vocabulario» vuelve a ser una sección: las listas salen de Proyectos
         muertas = re.compile(r"Ajustes\s*(?:⚙\s*)?(?:›|→|>|&gt;)\s*(?:<b>)?«?(Grabar|Carpetas|Reuniones|"
                              r"Perfil de reuni[oó]n|Transcripci[oó]n|Destinos de salida)\b")
         sec = re.compile(r"""data-sec(?:-ir)?=\\?["']([\w-]+)|\bsec: ?["']([\w-]+)["']""")
@@ -308,7 +308,7 @@ class ProbarTests(unittest.TestCase):
         self.assertEqual(r["pasos"][2]["detalle"], "Funciona (con silencio no sale texto)")
         self.assertIn("silencio", ll)
         self.assertTrue(r["listo"])
-        # «Listo», pero diciendo que no se oyó la voz (revisión: un «Listo» a secas con el micro roto engaña)
+        # «Listo», pero diciendo que no se oyó la voz (un «Listo» a secas con el micro roto engaña)
         self.assertEqual(r["resultado"], "Listo. Tus reuniones se transcriben en este PC. No se resumen con IA."
                                          + probar.OJO_MICRO)
 

@@ -224,7 +224,7 @@ class Carpetas:
                 label = clean_name(nombre)
             except ApiError:
                 label = calendario.nombre_archivo(nombre)
-        stem = time.strftime(STEM_FMT, lt) + (f" - {label}" if label else "")  # sin segundos (punto 7)
+        stem = time.strftime(STEM_FMT, lt) + (f" - {label}" if label else "")  # sin segundos
         # se recibe en un archivo oculto de la carpeta principal (el árbol no enseña los que empiezan por punto) y con
         # su extensión, para que PyAV lo reconozca al comprobarlo
         remaining = int(handler.headers.get("Content-Length") or 0)
@@ -316,7 +316,7 @@ class Carpetas:
         ctx = " ".join(str(ctx or "").split())[:engines.ABOUT_CHARS]
         if ctx:
             props["contexto"] = ctx
-        # qué pasa con su audio (punto 17): lo de la tarjeta o el de Ajustes (punto 13 de la ronda del 29/11/2026)
+        # qué pasa con su audio: lo de la tarjeta o, si no, el de serie de Ajustes
         pol = conservar.politica(q.get("conservar")) if q.get("conservar") else conservar.de_ajustes(st)
         props[conservar.CLAVE] = pol  # también «No borrar», escrito (ver rec_start)
         if props:
@@ -497,9 +497,10 @@ class Carpetas:
             return
         self.library.at = 0
         COMPLETE.moved(old, new)
-        conservar.huecos().moved(old, new)  # los huecos de su texto (punto 17) van con ella
-        resumen_voces.esperas(DATA_DIR).moved(old, new)  # y la espera de su resumen a los nombres (punto 12)
+        conservar.huecos().moved(old, new)  # los huecos de su texto van con ella
+        resumen_voces.esperas(DATA_DIR).moved(old, new)  # y la espera de su resumen a los nombres
         self.jobs._cloud_text().moved(old, new)  # el origen de su texto va con ella
+        self.jobs.sin_memoria_moved(old, new)  # y la espera de su «Quién habla» a tener memoria
         vv = getattr(self.jobs, "voice_vectors", None)
         if vv is not None and old in vv:
             vv[new] = vv.pop(old)
@@ -570,7 +571,7 @@ class Carpetas:
             inside = _inside(p, ROOT) or any(_inside(p, l["path"]) for l in LINKS.values())
             folder = rel_of(p) if inside and os.path.isdir(p) else self.link_add({"path": p})["rel"]
         with self._move_lock():  # con un movimiento en marcha se espera: despues, la ruta nueva (y ya no hay nada)
-            src = safe(alias_of(b.get("path")), "reunion")  # también sin audio (punto 17): se mueve con sus textos
+            src = safe(alias_of(b.get("path")), "reunion")  # también sin audio: se mueve con sus textos
             if os.path.splitext(src)[1].lower() not in AUDIO_EXT:
                 raise ApiError("Solo se puede cambiar la carpeta de una reunión.")
             rel = rel_of(src)
@@ -611,7 +612,7 @@ class Carpetas:
 
     def _al_quedar_libre(self, rel):
         """Jobs.on_idle: la reunion ha terminado su ultimo trabajo. Si tiene un movimiento pendiente, se hace en otro
-        hilo (no se para la cola mientras se mueve un audio grande). Y el vigilante del audio (punto 17) mira si ya
+        hilo (no se para la cola mientras se mueve un audio grande). Y el vigilante del audio mira si ya
         toca mandar el suyo a la papelera («Borrar al terminar»: justo despues del resumen)."""
         if hasattr(self, "audio_despertar"):
             self.audio_despertar()
@@ -784,6 +785,7 @@ class Carpetas:
             raise ApiError("Ya existe una carpeta con ese nombre")
         os.rename(src, dst)
         self.jobs._cloud_text().moved(rel_of(src), rel_of(dst), folder=True)  # el origen del texto de sus reuniones
+        self.jobs.sin_memoria_moved(rel_of(src), rel_of(dst), folder=True)  # y las que esperan memoria para voces
         self._rename_refs(rel_of(src), rel_of(dst), folder=True)
         try:  # la carpeta ya esta renombrada: si algo de esto falla se anota, pero no se devuelve error
             self._folder_moved(rel_of(src), rel_of(dst), (os.path.basename(src), os.path.basename(dst))

@@ -201,7 +201,7 @@ function perfilListaTxt(id) {
 /* Al grabar: reuniones sin proyecto, idioma por defecto, proyecto si no se elige y contexto. Filas de una línea.
    Una carpeta o una lista guardadas que ahora no salen (una vinculada desconectada, OneDrive sin conexión, las listas
    sin poder leerse) se enseñan tal cual y elegidas: si no, el desplegable enseñaba «Automática» y cualquier «Guardar»
-   las borraba sin avisar (revisión 2 de B2, P1-3). */
+   las borraba sin avisar. */
 function perfilReglasHtml() {
   const c = S.config || {}, p = c.perfil || {};
   const folderSel = p.folder == null ? PERFIL_AUTO : p.folder, vocabSel = p.vocab == null ? PERFIL_AUTO : p.vocab;
@@ -227,7 +227,7 @@ function perfilResumenHtml() {
   const c = S.config || {};
   return `<fieldset><legend>${I.spark}Resumen</legend>
       <label for="sSumLang">Idioma del resumen</label><select id="sSumLang">${[['es', 'Español'], ['en', 'Inglés'], ['same', 'El de la reunión']].map(([v, l]) => perfilOpt(v, l, c.summary?.lang || 'es')).join('')}</select>
-      <label for="sExtra">Instrucciones extra para el resumen <span class="muted" style="font-weight:400">· opcional</span></label><textarea id="sExtra" placeholder="p. ej. Céntrate en riesgos, dependencias y fechas">${esc(c.summary?.extra || '')}</textarea>
+      <label for="sExtra">Instrucciones extra para el resumen <span class="muted" style="font-weight:400">· opcional, hasta 500 caracteres</span></label><textarea id="sExtra" maxlength="500" placeholder="p. ej. Céntrate en riesgos, dependencias y fechas">${esc(c.summary?.extra || '')}</textarea>
       <div class="help">Quién resume y si lo hace solo al terminar se elige en <a href="#" data-sec-ir="procesado">Procesado</a>.</div>
     </fieldset>`;
 }

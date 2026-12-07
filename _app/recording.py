@@ -132,7 +132,7 @@ def tk_disponible():
 
 def _aviso_de_tenca(title, body):
     """El aviso flotante de Tenca (aviso.py --mensaje: la cabecera con el pájaro, el tema de Windows, encima y sin
-    quitar el foco), que dice de quién es (ronda del 29/11/2026, petición 2). True si se ha lanzado."""
+    quitar el foco), que dice de quién es. True si se ha lanzado."""
     if not tk_disponible():
         return False
     viejo = _MENSAJE[0]
@@ -158,7 +158,7 @@ def _aviso_de_tenca(title, body):
 def notify(title, body):
     """Aviso de Tenca (por si la ventana de la app no esta a la vista): el flotante de Tenca (aviso.py --mensaje); si
     no se puede, el globo del icono de la bandeja (sale con el icono y el nombre de la app) y, si tampoco, por
-    PowerShell (sale firmada por «Windows PowerShell»: lo que «parece de terminal», petición 2)."""
+    PowerShell (sale firmada por «Windows PowerShell» y no se reconoce como de Tenca)."""
     if not WINDOWS:
         log(f"   aviso: {title} — {body}")
         return
@@ -190,13 +190,13 @@ def close_wav(path):
         f.write(struct.pack("<I", size - info["data_off"]))
 
 
-# Dos pistas (punto 20 del review del 14/11/2026): micro a la izquierda y lo que suena a la derecha (pistas.py). El
+# Dos pistas: micro a la izquierda y lo que suena a la derecha (pistas.py). El
 # directo, la cola y la nube leen la suma, que es la mezcla de antes.
 PISTAS = True
 PASO_TU = 0.25  # recorder.PasosTu.PASO (pistas.PASO)
 
 
-# Espacio en disco al empezar a grabar (punto 1 del review del 14/11/2026: no se miraba en ningun sitio). El WAV ocupa
+# Espacio en disco al empezar a grabar (no se miraba en ningun sitio). El WAV ocupa
 # 691 MB por hora (48 kHz, estereo, 16 bits); recorder.py lo vuelve a mirar cada 30 s mientras graba.
 WAV_BYTES_S = 48000 * 4
 DISCO_MIN_MB = 500        # por debajo no se empieza
@@ -696,8 +696,8 @@ def teams_mic(entries, now=None, images=None):
     return estado
 
 
-# --- fin de la llamada que se graba, con cualquier app (ronda del 29/11/2026, petición 1: «que funcione con cualquier
-# app que use el micro, no solo con Teams»). La llamada es cualquier programa con el micro abierto salvo Tenca (su
+# --- fin de la llamada que se graba, con cualquier app que use el micro
+# (antes, solo con Teams). La llamada es cualquier programa con el micro abierto salvo Tenca (su
 # grabadora es un Python) y los que ya lo tenían abierto mucho antes de grabar: Krisp, NVIDIA Broadcast o un asistente
 # de voz lo tienen siempre, y con ellos el micro nunca quedaría «libre».
 LLAMADA_ANTES_S = 3600.0
@@ -731,7 +731,7 @@ def nombre_app(name):
     return name.split("_", 1)[0].split(".")[-1] or name  # empaquetada: «5319275A.WhatsAppDesktop_cv1g…» -> la app
 
 
-# Qué app es «la llamada» cuando varias tienen el micro a la vez (revisión de la integración del 29/11/2026): una
+# Qué app es «la llamada» cuando varias tienen el micro a la vez: una
 # pestaña del navegador con el micro concedido o Discord en un canal de voz no deben impedir que se pare al colgar
 # Teams. Manda la de más rango: Teams; otras apps de reuniones y llamadas; el navegador; cualquier otra
 _APPS_LLAMADA = ("zoom", "webex", "ciscocollab", "slack", "skype", "whatsapp", "discord", "telegram", "signal",

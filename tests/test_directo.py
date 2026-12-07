@@ -17,6 +17,7 @@ import numpy as np
 
 from support import (engines, live, server, wav_bytes,  # noqa: F401  (support prepara sys.path)
                      FakeJob, codigo_del_servidor)
+import diagnostico  # noqa: E402
 
 SR = live.SR
 
@@ -420,8 +421,9 @@ class SettingsApiTests(unittest.TestCase):
     def test_altas_bajas_y_enmascaradas(self):
         self.app.save_settings({"cloud": {"extra_keys": [" gsk_a_000000000 ", "gsk_b_000000000", ""]}})
         self.assertEqual(self.keys(), ["gsk_a_000000000", "gsk_b_000000000"])
-        m = [server.masked(k) for k in self.keys()]
-        self.assertEqual(m[0], "gsk_…0000")
+        # como las da /api/config: dos con la misma mascara van numeradas desde la segunda (« (2)»)
+        m = diagnostico.unicas([server.masked(k) for k in self.keys()])
+        self.assertEqual(m, ["gsk_…0000", "gsk_…0000 (2)"])
         # la interfaz devuelve las guardadas enmascaradas (se conservan), quita una y anade otra
         self.app.save_settings({"cloud": {"extra_keys": [m[1], "gsk_c_000000000", "gsk_…zzzz"]}})
         self.assertEqual(self.keys(), ["gsk_b_000000000", "gsk_c_000000000"])

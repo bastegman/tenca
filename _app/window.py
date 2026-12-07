@@ -149,8 +149,8 @@ def get_display_affinity(hwnd):
     return int(v.value) if _user32().GetWindowDisplayAffinity(hwnd, ctypes.byref(v)) else None
 
 
-# --- la barra de título y el tema de Tenca (ronda del 29/11/2026, petición 2: «todos con fondo negro o blanco
-# dependiendo de las preferencias de configuración»). pywebview (WinForms) pone la barra según el modo de las apps de
+# --- la barra de título y el tema de Tenca (la barra, del mismo color que la
+# página). pywebview (WinForms) pone la barra según el modo de las apps de
 # Windows al crear la ventana y cada vez que cambia una preferencia del sistema (UserPreferenceChanged); con «Claro» u
 # «Oscuro» en Ajustes › Aspecto la página cambiaba y la barra no. DWMWA_USE_IMMERSIVE_DARK_MODE: 20 desde Windows 10
 # 20H1 (build 18985); 19 en los de antes
@@ -359,6 +359,70 @@ def dpi_de(hwnd):
         return d if d > 0 else 96
     except Exception:
         return 96
+
+
+def restaura_maximizada(hwnd):
+    """¿Una ventana minimizada vuelve maximizada al restaurarla? (GetWindowPlacement: WPF_RESTORETOMAXIMIZED). None si
+    no se sabe (fuera de Windows o sin la ventana). Solo lee: vale desde cualquier hilo, tambien en el apagado."""
+    if not (WINDOWS and hwnd):
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class WINDOWPLACEMENT(ctypes.Structure):
+            _fields_ = [("length", wintypes.UINT), ("flags", wintypes.UINT), ("showCmd", wintypes.UINT),
+                        ("ptMinPosition", wintypes.POINT), ("ptMaxPosition", wintypes.POINT),
+                        ("rcNormalPosition", wintypes.RECT)]
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.GetWindowPlacement.argtypes = [wintypes.HWND, ctypes.POINTER(WINDOWPLACEMENT)]
+        wp = WINDOWPLACEMENT()
+        wp.length = ctypes.sizeof(WINDOWPLACEMENT)
+        if not u.GetWindowPlacement(hwnd, ctypes.byref(wp)):
+            return None
+        return bool(wp.flags & 0x0002)  # WPF_RESTORETOMAXIMIZED
+    except Exception:
+        log_exc()
+        return None
+
+
+def monitor_de_ventana(hwnd, areas):
+    """El indice en areas (las de monitores()) del monitor de la ventana segun Windows (MonitorFromWindow: si esta
+    minimizada, el de antes de minimizarla), o None si no se sabe. Solo lee: vale desde cualquier hilo, tambien en el
+    apagado."""
+    if not (WINDOWS and hwnd and areas):
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                        ("dwFlags", wintypes.DWORD)]
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        u.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+        u.MonitorFromWindow.restype = wintypes.HMONITOR
+        u.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+        h = u.MonitorFromWindow(hwnd, 0)  # MONITOR_DEFAULTTONULL
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        if not h or not u.GetMonitorInfoW(h, ctypes.byref(mi)):
+            return None
+        w = mi.rcWork
+        return monitor_de((w.left, w.top, w.right - w.left, w.bottom - w.top), areas)
+    except Exception:
+        log_exc()
+        return None
+
+
+def monitor_de(r, areas):
+    """El indice del area (x, y, ancho, alto) que contiene el centro del rectangulo r, o None (fuera de todas: una
+    ventana minimizada, o un monitor que ya no esta)."""
+    cx, cy = r[0] + r[2] // 2, r[1] + r[3] // 2
+    for i, a in enumerate(areas or ()):
+        if a[0] <= cx < a[0] + a[2] and a[1] <= cy < a[1] + a[3]:
+            return i
+    return None
 
 
 def _estado_form(v):
@@ -700,8 +764,26 @@ class Window:
             r = [int(b.X), int(b.Y), int(b.Width), int(b.Height)]
             if r[2] <= 0 or r[3] <= 0 or r[0] <= -30000 or r[1] <= -30000:  # minimizada sin sitio normal: nada
                 return False
-            d = {"x": r[0], "y": r[1], "ancho": r[2], "alto": r[3], "dpi": dpi_de(self._form_hwnd(form)),
-                 "max": estado == "Maximized"}
+            dpi = dpi_de(self._form_hwnd(form))
+            maxi = estado == "Maximized"
+            if estado == "Minimized":  # maximizada y luego minimizada: vuelve maximizada (lo sabe Windows)
+                maxi = bool(restaura_maximizada(self._form_hwnd(form)))
+            if maxi:
+                # maximizada y llevada a otro monitor (Win+Mayus+flecha): el tamano normal que guarda WinForms es el
+                # del monitor de antes. Se guarda el de la primera vez en el monitor donde esta, para abrirla ahi.
+                # Minimizada, Bounds es el icono (-32000): el monitor lo dice Windows
+                areas, _ = monitores()
+                if estado == "Minimized":
+                    i = monitor_de_ventana(self._form_hwnd(form), areas)
+                else:
+                    i = monitor_de((int(form.Bounds.X), int(form.Bounds.Y), int(form.Bounds.Width),
+                                    int(form.Bounds.Height)), areas)
+                if i is not None and monitor_de(r, areas) != i:
+                    g = geometria(areas, dpi, None, i)
+                    log(f"ventana: maximizada en otro monitor que su tamaño normal ({r[2]}×{r[3]} en ({r[0]}, "
+                        f"{r[1]})); se guarda {g['ancho']}×{g['alto']} en ({g['x']}, {g['y']}), en el de ahora")
+                    r = [g["x"], g["y"], g["ancho"], g["alto"]]
+            d = {"x": r[0], "y": r[1], "ancho": r[2], "alto": r[3], "dpi": dpi, "max": maxi}
             if d == leer_geometria(self.data_dir):
                 return True
             return guardar_geometria(self.data_dir, d)

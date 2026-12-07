@@ -13,6 +13,17 @@ def masked(key):
     return (key[:4] + "…" + key[-4:]) if key and len(key) > 12 else ("••••" if key else "")
 
 
+def unicas(masks):
+    """Mascaras repetidas (dos claves que empiezan y acaban igual) distintas entre si: « (2)», « (3)»… desde la
+    segunda, para que al guardar cada fila vuelva a su clave (antes se fundian en la ultima). Lo que no es una
+    mascara (una clave nueva escrita) no se toca."""
+    out, n = [], {}
+    for m in masks:
+        n[m] = n.get(m, 0) + 1
+        out.append(m if n[m] == 1 or not ("…" in m or "•" in m) else f"{m} ({n[m]})")
+    return out
+
+
 KEY_LIKE = re.compile(r"\b(?:gsk|sk)[-_][A-Za-z0-9_-]{12,}")  # claves con prefijo gsk_... y sk-...
 
 
@@ -95,7 +106,7 @@ DIAG_LINES = (
     "⤓ importado: {t}",
     "🗑 vocabulario a la papelera: {t}",
     "🗑 {t} → papelera ({n} archivos⟦ y {n} documentos de los destinos⟧)",
-    # qué pasa con el audio de cada reunión (punto 17, app_conservar.py y conservar.py)
+    # qué pasa con el audio de cada reunión (app_conservar.py y conservar.py)
     "🗑 audio a la papelera (15 días, {n} MB): {t}",
     "🗑 audio a la papelera (al terminar, {n} MB): {t}",
     "   {t}: el audio no se manda a la papelera (sin_papelera)",
@@ -106,7 +117,7 @@ DIAG_LINES = (
     "🔊 {t}: el audio ha vuelto de la papelera; se guarda",
     "   {t}: el audio ha vuelto de la papelera, pero no se ha podido apuntar «Guardar» ({c}); se reintenta",
     "   audio: no se pudo comprobar la papelera ({c})",
-    # quién habla mientras se graba con el directo en la nube (punto 56, voces_directo.py)
+    # quién habla mientras se graba con el directo en la nube (voces_directo.py)
     "🗣 quién habla en directo: {n} min identificados ({n} personas, {n} s)",
     "🗣 quién habla en directo: cortado ({n} min; la grabación ha terminado o el directo ya no va en la nube)",
     "🗣 quién habla en directo: no se ha podido ({c}); se hará al terminar",
@@ -153,8 +164,10 @@ DIAG_LINES = (
     "   voces.json: no se pudo escribir ({c})",
     "   voces.json: modelo de huellas {m}; {n} huellas por rehacer desde sus reuniones",
     "   huella por rehacer ({t}, {t}): {c}",
+    "   huella por rehacer sin su reunión desde hace {n} días: deja de buscarse",
     "   huellas por rehacer: no se pudo escribir voces.json ({c})",
     "   huellas rehechas con el modelo nuevo: {'rehechas': {n}, 'sin_audio': {n}, 'fallidas': {n}}",
+    "   huellas rehechas con el modelo nuevo: {'rehechas': {n}, 'sin_audio': {n}, 'fallidas': {n}, 'corregidas': {n}}",
     "🗣 {n} huella⟦s⟧ de voz por rehacer con el modelo nuevo: se rehacen en segundo plano",
     "   huellas por rehacer: se espera a que termine lo que está en marcha ({k})",
     "   huellas por rehacer: el PC va justo ({k}); se espera",
@@ -165,6 +178,8 @@ DIAG_LINES = (
     "   huellas por rehacer: sin los modelos de voces ({e}); se intentará la próxima vez",
     "   huellas por rehacer: la librería de voces no carga en este PC ({e})",
     "🗣 huellas de voz con el modelo nuevo: {n} rehecha⟦s⟧, {n} sin su reunión, {n} por reintentar",
+    "🗣 huellas de voz con el modelo nuevo: {n} rehecha⟦s⟧, {n} sin su reunión, {n} con el hablante corregido, {n} por "
+    "reintentar",
     # arranque, ajustes, grabadora, llamadas y apagado
     "arranque · {u} · carpeta {t} · datos {t} · Python {v}⟦ · pid {n}⟧",
     "=" * 64,  # el recuadro de main() con la URL, la carpeta y como apagar
@@ -184,11 +199,11 @@ DIAG_LINES = (
     "no se precarga {m}: el PC tiene {n} GB de memoria libre (se carga al empezar la reunión)",
     "   borrados los trozos de audio temporales que dejó la sesión anterior",
     "   no se pudo descifrar {k} de settings.json ({e}): vuelve a pegarla en Ajustes",
-    # ajustes a prueba de valores raros (ajustes.normalizar_ajustes, punto 5 del review del 14/11/2026)
+    # ajustes a prueba de valores raros (ajustes.normalizar_ajustes)
     "   ajuste {k} no válido: vuelve al valor por defecto",
     "   ajuste {k}: {n} elementos no válidos, fuera",
-    # el PC despierto (despierto.py, punto 30), los hilos y los fallos graves (fallos.py, punto 33) y «Buscar versión
-    # nueva» (paquete.py, punto 60)
+    # el PC despierto (despierto.py), los hilos y los fallos graves (fallos.py) y «Buscar versión
+    # nueva» (paquete.py)
     "   PC despierto: pedido a Windows (grabando)",
     "   PC despierto: pedido a Windows (transcribiendo)",
     "   PC despierto: pedido a Windows (grabando y transcribiendo)",
@@ -237,15 +252,14 @@ DIAG_LINES = (
     "   la llamada sigue (o no se puede saber): no se para la grabación",
     "   «No terminar»: la grabación sigue aunque la llamada haya terminado",
     "■ {t}: parada al terminar la llamada de Teams (sin «No terminar» en {n} s)",
-    # con cualquier app (ronda del 29/11/2026, petición 1): con qué app iba la llamada, para diagnosticar un fin que no
-    # salta
+    # con cualquier app: con qué app iba la llamada, para diagnosticar un fin que no salta
     "   llamada en curso con {a}: al colgar, se para la grabación en {n} s si no se pide seguir",
     "   La llamada de {a} ha terminado: se para la grabación en {n} s si no se pide seguir",
     "   La llamada ha terminado: se para la grabación en {n} s si no se pide seguir",
     "   aviso de fin de llamada: el flotante no se ha podido abrir; se trae la ventana de " + APP_NAME,
     "   aviso de fin de llamada: el flotante se ha cerrado al abrirse (código {n}); se trae la ventana de " + APP_NAME,
     "■ {t}: parada al terminar la llamada (sin «No terminar» en {n} s)",
-    # lo que se paró por falta de memoria (punto 6), el resumen que espera a los nombres (12), Outlook de serie (14),
+    # lo que se paró por falta de memoria, el resumen que espera a los nombres (12), Outlook de serie (14),
     # el modelo de huellas comprobado (0) y el audio de las reuniones de antes (13)
     "   {t}: «Quién habla» se reintentará cuando el PC tenga memoria libre",
     "   {t}: el PC vuelve a tener memoria libre; se reintenta «Quién habla»",

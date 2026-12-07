@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Voces generales y por proyecto, y «Recordar» sin esperar (ronda del 29/11/2026, puntos 4 y 3):
+"""Voces generales y por proyecto, y «Recordar» sin esperar:
 - una persona nombrada en una reunión de un proyecto es de ese proyecto: solo se la reconoce (y propone) en sus
   reuniones; las generales, en todas; si sale en otro proyecto, pasa a general; en Ajustes se cambia;
 - voces.json de antes (sin «proyecto»): todas generales, como hasta ahora;

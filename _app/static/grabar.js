@@ -6,7 +6,7 @@
 // orden de arranque: este fichero se evalúa justo después de configurar.js (la cadena, en main.js)
 import { faltaModeloHtml, modeloNombre } from './configurar.js';
 import {
-  $, $$, api, APP_NAME, closeModal, copy, errorInterno, esc, fmtSize, fold, folderName, folderOpts, go, hlTerms, I,
+  $, $$, api, APP_NAME, closeModal, copy, detalleHtml, errorInterno, esc, fmtSize, fold, folderName, folderOpts, go, hlTerms, I,
   LANGS, linkFolder, liveFit, MES, nfc, openModal, openSettings, pollJobs, pollRec, recDialog, recDialogPoner,
   refreshTree, S, setConfig, stopRec, termsOf, toast,
 } from './app.js';
@@ -92,7 +92,8 @@ async function grMontar(d) {
   const g = G;
   // a la vez: dispositivos (medidores), listas de vocabulario y la reunión en curso (Teams y, si está activado,
   // Outlook). La tarjeta espera a la reunión como mucho 2 s y se rellena una sola vez (D4)
-  const devs = api('/api/rec/devices').then(r => { g.devs = r; }).catch(err => { g.devsErr = err.message; });
+  const devs = api('/api/rec/devices').then(r => { g.devs = r; })
+    .catch(err => { g.devsErr = err.interno && err.detalle ? `${err.message}: ${err.detalle}` : err.message; });
   const voc = loadVocab(S.config.language ?? 'es-en');
   const reunion = api('/api/reunion/actual').then(r => r?.sugerencia || {}).catch(() => ({}));
   await Promise.race([reunion, new Promise(r => setTimeout(r, 2000))]);
@@ -130,7 +131,7 @@ function grPedir(extra = {}) {
     grPintar();
   }).catch(err => {
     if (G !== g || seq !== g.seq) return;
-    $('#grFilas', g.d).innerHTML = `<div class="notice">${esc(err.message)}</div>`;
+    $('#grFilas', g.d).innerHTML = `<div class="notice">${esc(err.message)}${detalleHtml(err)}</div>`;
   });
   g.pendiente = p;
   return p;
@@ -210,7 +211,7 @@ function grDevsAviso(msg, resto = '') {
 
 function grValorHtml(l) {
   // el aviso de una línea (la carpeta que no se encuentra, un proyecto sin carpeta propia, la API key que falta…), en
-  // la tarjeta como en Ajustes: es al grabar cuando importa (revisión 4 de B2)
+  // la tarjeta como en Ajustes: es al grabar cuando importa
   const aviso = l.aviso ? `<span class="gr-aviso">${esc(l.aviso)}</span>` : '';
   if (l.clave === 'carpeta') return `<code class="gr-ruta" title="${esc(l.valor)}">${esc(l.valor)}</code>${aviso}`;
   if (l.clave === 'audio') {
@@ -318,7 +319,7 @@ function grPanelHtml(k) {
       <label class="gr-l" for="grSelSys">Audio del ordenador</label><select data-gr="sys" id="grSelSys">${outs}</select>
       <div class="help">Con las opciones de arriba da igual que conectes o quites los cascos: la grabación sigue con el dispositivo nuevo. Pon algo a sonar para ver que la barra se mueve.</div>${pie()}`;
   }
-  if (k === 'conservar') {  // puntos 17 y 13: sale con el de Ajustes y se cambia para esta reunión (textos: conservar.js)
+  if (k === 'conservar') {  // sale con el de Ajustes y se cambia para esta reunión (textos: conservar.js)
     const pol = AUDIO_POL.some(([v]) => v === l.politica) ? l.politica : 'guardar';
     return `<div class="gr-conservar" role="radiogroup" aria-label="Qué pasa con el audio al terminar">${audioPoliticas().map(([v, t]) =>
       `<label class="${v === pol ? 'on' : ''}"><input type="radio" name="grConservar" data-gr="conservar" value="${v}"${v === pol ? ' checked' : ''}><b>${t}</b></label>`).join('')}</div>
@@ -384,7 +385,7 @@ async function grListo(k) {
       const cfg = await api('/api/config');
       setConfig(cfg);
       toast(alc === 'proyecto' ? `Guardado para todas las reuniones de <b>${esc(grProyecto(g.plan))}</b>` : 'Guardado en Ajustes › Al grabar: vale para todas las reuniones');
-    } catch (err) { toast(esc(err.message), 'err'); }
+    } catch (err) { toast(err, 'err'); }
   }
   grCerrarPanel();
   await grPedir();
@@ -489,7 +490,7 @@ function grProponer(sug) {
   box.classList.remove('hidden');
 }
 
-/* ---------------------------------------------------------------- nombre con autocompletado (B3: sin calendario) */
+/* ---------------------------------------------------------------- nombre con autocompletado (sin calendario) */
 function grNombreEventos(d) {
   const inp = $('#grNombre', d), box = $('#grSug', d);
   inp.addEventListener('input', () => {
@@ -572,7 +573,7 @@ async function grEmpezar() {
     await refreshTree(true);
     pollRec(); pollJobs(true);
     go('a', r.path);
-  } catch (err) { S.recLocal = false; toast(esc(err.message), 'err'); b.disabled = false; }
+  } catch (err) { S.recLocal = false; toast(err, 'err'); b.disabled = false; }
 }
 
 /* ---------------------------------------------------------------- «Subir audio» (09/11/2026) */
@@ -620,7 +621,7 @@ function sbFechaTxt(ms) {
 async function abrirSubir(files, opts = {}) {
   if (!S.config) return toast('La app aún está arrancando: espera unos segundos y vuelve a probar.', 'err');
   // con una subida en marcha, la tarjeta no se rehace (perdería cómo cancelarla): «Elegir otro», volver de editar una
-  // lista o soltar más audios esperan (revisión 2)
+  // lista o soltar más audios esperan
   if (G?.subir && G.enviando) return toast('Espera a que termine la subida que está en marcha.', 'err');
   // la tarjeta de subir abierta (y sin subir nada) sigue con lo elegido: al volver de editar una lista o tras un fallo
   // (seguir), al soltar más audios (anadir: se suman) y con «Elegir otro» (reemplazar: los nuevos en su lugar)
@@ -654,7 +655,7 @@ async function abrirSubir(files, opts = {}) {
     tocado.nombre = false;
   }
   // con el móvil, al volver de crear o editar un proyecto («Cambiar» › «Nuevo proyecto…»), el código sigue: su QR, lo
-  // recibido y si se estaba enseñando (revisor del QR, P1)
+  // recibido y si se estaba enseñando
   const antes = movil && base ? base.subir : {};
   G = { pedido, plan: null, tocado, recientes: [], seq: 0, abierto: null, pendiente: null, timer: null, devs: null,
     sugIdx: -1, subir: { ...antes, cerrada: false, abriendo: false, items, rechazados, movil, fechaOrigen: nuevoUno ? items[0].origen : base?.subir?.fechaOrigen || items[0]?.origen } };
@@ -782,7 +783,7 @@ function sbEnviar(url, file, onProg, g) {
     x.onload = () => {
       let j;
       try { j = JSON.parse(x.responseText); } catch { j = { error: x.statusText || 'respuesta no válida' }; }
-      if (x.status >= 500) ko(errorInterno(x.status, j, x.statusText));  // sin el texto de Python (punto 11)
+      if (x.status >= 500) ko(errorInterno(x.status, j, x.statusText));  // sin el texto de Python
       else if (x.status >= 400 || j.error) ko(new Error(j.error || x.statusText)); else ok(j);
     };
     x.onerror = () => ko(new Error(`No se ha podido subir: ¿se ha cerrado ${APP_NAME}?`));
@@ -817,7 +818,7 @@ async function sbSubir() {
       hechos.push(await sbEnviar(`/api/subir?${q}`, it.file, frac => { if (G === g) sbProgreso(b, i, items.length, frac); }, g));
     } catch (err) {
       if (err.cancelada) break;
-      fallidos.push({ it, msg: err.message });
+      fallidos.push({ it, msg: err.message, det: detalleHtml(err) });
     }
   }
   g.enviando = false;
@@ -828,7 +829,7 @@ async function sbSubir() {
     $('span', b).textContent = etiqueta;
     b.disabled = false;
     const e = $('#sbError', g.d);
-    e.innerHTML = fallidos.map(f => esc(f.msg)).join('<br>');
+    e.innerHTML = fallidos.map(f => esc(f.msg) + (f.det || '')).join('<br>');
     e.classList.remove('hidden');
     ($('#grNombre', g.d) || b).focus();  // Intro reintenta
     return;
@@ -848,7 +849,7 @@ async function sbSubir() {
     // la tarjeta sigue abierta con los que han fallado y su motivo, para elegir otro o cambiar algo
     abrirSubir(null, { seguir: true });
     const e = $('#sbError');
-    if (e) { e.innerHTML = fallidos.map(f => esc(f.msg)).join('<br>'); e.classList.remove('hidden'); }
+    if (e) { e.innerHTML = fallidos.map(f => esc(f.msg) + (f.det || '')).join('<br>'); e.classList.remove('hidden'); }
     return;
   }
   if (abierta) closeModal(true);

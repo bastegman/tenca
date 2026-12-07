@@ -138,6 +138,23 @@ class GeometriaTests(unittest.TestCase):
         self.assertEqual(window.geometria([a], 144, guardada)["origen"], "calculada")
         self.assertEqual(window.geometria([a], 96, guardada)["origen"], "guardada")
 
+    def test_monitores_con_escalado_distinto(self):
+        """Un monitor al 100 % y otro al 150 %. pywebview hace la app «system DPI aware» (SetProcessDPIAware): Windows
+        le da el DPI del sistema para todas sus ventanas (GetDpiForWindow) y le cuenta el monitor de otro escalado en
+        px virtuales (lo estira como mapa de bits). Así, todo en las mismas unidades: lo guardado en el segundo se
+        restaura ahí y lo calculado cabe en él; solo cambiar el escalado del principal (otro DPI del sistema)
+        recalcula. Lo comprueba en Windows real que la ventana sea «system aware»
+        (test_auditoria_windows.test_maximizada_y_minimizada_vuelve_maximizada); con dos monitores, sin medir."""
+        dos = [(0, 0, 1920, 1040), (1920, 0, 1707, 933)]  # 2560×1400 al 150 %, en px virtuales de 96
+        g = window.geometria(dos, 96, None, 1)
+        self.cabe(g, dos[1])
+        self.assertEqual((g["ancho"], g["alto"]), (1451, 793))  # el 85 %, sin pasar de 1500×920
+        guardada = {"x": g["x"], "y": g["y"], "ancho": g["ancho"], "alto": g["alto"], "dpi": 96}
+        self.assertEqual(window.geometria(dos, 96, guardada, 0)["origen"], "guardada")
+        self.assertEqual(window.geometria(dos, 120, guardada, 0)["origen"], "calculada")  # otro DPI del sistema
+        mitad = {"x": 1500, "y": 100, "ancho": 1000, "alto": 700, "dpi": 96}  # a caballo entre los dos: no cabe
+        self.assertEqual(window.geometria(dos, 96, mitad, 0)["origen"], "calculada")
+
     def test_guardada_rota_o_sin_monitores(self):
         a = (0, 0, 1920, 1040)
         for rota in ({"x": "a"}, {"ancho": 10}, [], "x", {"x": 0, "y": 0, "ancho": 0, "alto": 0, "dpi": 96}, None):
@@ -421,6 +438,101 @@ class VentanaTests(unittest.TestCase):
         w.native.RestoreBounds = _Rect(-32000, -32000, 160, 28)
         v.hide()
         self.assertIsNone(window.leer_geometria(self.datos))
+
+    def test_maximizada_y_luego_minimizada_se_guarda_maximizada(self):
+        """Maximizada y minimizada a la barra de tareas, y oculta o apagada así: la próxima vez sale maximizada (lo que
+        dice Windows, GetWindowPlacement), con el tamaño normal de debajo."""
+        v, w = self.ventana(monitores=([(0, 0, 1920, 1040)], 0))
+        w.native.WindowState = "FormWindowState.Minimized"
+        w.native.Bounds, w.native.RestoreBounds = _Rect(-32000, -32000, 160, 28), _Rect(200, 100, 1300, 800)
+        with mock.patch.object(window, "restaura_maximizada", return_value=True) as rm:
+            v.destroy()
+        rm.assert_called_once_with(4242)
+        self.assertEqual(window.leer_geometria(self.datos),
+                         {"x": 200, "y": 100, "ancho": 1300, "alto": 800, "dpi": 96, "max": True})
+        with mock.patch.object(window.Window, "_maximizar") as maxi:
+            v2, w2 = self.ventana(monitores=([(0, 0, 1920, 1040)], 0))
+        maxi.assert_called_once()
+        self.assertEqual(w2.native.puesto, (200, 100, 1300, 800))
+        # minimizada desde el tamaño normal (o sin saberlo): normal
+        for dice in (False, None):
+            w2.native.WindowState = 1
+            w2.native.Bounds = _Rect(-32000, -32000, 160, 28)
+            with mock.patch.object(window, "restaura_maximizada", return_value=dice):
+                v2.hide()
+            self.assertIs(window.leer_geometria(self.datos)["max"], False)
+
+    def test_maximizada_y_llevada_a_otro_monitor_se_abre_en_ese(self):
+        """Maximizada y llevada al otro monitor con Win+Mayús+flecha: el tamaño normal de WinForms es el del monitor
+        de antes; se guarda el de la primera vez en el monitor donde está, así que se abre ahí, maximizada."""
+        dos = [(0, 0, 1920, 1040), (1920, 0, 2560, 1400)]
+        v, w = self.ventana(monitores=(dos, 0))
+        w.native.WindowState = "FormWindowState.Maximized"
+        w.native.Bounds, w.native.RestoreBounds = _Rect(1912, -8, 2576, 1416), _Rect(200, 100, 1300, 800)
+        with mock.patch.object(window, "monitores", return_value=(dos, 0)):
+            v.hide()
+        g = window.geometria(dos, 96, None, 1)
+        self.assertEqual(window.leer_geometria(self.datos),
+                         {"x": g["x"], "y": g["y"], "ancho": g["ancho"], "alto": g["alto"], "dpi": 96, "max": True})
+        self.assertEqual(window.monitor_de((g["x"], g["y"], g["ancho"], g["alto"]), dos), 1)
+        with mock.patch.object(window.Window, "_maximizar") as maxi:
+            v2, w2 = self.ventana(monitores=(dos, 0))
+        maxi.assert_called_once()
+        self.assertEqual(w2.native.puesto, (g["x"], g["y"], g["ancho"], g["alto"]))
+        # maximizada en el mismo monitor que su tamaño normal: el tamaño normal, como siempre
+        w2.native.WindowState = "FormWindowState.Maximized"
+        w2.native.Bounds, w2.native.RestoreBounds = _Rect(-8, -8, 1936, 1056), _Rect(200, 100, 1300, 800)
+        with mock.patch.object(window, "monitores", return_value=(dos, 0)):
+            v2.hide()
+        self.assertEqual(window.leer_geometria(self.datos),
+                         {"x": 200, "y": 100, "ancho": 1300, "alto": 800, "dpi": 96, "max": True})
+
+    def test_maximizada_en_otro_monitor_y_luego_minimizada_se_abre_en_ese(self):
+        """Maximizada, llevada al otro monitor con Win+Mayús+flecha y minimizada: Bounds es el icono (-32000) y el
+        tamaño normal de WinForms sigue en el monitor de antes. El monitor lo dice Windows (MonitorFromWindow, que con
+        la ventana minimizada mira la de antes de minimizarla): se guarda el de la primera vez en ese monitor."""
+        dos = [(0, 0, 1920, 1040), (1920, 0, 2560, 1400)]
+        v, w = self.ventana(monitores=(dos, 0))
+        w.native.WindowState = "FormWindowState.Minimized"
+        w.native.Bounds, w.native.RestoreBounds = _Rect(-32000, -32000, 160, 28), _Rect(200, 100, 1300, 800)
+        with mock.patch.object(window, "monitores", return_value=(dos, 0)), \
+                mock.patch.object(window, "restaura_maximizada", return_value=True), \
+                mock.patch.object(window, "monitor_de_ventana", return_value=1) as mv:
+            v.hide()
+        mv.assert_called_once_with(4242, dos)
+        g = window.geometria(dos, 96, None, 1)
+        self.assertEqual(window.leer_geometria(self.datos),
+                         {"x": g["x"], "y": g["y"], "ancho": g["ancho"], "alto": g["alto"], "dpi": 96, "max": True})
+        with mock.patch.object(window.Window, "_maximizar") as maxi:
+            v2, w2 = self.ventana(monitores=(dos, 0))
+        maxi.assert_called_once()
+        self.assertEqual(window.monitor_de(w2.native.puesto, dos), 1)
+        # en el mismo monitor que su tamaño normal, o sin saber cuál: el tamaño normal, como siempre
+        for dice in (0, None):
+            w2.native.WindowState = "FormWindowState.Minimized"
+            w2.native.Bounds, w2.native.RestoreBounds = _Rect(-32000, -32000, 160, 28), _Rect(200, 100, 1300, 800)
+            with mock.patch.object(window, "monitores", return_value=(dos, 0)), \
+                    mock.patch.object(window, "restaura_maximizada", return_value=True), \
+                    mock.patch.object(window, "monitor_de_ventana", return_value=dice):
+                v2.hide()
+            self.assertEqual(window.leer_geometria(self.datos),
+                             {"x": 200, "y": 100, "ancho": 1300, "alto": 800, "dpi": 96, "max": True})
+        # minimizada desde el tamaño normal: no se pregunta por el monitor
+        w2.native.WindowState = "FormWindowState.Minimized"
+        with mock.patch.object(window, "restaura_maximizada", return_value=False), \
+                mock.patch.object(window, "monitor_de_ventana") as mv:
+            v2.hide()
+        mv.assert_not_called()
+        if not window.WINDOWS:
+            self.assertIsNone(window.monitor_de_ventana(4242, dos))
+
+    def test_monitor_de(self):
+        dos = [(0, 0, 1920, 1040), (-1280, 0, 1280, 984)]
+        self.assertEqual(window.monitor_de((-8, -8, 1936, 1056), dos), 0)
+        self.assertEqual(window.monitor_de((-1288, -8, 1296, 1000), dos), 1)
+        self.assertIsNone(window.monitor_de((-32000, -32000, 160, 28), dos))
+        self.assertIsNone(window.monitor_de((0, 0, 10, 10), []))
+        self.assertIsNone(window.restaura_maximizada(0))
 
     def test_en_otro_monitor_que_ya_no_esta_recalcula(self):
         window.guardar_geometria(self.datos, {"x": 2100, "y": 50, "ancho": 1700, "alto": 1100, "dpi": 96})
@@ -720,7 +832,7 @@ class ArranqueOcultoE2ETests(unittest.TestCase):
         self.assertIsNone(p1.poll())
 
     def test_a_mano_mientras_la_oculta_aun_no_contesta(self):
-        """Revisor (P1): al entrar en Windows la copia oculta tarda más de lo que espera el acceso directo (8 s) en
+        """Al entrar en Windows la copia oculta tarda más de lo que espera el acceso directo (8 s) en
         contestar; el clic a mano no se pierde: la ventana sale al crearse."""
         a = self.arranques()
         p1 = a.lanzar(chuleta_falso_args="--oculta", chuleta_falso_importar=14)  # importar pywebview, lento
@@ -740,9 +852,14 @@ class ArranqueOcultoE2ETests(unittest.TestCase):
         self.assertTrue(a.esperar(lambda: "sin ventana propia, no se abre Edge" in a.log(), 90), a.log()[-3000:])
         time.sleep(1.5)
         self.assertEqual(a.eventos_de("edge"), [])
+        # pero no invisible: un aviso de Tenca, una vez, dice que está en marcha (fuera de Windows notify va al log)
+        self.assertEqual(a.log().count("aviso de que está en marcha"), 1, a.log()[-3000:])
+        if sys.platform != "win32":
+            self.assertIn("aviso: Tenca está en marcha", a.log())
         b = self.arranques(self.sin_webview)  # control: sin --oculta, Edge como siempre
         b.lanzar()
         self.assertTrue(b.esperar(lambda: b.eventos_de("edge"), 90), b.log()[-3000:])
+        self.assertNotIn("aviso de que está en marcha", b.log())
 
 
 if __name__ == "__main__":

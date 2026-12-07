@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """La grabación cortada y «Tenca no responde» en un navegador real (Playwright + Chromium), con la app de verdad y una
 grabadora de mentira (tests/fake_recorder/recorder.py copiada encima de _app/recorder.py) que se muere a los 1,5 s y
-vuelve a grabar en la continuación (review del 14/11/2026, punto 1; se vio matando el servidor con la app abierta):
+vuelve a grabar en la continuación (se vio matando el servidor con la app abierta):
 
 - la grabadora se muere: franja roja «Grabación interrumpida a las hh:mm» con el motivo, un aviso que no se va solo
   (sigue a los 10 s; los de error se iban a los 9 s) y nunca «■ Grabación guardada»; sigue grabando en la
@@ -120,7 +120,7 @@ class GrabacionCortadaUI(unittest.TestCase):
         self.assertEqual(self.errores, [])
 
     def test_1b_la_continuacion_que_no_arranca(self):
-        # revision 3: el aviso fijo decía «Sigo grabando…» para siempre aunque la continuación no arrancase, y la
+        # el aviso fijo decía «Sigo grabando…» para siempre aunque la continuación no arrancase, y la
         # página acababa en «■ Grabación guardada»
         self.poner(["muere", "nace"])
         pg = self.pagina()
@@ -135,6 +135,68 @@ class GrabacionCortadaUI(unittest.TestCase):
         self.assertFalse(pg.evaluate("() => window.__toasts.some(t => t.includes('Grabación guardada'))"),
                          pg.evaluate("() => window.__toasts"))
         self.captura(pg, "continuacion_no_arranca")
+        self.assertEqual(self.errores, [])
+
+    def test_1c_escritura_colgada_franja_en_cualquier_vista(self):
+        """La grabadora que no contesta (escritura colgada, `atascada` en /api/rec/status): una franja fija en
+        cualquier vista, no solo en la del directo; se quita sola al volver."""
+        self.poner(["vive"])
+        pg = self.pagina()
+        self.grabar(pg)
+        self.addCleanup(lambda: pg.evaluate("() => api('/api/rec/stop', {}).catch(() => null)"))
+        pg.wait_for_function("() => S.rec.recording", timeout=10000)
+        atascada = [True]
+
+        def estado(route):
+            resp = route.fetch()
+            body = resp.json()
+            body["atascada"] = atascada[0]
+            route.fulfill(response=resp, json=body)
+        pg.route("**/api/rec/status*", estado)
+        franja = pg.locator("[data-franja='atascada']")
+        franja.wait_for(timeout=10000)
+        self.assertIn("La grabadora no contesta", franja.inner_text())
+        self.assertIn("Hoy", pg.inner_text("#main h1"))  # en Hoy, fuera de la vista del directo
+        atascada[0] = False
+        franja.wait_for(state="detached", timeout=10000)
+        pg.unroute("**/api/rec/status*")
+        self.assertEqual(self.errores, [])
+
+    def test_1d_escritura_colgada_un_solo_aviso_en_el_directo(self):
+        """En la reunión que se está grabando, el aviso del panel sale a los pocos segundos; cuando llega la franja de
+        todas las vistas (`atascada`), el del panel se quita: el mismo aviso no sale dos veces."""
+        self.poner(["vive"])
+        pg = self.pagina()
+        r = self.grabar(pg)
+        self.addCleanup(lambda: pg.evaluate("() => api('/api/rec/stop', {}).catch(() => null)"))
+        pg.wait_for_function("() => S.rec.recording", timeout=10000)
+        pg.evaluate("async p => { await refreshTree(true); go('a', p); }", r["path"])
+        pg.wait_for_selector("#lHero [data-lh-avisos]", state="attached", timeout=20000)
+        sin = {"s": 8.0, "atascada": False}
+
+        def estado(route):
+            resp = route.fetch()
+            body = resp.json()
+            body["sin_estado_s"], body["atascada"] = sin["s"], sin["atascada"]
+            route.fulfill(response=resp, json=body)
+        pg.route("**/api/rec/status*", estado)
+        panel = pg.locator("#lHero [data-aviso='atascada']")
+        franja = pg.locator("[data-franja='atascada']")
+        veces = "() => document.body.innerText.split('La grabadora no contesta').length - 1"
+        panel.wait_for(timeout=10000)  # a los 5 s, en el panel del directo
+        self.assertEqual(franja.count(), 0)
+        self.assertEqual(pg.evaluate(veces), 1)
+        sin.update(s=25.0, atascada=True)  # pasados 20 s: la franja (y el aviso de Windows)
+        franja.wait_for(timeout=10000)
+        panel.wait_for(state="detached", timeout=10000)
+        time.sleep(1.0)  # unos sondeos más: no vuelve
+        self.assertEqual(pg.evaluate(veces), 1)
+        self.assertEqual(panel.count(), 0)
+        self.captura(pg, "atascada_directo")
+        sin.update(s=0.2, atascada=False)  # vuelve a contestar: ninguno
+        franja.wait_for(state="detached", timeout=10000)
+        self.assertEqual(pg.evaluate(veces), 0)
+        pg.unroute("**/api/rec/status*")
         self.assertEqual(self.errores, [])
 
     def test_2_sin_respuesta_franja_que_se_quita_sola(self):

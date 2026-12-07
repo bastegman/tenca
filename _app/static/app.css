@@ -21,7 +21,7 @@
   --mono: "Cascadia Mono", Consolas, "SF Mono", ui-monospace, monospace;
   color-scheme: light;
 }
-/* el tema de Tenca (Ajustes › Aspecto, ronda del 29/11/2026): «Como Windows» (de serie, sin data-tema o con
+/* el tema de Tenca (Ajustes › Aspecto): «Como Windows» (de serie, sin data-tema o con
    data-tema="windows") sigue a prefers-color-scheme, que en la ventana es el modo de las apps de Windows; «Claro» y
    «Oscuro» (html[data-tema], lo pone el servidor al servir la página y app.js al cambiarlo) mandan sobre él. Los dos
    bloques oscuros tienen que ser iguales (lo comprueba test_ui_ronda1129) */
@@ -113,7 +113,7 @@ body.playing .layout { height: calc(100vh - 56px - 76px); }
 .trow.dragging { opacity: .45; }
 .tsec { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 12px 10px 4px; display: flex; align-items: center; gap: 6px; }
 .tsec svg { width: 12px; height: 12px; }
-/* ordenar y ocultar carpetas (punto 7 de la ronda del 29-nov) */
+/* ordenar y ocultar carpetas */
 .tsec-carp { justify-content: space-between; }
 .tsec-btn { border: 0; background: none; padding: 2px 6px; border-radius: 6px; font: inherit; font-size: 11px; letter-spacing: 0; text-transform: none; font-weight: 500; color: var(--muted); cursor: pointer; }
 .tsec-btn:hover, .tsec-btn.on { color: var(--accent); background: var(--accent-soft); }
@@ -128,6 +128,8 @@ body.playing .layout { height: calc(100vh - 56px - 76px); }
 .trow.folder.oculta .tl { opacity: .5; text-decoration: line-through; }
 .trow.folder.ins-antes { box-shadow: inset 0 2px 0 var(--accent); }
 .trow.folder.ins-despues { box-shadow: inset 0 -2px 0 var(--accent); }
+.tkids.ins-despues { position: relative; }
+.tkids.ins-despues::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); pointer-events: none; }
 .carp-ocultas { border: 0; background: none; width: 100%; text-align: left; font: inherit; font-size: 12px; padding-left: 16px; cursor: pointer; }
 .carp-ocultas:hover { color: var(--accent); }
 .tkids { display: none; }
@@ -448,6 +450,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .modal { position: fixed; inset: 0; background: rgba(16, 22, 19, .42); display: flex; align-items: flex-start; justify-content: center; padding-top: 8vh; z-index: 50; }
 .modal.sobre { z-index: 55; padding-top: 18vh; }  /* una confirmación encima de Ajustes, sin cerrarlo */
 .modal.sobre .dialog { width: 460px; }
+/* copiar a mano (copiarAMano): el texto entero se selecciona de un clic */
+.copiar-a-mano { margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-2); font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; user-select: all; }
 .dialog { width: 560px; max-width: calc(100vw - 40px); max-height: 84vh; overflow-y: auto; background: var(--panel); border-radius: var(--radius-lg); box-shadow: var(--shadow); padding: 20px 24px 22px; border: 1px solid var(--line); }
 .dialog h3 { margin: -20px -24px 18px; padding: 15px 24px; font: 620 18px/1.3 var(--font-display); border-bottom: 1px solid var(--line); background: var(--panel-2); border-radius: var(--radius-lg) var(--radius-lg) 0 0; position: sticky; top: -20px; z-index: 2; letter-spacing: -.01em; }
 .dialog h3 > svg { width: 18px; height: 18px; margin-right: 8px; vertical-align: -4px; color: var(--muted); }
@@ -487,8 +491,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 /* «Avisos» en la Cola: los últimos de error, para releerlos */
 .popover .ph.ph-avisos { position: static; border-top: 1px solid var(--line); }
 /* con la Cola abierta, los avisos por debajo de ella (z-index 40), salvo con un diálogo encima (50): ahí, debajo de su
-   fondo, no se verían. Y con un diálogo, «N avisos más · Ver en la Cola» no sale: la Cola se abriría debajo de él
-   (revisión 2, P1-A); vuelve al cerrarlo */
+   fondo, no se verían. Y con un diálogo, «N avisos más · Ver en la Cola» no sale: la Cola se abriría debajo de él;
+   vuelve al cerrarlo */
 body:has(#jobsPanel:not(.hidden)):not(:has(#modal:not(.hidden))) .toasts { z-index: 35; }
 body:has(#modal:not(.hidden)) #toastMas { display: none; }
 .aviso-item { padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; line-height: 1.5; }
@@ -499,12 +503,15 @@ body:has(#modal:not(.hidden)) #toastMas { display: none; }
 /* franjas fijas bajo la barra de arriba (app.js): «Tenca no responde» y la grabación cortada; no se van solas */
 .franjas { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; gap: 6px; width: min(760px, calc(100vw - 24px)); }
 .franjas:empty { display: none; }
+/* con una franja a la vista, la página empieza debajo (su alto, --franjas-h, lo pone app.js): tapaba la cabecera de Hoy
+   y de la reunión. Al bajar, la franja sigue encima, como siempre */
+body:has(> .franjas:not(:empty)) .main::before { content: ''; display: block; height: calc(var(--franjas-h, 0px) + 8px); }
 .franja { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 9px 14px; border-radius: var(--radius); background: var(--err); color: var(--err-ink); box-shadow: var(--shadow); font-size: 13.5px; }
 .franja .sp { flex: 1; }
 .franja .btn { color: inherit; border-color: currentColor; background: transparent; }
 .notice.err { background: var(--err-soft); color: var(--err); }
 .notice.interrumpida { margin: 6px 0 10px; }
-/* qué pasará con el audio de la reunión (conservar.js, punto 17) */
+/* qué pasará con el audio de la reunión (conservar.js) */
 .audio-destino { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; font-size: 13px; color: var(--muted); }
 .audio-destino svg { width: 15px; height: 15px; flex: none; }
 .audio-ayuda { display: block; margin-top: 4px; font-size: 12px; }
@@ -839,7 +846,7 @@ ol.pasos code { user-select: all; }
 .wz-lead { color: var(--ink-2); margin: 0 0 14px; }
 .wz-opts { border: 0; padding: 0; margin: 0; }
 /* .dialog .wz-opt: el asistente vive en un diálogo y `.dialog label` (display: block) le ganaba, con el botón de radio
-   solo en una línea encima del texto (punto 45 del review) */
+   solo en una línea encima del texto */
 .wz-opt, .dialog .wz-opt { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); margin-top: 8px; cursor: pointer; font-weight: 400; }
 .wz-opt:hover { border-color: var(--accent-line); }
 .wz-opt.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -1233,7 +1240,7 @@ fieldset.ct-opciones { margin-top: 16px; }
 .mv-conectado > svg { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--ok); }
 .mv-conectado .gr-cambiar { font-size: 12.5px; padding: 0 2px; }
 
-/* ---------------------------------------------------------------- B5: la página de la reunión (punto 22 del review) */
+/* ---------------------------------------------------------------- la página de la reunión */
 .pmeta-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 6px; }
 .pmeta { flex: 1; min-width: 260px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; color: var(--ink-2); font-size: 13.5px; }
 .pmeta > *:not(:first-child)::before { content: '·'; margin: 0 8px; color: var(--muted); }
@@ -1266,14 +1273,14 @@ fieldset.ct-opciones { margin-top: 16px; }
 .page.dual > #aTx { padding-top: 0; }
 @media (prefers-reduced-motion: reduce) { .pdet > summary::before { transition: none; } }
 
-/* el lateral plegable (B5): por debajo de 1.000 px, plegado y, si se abre, encima del contenido */
+/* el lateral plegable: por debajo de 1.000 px, plegado y, si se abre, encima del contenido */
 .lat-btn { margin-left: 0; margin-right: 8px; flex: none; }
 .lat-btn + .brand { width: 226px; }  /* 270 - el botón: la caja de búsqueda sigue alineada con el contenido */
 body.lat-off .layout, body.lat-sobre .layout { grid-template-columns: minmax(0, 1fr); }
 body.lat-off .sidebar { display: none; }
 body.lat-sobre .sidebar { position: fixed; top: 56px; left: 0; bottom: 0; width: 300px; z-index: 45; background: var(--panel); box-shadow: var(--shadow); }
 
-/* ---------------------------------------------------------------- B8: «Quién habla», dentro de la página (punto 21) */
+/* ---------------------------------------------------------------- «Quién habla», dentro de la página */
 .voz-bar.abierto { align-items: flex-start; }
 .qh { flex-basis: 100%; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 8px; }
 .qh-sug { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
@@ -1283,6 +1290,11 @@ body.lat-sobre .sidebar { position: fixed; top: 56px; left: 0; bottom: 0; width:
 .qh-fila { display: grid; grid-template-columns: auto 92px auto minmax(110px, 1fr) auto auto; align-items: center; gap: 8px; min-height: 40px; }
 .qh-quien { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; }
 .qh-t { font-size: 11.5px; }
+.qh-parece { font-size: 11.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qh-aviso { margin: 0; }
+.vz-why { margin-top: 4px; font-size: 12px; }
+.vz-why > summary { cursor: pointer; color: var(--muted); }
+.vz-why code { display: block; margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
 .qh-oir svg { width: 12px; height: 12px; }
 .qh-nombre { height: 30px; min-width: 0; }
 .qh-yo { grid-column: span 3; font-size: 13px; }
@@ -1295,7 +1307,20 @@ body.lat-sobre .sidebar { position: fixed; top: 56px; left: 0; bottom: 0; width:
 .qh-fila.poca .qh-nombre::placeholder { color: var(--muted); }
 .qh-ayuda { font-size: 12.5px; }
 .qh .chk.sub { margin: 0; font-size: 12.5px; }
-@media (max-width: 760px) { .qh-fila { grid-template-columns: auto 92px auto 1fr; } .qh-nombre { grid-column: 2 / -1; } .qh-yo { grid-column: 2 / -1; } }
+/* apilado por el ancho del bloque, no de la ventana: a 1.366 px, con el resumen al lado, el bloque va en media página
+   (~470 px) y la casilla del nombre se quedaba en su mínimo */
+.qh { container-type: inline-size; }
+@container (max-width: 600px) {  /* en dos líneas: quién es y «Oír»; debajo, su nombre, «Recordar» y «Guardar» */
+  .qh-fila { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "sel quien quien oir" ". nombre rec guardar"; row-gap: 4px; padding: 4px 0; }
+  .qh-fila + .qh-fila { border-top: 1px solid var(--line); padding-top: 8px; }
+  .qh-fila > [data-qh-sel] { grid-area: sel; }
+  .qh-quien { grid-area: quien; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .qh-oir { grid-area: oir; justify-self: end; }
+  .qh-nombre { grid-area: nombre; }
+  .qh-rec { grid-area: rec; }
+  .qh-fila > [data-qh-guardar] { grid-area: guardar; }
+  .qh-yo { grid-row: 2; grid-column: 2 / -1; }
+}
 
 /* ---------------------------------------------------------------- ventanas pequeñas (04/12/2026)
    La ventana ya no abre siempre a 1500×920 sino a una parte del monitor (mínimo 900×600; un portátil al 150 % puede

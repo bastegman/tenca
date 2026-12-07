@@ -17,7 +17,7 @@ import probar
 from ajustes import PROCESADOS, PRUEBA_VOZ_DB, TEMAS, agente_de, procesado_de, proveedor_elegido, tema_avisos
 from api import WINDOW
 from common import APP_NAME, WINDOWS, ApiError, default_threads, log, log_exc
-from diagnostico import masked
+from diagnostico import masked, unicas
 from listas import (AJUSTES_CAMBIADOS, LIVE_PRESETS, SIN_AUDIO, _decode_list, check_perfil, list_vocab, perfil_de,
                     update_perfil)
 from paquete import PKG_ROOT, build_package, desktop_dir
@@ -60,7 +60,7 @@ class Ajustes:
                 d["summary_auto_local"] = bool(s["local"])
             if s.get("aviso_visto") or s.get("local"):  # el aviso de Inicio, cerrado (o ya no hace falta)
                 d["aviso_resumen_local"] = False
-            if b.get("aviso_outlook_visto"):  # el aviso «Tenca lee tu calendario de Outlook…», cerrado (punto 14)
+            if b.get("aviso_outlook_visto"):  # el aviso «Tenca lee tu calendario de Outlook…», cerrado
                 d["aviso_outlook"] = False
             if s.get("model"):
                 d["summary_model"] = s["model"].strip()
@@ -70,15 +70,15 @@ class Ajustes:
                 d["summary_extra"] = (s["extra"] or "").strip()[:500]
             if "meeting_detect" in b:
                 d["meeting_detect"] = bool(b["meeting_detect"])
-            # reuniones: calendario de Outlook, aviso flotante y parar al colgar (petición 1 de la ronda del 29/11)
+            # reuniones: calendario de Outlook, aviso flotante y parar al colgar
             for k in ("outlook_on", "rec_aviso", "parar_al_colgar"):
                 if k in b:
                     d[k] = bool(b[k])
             if "live_auto" in b:
                 d["live_auto"] = bool(b["live_auto"])
-            if b.get("audio_defecto") in conservar.POLITICAS:  # punto 13 de la ronda del 29/11/2026
+            if b.get("audio_defecto") in conservar.POLITICAS:  # el de serie de las reuniones nuevas (conservar.py)
                 d["audio_defecto"] = b["audio_defecto"]
-            if b.get("tema") in TEMAS:  # Como Windows / Claro / Oscuro (petición 2 de la ronda del 29/11/2026)
+            if b.get("tema") in TEMAS:  # Como Windows / Claro / Oscuro
                 d["tema"] = b["tema"]
                 import recording  # el de los avisos de notify (los otros dos lo leen de los ajustes al abrirse)
                 recording.AVISO_ASPECTO[0] = tema_avisos({"tema": b["tema"]})
@@ -156,8 +156,11 @@ class Ajustes:
                 field = engines.extra_keys_field(prov)
                 if not field or not isinstance(incoming, list):
                     continue
-                old = {masked(k): k for k in d["cloud"].get(field) or []}
-                new = [old.get(k.strip(), k.strip()) for k in incoming if isinstance(k, str) and k.strip()]
+                # dos con la misma mascara: cada una con la suya (unicas: « (2)»…), tambien si una pagina vieja
+                # manda la mascara sin numerar dos veces
+                keys = [k for k in d["cloud"].get(field) or [] if k]
+                old = dict(zip(unicas([masked(k) for k in keys]), keys))
+                new = [old.get(k, k) for k in unicas([k.strip() for k in incoming if isinstance(k, str) and k.strip()])]
                 d["cloud"][field] = [k for k in new if "…" not in k and "•" not in k][:10]
         self.settings.update(upd, rev=True)
         if b.get("tema") in TEMAS and WINDOW is not None:  # la barra de título de la ventana, ya (window.py)
@@ -410,7 +413,7 @@ class Ajustes:
     @staticmethod
     def _firma(st):
         """Lo que hace distinta una configuración para «Probar» (la clave, como huella): una prueba solo vale para la
-        configuración que se probó (revisión del 07/11/2026: un «Listo» viejo sobrevivía a cambiar la clave)."""
+        configuración que se probó (antes, un «Listo» viejo sobrevivía a cambiar la clave)."""
         c = st.get("cloud") or {}
         key = (c.get("api_key") or "").strip()
         return (procesado_de(st), (st.get("agente") or {}).get("modelo"), c.get("provider"), c.get("model"),

@@ -38,7 +38,23 @@ class GrabadoraConEcoTests(unittest.TestCase):
                    for f, b in ((p.stdout, out), (p.stderr, err))]
         for t in readers:
             t.start()
-        time.sleep(13)
+
+        def grabado():  # segundos de audio que dice llevar escritos (su estado, «t»)
+            t = 0.0
+            for line in b"".join(out).splitlines():
+                try:
+                    t = max(t, json.loads(line).get("t") or 0)
+                except (ValueError, AttributeError):
+                    pass
+            return t
+        # 13 s de grabación, no de reloj: con la máquina cargada, arrancar la grabadora lleva segundos y el fichero
+        # quedaba por debajo de los 10 s que se miden
+        # y nunca menos de 13 s de reloj, como antes: con la grabadora que se pone al día de golpe, «t» llega a 13
+        # antes de que la deteccion del espejo del driver haya tenido su tiempo (CI de Windows)
+        t0 = time.time()
+        fin = t0 + 120
+        while time.time() < fin and (grabado() < 13 or time.time() < t0 + 13) and p.poll() is None:
+            time.sleep(0.2)
         p.stdin.write(b"stop\n")
         p.stdin.flush()
         p.wait(timeout=60)

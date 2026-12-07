@@ -299,8 +299,8 @@ class TresModosE2E(unittest.TestCase):
         self.pg.wait_for_selector("#modal [data-cfg='cambiar']", state="visible", timeout=10000)
 
     def elegir(self, modo):
-        """Elige el modo con «Cambiar…» de Ajustes › Procesado: las tres opciones viven en el asistente (punto 37 del
-        review, 14/11/2026). Elegirla no cambia nada hasta «Guardar sin probar» (o «Terminar» tras «Probar»); con la
+        """Elige el modo con «Cambiar…» de Ajustes › Procesado: las tres opciones viven en el asistente. Elegirla
+        no cambia nada hasta «Guardar sin probar» (o «Terminar» tras «Probar»); con la
         API, el proveedor y la clave van en el paso 2. Al guardar, vuelve a Ajustes › Procesado."""
         pg = self.pg
         antes = self.api("/api/config")["procesado"]
@@ -436,7 +436,7 @@ class TresModosE2E(unittest.TestCase):
             grab.cerrar()
 
     def idioma_propuesto_local(self):
-        """B6, punto 3, con el Whisper medium de verdad: la reunión en «Solo español» y la voz en inglés. El worker oye
+        """B6, con el Whisper medium de verdad: la reunión en «Solo español» y la voz en inglés. El worker oye
         el idioma de cada trozo en la salida del encoder (worker._Escucha) y, con dos trozos seguidos y 30 s de voz,
         el directo propone «Lo último suena a inglés» (directo.propuesta). Sin nube: nada sale hacia la API."""
         rel = "Pruebas/" + time.strftime("%Y-%m-%d %H-%M-%S") + " - Directo propuesta.wav"

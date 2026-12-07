@@ -118,11 +118,11 @@ class RehacerSuaveTests(RehacerBase):
         corta = self.llamadas[0]["cancel"]
         self.assertFalse(corta())
         with mock.patch.object(carga, "poca_memoria", return_value=True) as pm:
-            # REHACER_CORTE_LECTURAS lecturas seguidas (revision 2, P1-A: un vaiven de otro programa no lo corta)
+            # REHACER_CORTE_LECTURAS lecturas seguidas (un vaiven de otro programa no lo corta)
             self.assertEqual([corta() for _ in range(app_voces.REHACER_CORTE_LECTURAS)],
                              [False] * (app_voces.REHACER_CORTE_LECTURAS - 1) + [True])
-        # con un umbral menor que el de empezar: el propio proceso (~0,26 GB) no lo corta (revision 1, P1-1), con
-        # margen (revision 2, P1-A)
+        # con un umbral menor que el de empezar: el propio proceso (~0,26 GB) no lo corta, con
+        # margen
         self.assertEqual(pm.call_args.args, (app_voces.REHACER_CORTE_LIBRE,))
         self.assertLessEqual(app_voces.REHACER_CORTE_LIBRE + int(0.35 * carga.GB), app_voces.REHACER_MIN_LIBRE_TRAS)
         self.assertLess(app_voces.REHACER_MIN_LIBRE_TRAS, app_voces.REHACER_MIN_LIBRE)
@@ -172,8 +172,8 @@ class RehacerSuaveTests(RehacerBase):
         return res, lanzados, cortados, [c.args[0] for c in log.call_args_list], reloj[0]
 
     def test_un_pc_que_vive_con_poca_memoria_acaba_rehaciendo(self):
-        """Con 0,85 GB libres fijos: espera 10 min (REHACER_MEMORIA_MAX_S), empieza con 0,8 GB y no se corta a si mismo
-        (revisiones 1, 2 y 3)."""
+        """Con 0,85 GB libres fijos: espera 10 min (REHACER_MEMORIA_MAX_S), empieza con 0,8 GB y no se corta a si
+        mismo."""
         res, lanzados, cortados, lineas, t = self.con_memoria(0.85)
         self.assertEqual(res["rehechas"], 2)
         self.assertEqual(len(lanzados), 2)
@@ -187,15 +187,15 @@ class RehacerSuaveTests(RehacerBase):
         self.assertLess(t, 60)
 
     def test_con_muy_poca_memoria_se_deja_para_el_proximo_arranque(self):
-        """Por debajo de 0,8 GB durante 1 h sumada: no se lanza ningun proceso (con 0,6, 0,45 o 0,3 GB libres, el de
-        la revision 2 se lanzaba y se cortaba a si mismo 3 veces por huella; revision 3, P1-1)."""
+        """Por debajo de 0,8 GB durante 1 h sumada: no se lanza ningun proceso (con 0,6, 0,45 o 0,3 GB libres, antes
+        se lanzaba y se cortaba a si mismo 3 veces por huella)."""
         for base in (0.6, 0.45, 0.3):
             with self.subTest(base=base):
                 self.app._rehacer_tanda = None
                 res, lanzados, cortados, lineas, t = self.con_memoria(base)
                 self.assertEqual(lanzados, [])
                 self.assertEqual(res["rehechas"], 0)
-                # desde la ronda del 29/11/2026 (punto 6) se retoma sola cuando vuelve la memoria, sin reiniciar
+                # se retoma sola cuando vuelve la memoria, sin reiniciar
                 self.assertIn("   huellas por rehacer: el PC lleva 1 h sin memoria libre; se retoman cuando la haya",
                               lineas)
                 self.assertLess(t, app_voces.REHACER_MEMORIA_TOPE_S + 120)
@@ -203,7 +203,7 @@ class RehacerSuaveTests(RehacerBase):
         self.assertEqual(diagnostico.diag_line(linea), linea)
 
     def test_una_suspension_no_vence_los_topes(self):
-        """Un salto del reloj (el portatil suspendido) no cuenta como espera (revision 3, P2-1)."""
+        """Un salto del reloj (el portatil suspendido) no cuenta como espera."""
         reloj, n = [0.0], [0]
 
         def ocupado(*a, **k):
@@ -254,7 +254,7 @@ class RehacerSuaveTests(RehacerBase):
         self.assertEqual(res["rehechas"], 2)
 
     def test_el_tope_de_cpu_es_de_la_tanda(self):
-        """Vencido una vez, el resto de la tanda ya no espera a la CPU (revision 1, P2-1: era por espera, y cada huella
+        """Vencido una vez, el resto de la tanda ya no espera a la CPU (era por espera, y cada huella
         espera dos veces). Sigue mirando la memoria."""
         with mock.patch.object(carga, "ocupado", lambda *a, **k: "cpu"), \
                 mock.patch.object(app_voces, "REHACER_CPU_MAX_S", 0.5), \
@@ -305,7 +305,7 @@ class RehacerAlArrancarSuaveTests(RehacerBase):
 
     def test_una_cpu_que_va_y_viene_no_bloquea_la_calma(self):
         """Una muestra de cada tres con la CPU alta: el tiempo esperando a la CPU se suma en la tanda y, al pasar de
-        REHACER_CPU_MAX_S, la CPU ya no cuenta y la calma acaba (revision 2, P2-A: antes, nunca)."""
+        REHACER_CPU_MAX_S, la CPU ya no cuenta y la calma acaba (antes, nunca)."""
         reloj, n = [0.0], [0]
 
         def ocupado(*a, **k):
@@ -429,7 +429,7 @@ class VocesConMemoriaTests(TempTree):
         self.assertEqual(job.stage, "Preparando…")
 
     def test_run_voices_lo_pide_antes_del_subproceso_solo_la_automatica(self):
-        """La de al terminar una reunion espera; la pulsada a mano, no (revision 2, P3-B)."""
+        """La de al terminar una reunion espera; la pulsada a mano, no."""
         with open(os.path.join(APP, "trabajos.py"), encoding="utf-8") as f:
             src = f.read()
         cuerpo = src[src.index("    def _run_voices(self, job):"):]
@@ -544,9 +544,62 @@ class InstaladorNoSeCongelaTests(unittest.TestCase):
     def test_invoke_fondo_atiende_la_ventana_mientras_espera(self):
         f = _funcion(self.ps1, "Invoke-Fondo")
         self.assertIn("$ps.BeginInvoke()", f)
-        self.assertRegex(f, r"while \(-not \$h\.IsCompleted\) \{ Read-Fondo \$q; Pump; Start-Sleep -Milliseconds 40 \}")
+        self.assertRegex(f, r"while \(-not \$h\.IsCompleted\) \{\n\s+"
+                         r"Read-Fondo \$q; Pump; Start-Sleep -Milliseconds 40\n")
         self.assertIn("[System.Windows.Forms.Application]::DoEvents()", _funcion(self.ps1, "Pump"))
         self.assertIn("Pump", _funcion(self.ps1, "Wait-Ui"))
+
+    def test_un_paso_que_no_acaba_se_dice_y_deja_cerrar_sin_matar_nada(self):
+        """Invoke-Fondo esperaba sin tope: con WMI roto o pip colgado, la ventana seguia viva para siempre y «Cerrar»
+        estaba vetado. Ahora, pasado el tope del paso, lo dice (ventana e instalar.log) y deja cerrar; no mata nada."""
+        f = _funcion(self.ps1, "Invoke-Fondo")
+        self.assertRegex(f, r"^function Invoke-Fondo\(.*\[int\]\$tope = 600\) \{")
+        self.assertIn("([DateTime]::UtcNow - $t0).TotalSeconds -ge $tope", f)
+        self.assertIn("Este paso está tardando más de lo normal. Puedes seguir esperando o cerrar la ventana.", f)
+        aviso = f[f.index("-ge $tope"):f.index("$r = $ps.EndInvoke($h)")]
+        self.assertIn("Log-File", aviso)
+        self.assertIn("$script:ui.tarda = $true", aviso)
+        for matar in (".Stop()", "Kill", "Stop-Process", "taskkill", "Dispose"):
+            self.assertNotIn(matar, aviso)
+        # cerrada por el usuario: sale sin esperar; si el paso acaba, vuelve el veto
+        self.assertIn("-not $script:ui.form.Visible", aviso)
+        self.assertIn("$script:ui.tarda = $false", aviso)
+        w = _funcion(self.ps1, "New-InstallerWindow")
+        self.assertIn("if (-not $script:ui.done -and -not $script:ui.tarda) { $e.Cancel = $true", w)
+        self.assertIn("tarda = $false", w[w.index("$script:ui = @{"):])
+
+    def test_el_aviso_de_que_tarda_dice_que_cerrar_deja_la_instalacion_a_medias(self):
+        """Cerrar tras el aviso deja pip o winget sueltos y sin hacer los pasos siguientes (accesos directos,
+        «Aplicaciones instaladas»): el aviso lo dice y pide volver a abrir el instalador más tarde (dos pip a la vez
+        sobre el mismo Python, no). Sin matar nada (test anterior)."""
+        f = _funcion(self.ps1, "Invoke-Fondo")
+        m = re.search(r'\$tarda = "([^"]+)"', f)
+        self.assertTrue(m)
+        aviso = m.group(1)
+        self.assertIn("Si la cierras, la instalación queda a medias", aviso)
+        self.assertIn("este paso sigue un rato en segundo plano y los siguientes no se hacen", aviso)
+        self.assertIn("vuelve a abrir INSTALAR.bat dentro de unos minutos", aviso)
+        # desde Setup.exe no hay un INSTALAR.bat a mano (como en Fail)
+        self.assertIn('if ($DesdeSetup) { $tarda = $tarda -replace "vuelve a abrir INSTALAR\\.bat", '
+                      '"vuelve a abrir el Setup de $AppName" }', f)
+        self.assertLess(f.index("$tarda = $tarda -replace"), f.index("$script:ui.status.Text = $tarda"))
+
+    def test_pip_y_winget_con_un_tope_que_no_corta_una_instalacion_lenta(self):
+        m = re.search(r"^\$TopePipS = (\d+)$", self.ps1, re.M)
+        self.assertTrue(m)
+        self.assertGreaterEqual(int(m.group(1)), 1195 * 1.5)  # la instalacion entera de la CI, con margen
+        self.assertLess(self.ps1.index("$TopePipS = "), self.ps1.index("$null = Invoke-Fondo $CodigoExe"))
+        self.assertIn("@() $TopePipS", _funcion(self.ps1, "Pip-Install"))
+        self.assertIn('Invoke-Fondo $CodigoExe @{ exe = "winget"; argv = $WingetPython } @() $TopePipS', self.ps1)
+
+    def test_register_app_mide_el_tamano_en_segundo_plano(self):
+        """Register-App recorria _app entera (-Recurse) en el hilo de la ventana para el tamano de «Aplicaciones
+        instaladas»: ahora en Invoke-Fondo. Lo demas (registro y accesos directos por COM) sigue en este hilo."""
+        f = _funcion(self.ps1, "Register-App")
+        self.assertIn("$bytes = (Invoke-Fondo '[pscustomobject]@{ v = (Get-ChildItem -LiteralPath $appDir -Recurse "
+                      "-File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum }' "
+                      "@{ appDir = $appDir }).v", f)
+        self.assertEqual(f.count("-Recurse"), 1)
 
     def test_pip_y_las_comprobaciones_van_en_segundo_plano(self):
         pip = _funcion(self.ps1, "Pip-Install")
@@ -559,7 +612,7 @@ class InstaladorNoSeCongelaTests(unittest.TestCase):
         w = _funcion(self.ps1, "New-InstallerWindow")
         self.assertLess(w.index("Open-Fondo"), w.index("$f.Show()"))
         # el Restart propio, en su linea (no el del manejador del temporizador): justo antes de arrancarlo
-        # (revision 2, P2-B: el test encontraba el del manejador y pasaba igual sin el arreglo)
+        # (el test encontraba el del manejador y pasaba igual sin el arreglo)
         lineas = [x.strip() for x in w.split("\n")]
         i = next(k for k, x in enumerate(lineas) if x.startswith("$script:latido.Restart()"))
         self.assertEqual(lineas[i + 1], "$tm.Start()")
@@ -598,8 +651,20 @@ class InstaladorNoSeCongelaTests(unittest.TestCase):
         run = _funcion(e2e.replace("\r\n", "\n"), "Run-Installer")
         self.assertIn("[E2E.Sonda]::Responde($h, 500)", run)
         self.assertIn('Check "$label.ventana_responde" ($peor -lt 2.5)', run)
-        self.assertIn('Run-Installer $vExtr "v.chuleta_instalador" 20 $false', e2e)  # el de la Chuleta de antes, no
+        self.assertIn('Run-Installer $vExtr "v.chuleta_instalador" 35 $false', e2e)  # el de la Chuleta de antes, no
         self.assertIn('Check "$label.ventana_latido" ($null -ne $hueco -and $hueco -lt 4.0)', run)
+
+    def test_la_fase_v_tiene_tope_holgado_y_cabe_en_el_job(self):
+        """El instalador de antes (fase v) ha tardado hasta 1195 s y un run se cortó a los 20 min sin fallo del
+        producto: su tope es de 35 min y el del job deja sitio para eso y el resto del E2E (11-13 min)."""
+        import re
+        raiz = os.path.dirname(APP)
+        with open(os.path.join(raiz, "scripts", "e2e", "lookfeel_e2e.ps1"), encoding="utf-8") as f:
+            tope_v = int(re.search(r'Run-Installer \$vExtr "v\.chuleta_instalador" (\d+)', f.read()).group(1))
+        with open(os.path.join(raiz, ".github", "workflows", "lookfeel-e2e.yml"), encoding="utf-8") as f:
+            job = int(re.search(r"^    timeout-minutes: (\d+)", f.read(), re.M).group(1))
+        self.assertGreaterEqual(tope_v * 60, 1195 * 1.5)
+        self.assertGreaterEqual(job, tope_v + 30)
 
     def test_voces_memoria_se_lanza_con_estos_cambios(self):
         with open(os.path.join(os.path.dirname(APP), ".github", "workflows", "voces-memoria.yml"),
@@ -663,6 +728,15 @@ class InvokeFondoWindowsTests(unittest.TestCase):
         m = re.search(r"P=(.*)", out)
         self.assertTrue(m and m.group(1).strip().lower().endswith("python.exe"), out)  # encuentra uno (el del PATH)
         self.assertLess(time.monotonic() - t0, 60)
+
+    def test_un_paso_que_pasa_del_tope_se_dice_y_se_sigue_esperando(self):
+        out = self.ps("$script:logs = @(); function Log-File($t) { $script:logs += \"$t\" }; "
+                      "$r = Invoke-Fondo 'Start-Sleep -Seconds 3; [pscustomobject]@{ v = 7 }' @{} @() 1; "
+                      "Write-Output ('V=' + $r.v); Write-Output ('L=' + ($script:logs -join ';'))")
+        self.assertIn("V=7", out)  # no se ha cortado: ha esperado al final
+        # (solo ASCII: la salida de powershell.exe puede llegar en otra pagina de codigos)
+        self.assertRegex(out, r"L=.*1 s en .*se sigue esperando y la ventana ya se puede cerrar")
+        self.assertIn("lo normal. Puedes seguir esperando o cerrar la ventana.", out)
 
     def test_una_funcion_enviada_y_un_fallo(self):
         out = self.ps("$r = Invoke-Fondo '[pscustomobject]@{ v = [bool](Test-Grabadora) }' @{} @('Test-Grabadora'); "

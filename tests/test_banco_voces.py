@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""scripts/banco_voces.py (review del 14/11/2026, punto 36): el banco con el que se mide «Quién habla» con
+"""scripts/banco_voces.py: el banco con el que se mide «Quién habla» con
 scripts/eval_voces.py. Que la serie encadenada desplaza bien los tiempos, que la reunión montada marca solo la voz y que
 el paso por Opus deja el audio alineado con su RTTM."""
 import importlib.util

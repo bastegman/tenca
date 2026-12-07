@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""El tema de Tenca y los avisos flotantes (ronda del 29/11/2026, petición 2: «todos con fondo negro o blanco
-dependiendo de las preferencias de configuración»): un ajuste, «tema» («windows» de serie, «claro», «oscuro»), y los
+"""El tema de Tenca y los avisos flotantes, claros u oscuros a la vez:
+un ajuste, «tema» («windows» de serie, «claro», «oscuro»), y los
 tres avisos (llamada detectada, fin de la llamada y los demás, de notify) lo reciben igual: aviso.py --aspecto."""
 import os
 import types
@@ -82,8 +82,8 @@ class TresAvisosTests(TempTree):
 
 class OcultarAlCompartirTests(TempTree):
     """«Al compartir pantalla» (ocultar_al_compartir): los tres flotantes salen con --ocultar-captura si está encendido,
-    también el de notify («● Grabando en Tenca» al pulsar Ctrl+Alt+R compartiendo pantalla), y sin ella si no
-    (revisión de contexto fresco de la integración, P1)."""
+    también el de notify («● Grabando en Tenca» al pulsar Ctrl+Alt+R compartiendo pantalla), y sin ella si
+    no."""
 
     def tearDown(self):
         recording.AVISO_OCULTAR[0] = True

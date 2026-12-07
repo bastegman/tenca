@@ -1,4 +1,4 @@
-/* Qué pasa con el audio de cada reunión (punto 17 del review del 14/11/2026 y punto 13 de la ronda del 29/11/2026; en el
+/* Qué pasa con el audio de cada reunión (en el
    servidor, conservar.py y app_conservar.py): «Borrar al terminar», «Borrar a los 3 / 15 / 60 días» o «No borrar». El
    valor de serie está en Ajustes › Al grabar › Audios; cada reunión nueva se queda con el que haya al crearla y se cambia
    en la tarjeta de grabar o aquí, en Detalles. Cambiar Ajustes no toca las reuniones que ya hay: para ellas hay una
@@ -42,9 +42,10 @@ const AUDIO_ESPERA = {
   ocupada: `cuando ${APP_NAME} termine con ella`, nube: 'cuando OneDrive la tenga en este PC (ahora está solo en línea)',
 };
 const AUDIO_NO = {
-  sin_papelera: 'Esta carpeta no tiene papelera de Windows (una unidad de red o un USB, o la papelera borra al momento): el audio no se borra. Bórralo a mano si quieres.',
-  grande: 'El audio no cabe en la papelera de Windows (Windows lo borraría para siempre): no se borra. Bórralo a mano si quieres.',
+  sin_papelera: 'Esta carpeta no tiene papelera de Windows (una unidad de red o un USB, o la papelera borra al momento): el audio no se borra. Bórralo a mano si quieres. Si cambias qué hacer con el audio, se vuelve a mirar.',
+  grande: 'El audio no cabe en la papelera de Windows (Windows lo borraría para siempre): no se borra. Bórralo a mano si quieres. Si cambias qué hacer con el audio, se vuelve a mirar.',
   en_uso: 'No se ha podido mandar el audio a la papelera: está abierto en otro programa (o en el reproductor). Se vuelve a intentar cada pocos minutos.',
+  marca_ajena: `Junto al audio hay un archivo «.audio.json» de otro programa: mientras esté, el audio no se borra (${APP_NAME} usa ese nombre). Cámbiale el nombre o muévelo si quieres que se borre.`,
 };
 const AUDIO_MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
@@ -74,7 +75,7 @@ function audioDestinoTxt(a) {
     const falta = { sin_texto: 'la transcripción', a_medias: 'la transcripción entera', huecos: 'la transcripción entera', sin_resumen: 'resumen', voces: 'quién habla en toda la reunión' }[esp];
     return `El audio irá a la papelera el ${audioFecha(a.audio_hasta)}, ${dias} días después de grabarla${falta ? ` (si para entonces ya tiene ${falta})` : ''}. Los textos se quedan.`;
   }
-  // «al terminar» esperando los nombres (punto 13): hasta las 2 h después de terminar (audio_hasta), luego se borra igual
+  // «al terminar» esperando los nombres: hasta las 2 h después de terminar (audio_hasta), luego se borra igual
   if (esp === 'nombres' && hasta && hasta > new Date()) return `El audio irá a la papelera cuando pongas nombre a quién habla, o a las ${audioHora(a.audio_hasta)} aunque no lo hagas. Los textos se quedan.`;
   return `El audio irá a la papelera ${(esp && AUDIO_ESPERA[esp]) || 'en unos minutos'}. Los textos se quedan.`;
 }
@@ -125,7 +126,7 @@ main.addEventListener('click', e => {
   if (sel) { sel.scrollIntoView({ block: 'center' }); sel.focus(); }
 });
 
-/* ---------------------------------------------------------------- Ajustes › Al grabar › Audios (punto 13) */
+/* ---------------------------------------------------------------- Ajustes › Al grabar › Audios */
 const AUDIO_AJ_NOTA = 'Cada reunión se puede cambiar en la tarjeta de grabar o en su página.';
 function conservarReglaHtml() {
   const c = S.config || {};
@@ -171,7 +172,10 @@ function bindConservarAjustes(d) {
     const lleno = r.papelera_bytes != null && (r.ya_bytes || 0) > r.papelera_bytes
       ? `<div class="notice warn">En la papelera de Windows de ese disco caben ${fmtSize(r.papelera_bytes)}: al llenarse, Windows borra para siempre lo más antiguo que haya en ella.</div>` : '';
     const ok = await ask(`¿Aplicar «${t}» a ${n === 1 ? 'la reunión anterior' : `las ${n} reuniones anteriores`}?`,
-      `<p>Sus audios ocupan ${fmtSize(r.bytes || 0)}. ${esc(cuando)} ${AUDIO_QUEDAN} Lo que va a la papelera se puede recuperar desde ella.</p>${lleno}`,
+      `<p>Sus audios ocupan ${fmtSize(r.bytes || 0)}. ${esc(cuando)} ${AUDIO_QUEDAN} Lo que va a la papelera se puede recuperar desde ella.</p>${lleno}`
+      // las que se marcaron «Guardar» en una versión anterior no se distinguen (entonces no quedaba apuntado): se dice,
+      // y cómo dejarlas fuera («No borrar» en su página sí queda apuntado y ya no cuentan como anteriores)
+      + '<p>Incluye las que marcaste «Guardar» en una versión anterior: entonces no quedaba apuntado. Si alguna debe quedarse, ponle «No borrar» en su página antes de confirmar.</p>',
       `Sí, a ${n === 1 ? 'esa reunión' : `las ${n}`}`);
     if (!ok) return;
     try {

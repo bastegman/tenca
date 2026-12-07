@@ -200,7 +200,7 @@ class DecodeRangosTests(unittest.TestCase):
                 engines.decode_rangos_16k(p, [(0.5, 1.0)], d)
 
     def test_hueco_en_los_tiempos(self):
-        """Revisión de fix-lento (P0): con un hueco de 7 s en los tiempos (m4a, opus), decode_16k no lo rellena y lo de
+        """Con un hueco de 7 s en los tiempos (m4a, opus), decode_16k no lo rellena y lo de
         después no está donde dicen sus tiempos: por tramos, la huella salía de otro momento de la reunión."""
         casos = [("aac", "mp4", ".m4a", 44100)] + ([("libopus", "ogg", ".opus", 48000)]
                                                    if tiene_codificador("libopus") else [])

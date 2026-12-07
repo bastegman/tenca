@@ -416,7 +416,7 @@ class SuggestTests(unittest.TestCase):
         self.assertEqual(s["vocab"], "Gamma/Vocabulario/Business processes.txt")
 
     def test_el_proyecto_que_nombra_el_asunto_manda_en_el_empate(self):
-        """Revisión 1, P1-1: con las palabras del nombre de la lista sumando, una lista de OTRO proyecto podía empatar
+        """Con las palabras del nombre de la lista sumando, una lista de OTRO proyecto podía empatar
         por lo suyo y ganar al proyecto que nombra el asunto («Alfa - plan de cutover» se iba a Gamma)."""
         gamma = self.GAMMA + [{"id": "Gamma/Vocabulario/Cutover plan.txt", "project": "Gamma", "name": "Cutover plan",
                                "terms": ["cutover", "rollback"]}]
@@ -426,7 +426,7 @@ class SuggestTests(unittest.TestCase):
         self.assertEqual(s["vocab"], "Gamma/Vocabulario/Cutover plan.txt")
 
     def test_el_nombre_entero_gana_a_uno_con_una_palabra_generica(self):
-        """Revisión 1, P2-3: «Network team» suma 2 con «network» («team» no cuenta), lo mismo que «Network» entero; a
+        """«Network team» suma 2 con «network» («team» no cuenta), lo mismo que «Network» entero; a
         igual puntuación, el nombre que sale tal cual."""
         listas = [{"id": "Beta/Vocabulario/Network team.txt", "project": "Beta", "name": "Network team", "terms": []},
                   {"id": "Gamma/Vocabulario/Network.txt", "project": "Gamma", "name": "Network", "terms": []}]
@@ -436,7 +436,7 @@ class SuggestTests(unittest.TestCase):
                          "Beta/Vocabulario/Network team.txt")
 
     def test_las_cifras_del_nombre_cuentan(self):
-        """Revisión 2, P2-1: «Wave 1» quedaba en «wave» (las cifras no contaban) y esa palabra sola valía por el nombre
+        """«Wave 1» quedaba en «wave» (las cifras no contaban) y esa palabra sola valía por el nombre
         entero: «Wave 3 planning» iba a «Wave 1». Ahora pide también la cifra, como palabra entera («1» no es «10»)."""
         olas = [{"id": f"Gamma/Vocabulario/{n}.txt", "project": "Gamma", "name": n, "terms": []}
                 for n in ("Wave 1", "Wave 2", "General")]
@@ -526,7 +526,7 @@ class _AvisoHandler(BaseHTTPRequestHandler):
 
 
 class AvisoCerrarTests(unittest.TestCase):
-    """La ✕ del aviso flotante (punto 38 del review del 14/11/2026): en «Ya ha empezado «X»» es «Ahora no», como el
+    """La ✕ del aviso flotante: en «Ya ha empezado «X»» es «Ahora no», como el
     botón de la app (POST /api/rec/siguiente {descartar: true}); en el de la llamada solo cierra. Sin Tk: los métodos
     de Aviso sobre un doble con lo que usan."""
 
@@ -602,7 +602,7 @@ class AvisoCerrarTests(unittest.TestCase):
         self.assertEqual(a.subs, ["Abriendo la tarjeta de grabar…"])
 
     def test_cambiar_sin_ventana_propia_lo_dice(self):
-        """Revisión 1, P2-2: sin ventana propia (Edge) la app no puede ponerse delante sola: el aviso dice dónde está
+        """Sin ventana propia (Edge) la app no puede ponerse delante sola: el aviso dice dónde está
         la tarjeta antes de cerrarse."""
         self.srv.respuesta = {"ok": True, "abierta": True, "tarjeta": 1}
         a = self.doble("")
@@ -616,6 +616,38 @@ class AvisoCerrarTests(unittest.TestCase):
             time.sleep(0.05)
         self.assertEqual(a.resultado, "elegir")
         self.assertEqual(a.subs, ["Abriendo la tarjeta de grabar…", f"La tarjeta está abierta en {aviso.APP_NAME}"])
+
+    def test_cambiar_sin_ventana_propia_con_edge_delante_no_lo_dice(self):
+        """Si la app ha podido traer delante la ventana de Edge (instancia.traer_edge), el aviso se cierra sin más."""
+        self.srv.respuesta = {"ok": True, "abierta": True, "delante": True, "tarjeta": 1}
+        a = self.doble("")
+        a.subs = []
+        a.sub = lambda texto, color=None: a.subs.append(texto)
+        for m in ("_sin_cambiar", "_elegir", "_error"):
+            setattr(a, m, getattr(aviso.Aviso, m).__get__(a))
+        aviso.Aviso.elegir(a)
+        fin = time.time() + 10
+        while a.resultado is None and time.time() < fin:
+            time.sleep(0.05)
+        self.assertEqual(a.resultado, "elegir")
+        self.assertEqual(a.subs, ["Abriendo la tarjeta de grabar…"])
+
+
+class VentanaDeEdgeTests(unittest.TestCase):
+    """Sin ventana propia, la de Edge con la interfaz se reconoce por su título (el de la página) y su clase."""
+
+    def test_es_ventana_de_edge(self):
+        import instancia
+        si = [("Tenca", "Chrome_WidgetWin_1"), ("(42 %) Tenca", "Chrome_WidgetWin_1"),
+              ("Tenca · apagada", "Chrome_WidgetWin_1")]
+        no = [("Tenca", "CabinetWClass"), ("Tenca - Personal: Microsoft Edge", "Chrome_WidgetWin_1"),
+              ("Mi Tenca", "Chrome_WidgetWin_1"), ("", "Chrome_WidgetWin_1"), (None, None)]
+        for t, c in si:
+            self.assertTrue(instancia.es_ventana_de_edge(t, c, "Tenca"), t)
+        for t, c in no:
+            self.assertFalse(instancia.es_ventana_de_edge(t, c, "Tenca"), (t, c))
+        if not instancia.WINDOWS:
+            self.assertFalse(instancia.traer_edge())
 
 
 class FakeProc:
@@ -678,6 +710,91 @@ class VigiaTests(unittest.TestCase):
         self.assertEqual(tema_de(lambda: ""), ("", "Alfa/Vocabulario/Migración.txt"))
         self.assertEqual(tema_de(lambda: 1 / 0), ("Alfa · Migración", "Alfa/Vocabulario/Migración.txt"))
         self.assertEqual(tema_de(None), ("Alfa · Migración", "Alfa/Vocabulario/Migración.txt"))
+
+    def test_un_tema_plan_lento_no_para_al_vigilante(self):
+        """El cálculo del plan (el mismo que Ctrl+Alt+R) va fuera del hilo del vigilante: con uno lento, tic vuelve en
+        TEMA_PLAN_TOPE y el aviso sale después con el mismo texto (el tema del plan)."""
+        suelta = threading.Event()
+
+        def lento():
+            suelta.wait(5)
+            return "Beta › General"
+        v = calendario.Vigia()
+        with unittest.mock.patch.object(calendario, "TEMA_PLAN_TOPE", 0.2):
+            t0 = time.monotonic()
+            self.assertTrue(v.tic("Teams", False, {}, self.lectura, 8765, "/app", tema_plan=lento))
+            self.assertLess(time.monotonic() - t0, 1.0)
+        self.assertEqual(FakeProc.spawned, [])
+        self.assertTrue(v.abierto())  # ya decidido: no se abre otro ni el de «Ya ha empezado»
+        self.assertFalse(v.tic("Teams", False, {}, self.lectura, 8765, "/app", tema_plan=lento))
+        suelta.set()
+        for _ in range(100):
+            if FakeProc.spawned:
+                break
+            time.sleep(0.02)
+        self.assertEqual(len(FakeProc.spawned), 1)
+        cmd = FakeProc.spawned[0].cmd
+        self.assertEqual(cmd[cmd.index("--tema") + 1], "Beta › General")
+        self.assertTrue(v.abierto())
+        self.assertEqual(v.tipo, "llamada")
+
+    def test_si_ya_se_graba_o_cuelga_el_aviso_lento_no_sale(self):
+        for app, grabando in (("Teams", True), (None, False)):
+            with self.subTest(app=app, grabando=grabando):
+                FakeProc.spawned = []
+                suelta = threading.Event()
+                v = calendario.Vigia()
+                with unittest.mock.patch.object(calendario, "TEMA_PLAN_TOPE", 0.1):
+                    v.tic("Teams", False, {}, self.lectura, 8765, "/app",
+                          tema_plan=lambda: suelta.wait(5) and "Beta › General")
+                v.tic(app, grabando, {}, self.lectura, 8765, "/app")
+                self.assertFalse(v.abierto())
+                suelta.set()
+                time.sleep(0.3)
+                self.assertEqual(FakeProc.spawned, [])
+
+    def test_un_plan_colgado_no_tapa_los_avisos_siguientes(self):
+        v = calendario.Vigia()
+        with unittest.mock.patch.object(calendario, "TEMA_PLAN_TOPE", 0.05):
+            v.tic("Teams", False, {}, self.lectura, 8765, "/app", tema_plan=lambda: threading.Event().wait(2))
+        self.assertTrue(v.abierto())
+        with unittest.mock.patch.object(calendario, "TEMA_PLAN_MAX", 0.0):
+            self.assertFalse(v.abierto())
+
+    def test_un_plan_mas_lento_que_el_plazo_no_se_come_el_aviso(self):
+        """Un plan que tarda más de TEMA_PLAN_MAX s (OneDrive lento, un candado ocupado): el aviso de esa llamada sale
+        al vencer el plazo, con el tema de la sugerencia, y una sola vez (cuando el plan termina, no sale otro)."""
+        suelta = threading.Event()
+        v = calendario.Vigia()
+        with unittest.mock.patch.object(calendario, "TEMA_PLAN_TOPE", 0.05), \
+                unittest.mock.patch.object(calendario, "TEMA_PLAN_MAX", 0.3):
+            self.assertTrue(v.tic("Teams", False, {}, self.lectura, 8765, "/app",
+                                  tema_plan=lambda: suelta.wait(5) and "Beta › General"))
+            self.assertEqual(FakeProc.spawned, [])
+            for _ in range(100):
+                if FakeProc.spawned:
+                    break
+                time.sleep(0.02)
+            self.assertEqual(len(FakeProc.spawned), 1)
+            cmd = FakeProc.spawned[0].cmd
+            self.assertEqual(cmd[cmd.index("--tema") + 1], "Alfa · Migración")
+            self.assertTrue(v.abierto())
+            self.assertFalse(v.tic("Teams", False, {}, self.lectura, 8765, "/app"))  # misma llamada: no se repite
+            suelta.set()
+            time.sleep(0.3)
+            self.assertEqual(len(FakeProc.spawned), 1)
+
+    def test_el_plazo_no_saca_un_aviso_ya_cancelado(self):
+        for app, grabando in (("Teams", True), (None, False)):
+            with self.subTest(app=app, grabando=grabando):
+                FakeProc.spawned = []
+                v = calendario.Vigia()
+                with unittest.mock.patch.object(calendario, "TEMA_PLAN_TOPE", 0.05), \
+                        unittest.mock.patch.object(calendario, "TEMA_PLAN_MAX", 0.2):
+                    v.tic("Teams", False, {}, self.lectura, 8765, "/app", tema_plan=lambda: threading.Event().wait(2))
+                    v.tic(app, grabando, {}, self.lectura, 8765, "/app")
+                    time.sleep(0.5)
+                self.assertEqual(FakeProc.spawned, [])
 
     def test_ajuste_apagado_y_lectura_que_falla(self):
         v = calendario.Vigia()
@@ -750,8 +867,11 @@ class ElegirAlEmpezarTests(unittest.TestCase):
         self.assertEqual((r["tarjeta"], self.mostradas), (1, [{}]))  # sin interfaz abierta: se trae la ventana
         self.assertEqual(self.a.rec_status({})["tarjeta"], 1)
         self.a.rec_status({"ui": "1"})  # la interfaz sondea: sin ventana propia (Edge), no se abre otro Edge
-        with unittest.mock.patch("app_grabar.WINDOW", None):
-            self.assertEqual(self.a.rec_elegir({"origen": "aviso"})["abierta"], True)
+        with unittest.mock.patch("app_grabar.WINDOW", None), \
+                unittest.mock.patch("app_grabar.traer_edge", return_value=True) as traer:
+            r = self.a.rec_elegir({"origen": "aviso"})
+        self.assertEqual((r["abierta"], r["delante"]), (True, True))  # su ventana de Edge, delante
+        traer.assert_called_once_with()
         self.assertEqual((self.a.rec_status({})["tarjeta"], len(self.mostradas)), (2, 1))
         with unittest.mock.patch("app_grabar.WINDOW", object()):  # con ventana propia, siempre se trae delante
             self.assertEqual(self.a.rec_elegir({})["tarjeta"], 3)
@@ -763,7 +883,7 @@ class ElegirAlEmpezarTests(unittest.TestCase):
         self.assertEqual(self.a.rec_status({})["tarjeta"], 4)
         self.a.tarjeta_pedida["at"] -= self.a.TARJETA_S + 1  # pasados 30 s, tampoco
         self.assertNotIn("tarjeta", self.a.rec_status({}))
-        # revisión 1, P3-4: si se empieza a grabar antes de que la interfaz la abra, no reaparece al parar
+        # si se empieza a grabar antes de que la interfaz la abra, no reaparece al parar
         self.a.rec_elegir({})
         self.a.fin_llamada = type("Fin", (), {"quedan": lambda self, t: None})()
         # (la ruta, dentro de la raíz: en Windows el temporal está en C: y el repo de la CI en D:, y relpath falla)
@@ -795,7 +915,7 @@ class RutaTests(unittest.TestCase):
         cls.port = cls.srv.server_address[1]
         cls._app, cls._port, cls._token = server.Handler.app, server.PORT, server.Handler.token
         server.Handler.app, server.PORT = StubApp(), cls.port
-        server.Handler.token = "prueba-reunion"  # el token de sesion que exige la API (P1-02)
+        server.Handler.token = "prueba-reunion"  # el token de sesion que exige la API
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
 
     @classmethod
@@ -829,7 +949,7 @@ class RutaTests(unittest.TestCase):
 
 class AjustesTests(unittest.TestCase):
     def test_claves_nuevas_en_los_ajustes(self):
-        # de serie desde la ronda del 29/11/2026 (punto 14: «Todo automático por defecto»), en este PC y con su aviso
+        # de serie, para que funcione sin configurar nada; en este PC y con su aviso
         self.assertIs(server.DEFAULT_SETTINGS["outlook_on"], True)
         self.assertIs(server.DEFAULT_SETTINGS["rec_aviso"], True)
         tmp = tempfile.mkdtemp(prefix="notas-ajustes-")
@@ -861,12 +981,12 @@ class AvisoTextoTests(unittest.TestCase):
 
 class ReunionFrontendTests(unittest.TestCase):
     def test_ganchos_en_app_js_e_index(self):
-        # (B2: el bloque va en «Calendario y Teams», que pinta ajustes.js)
+        # (el bloque va en «Calendario y Teams», que pinta ajustes.js)
         app = static("app.js") + static("ajustes.js")
         self.assertIn("reunion.js", orden_de_arranque())  # (main.js: antes, un <script> en index.html)
         # (07/11/2026: la sugerencia al grabar la aplica el servidor en el plan: sin reunionPrefill ni reunionExtra)
-        # (14/11/2026, punto 12 del review) sin reunionCollect: «Aviso flotante» se guarda al cambiarlo (AJ_GUARDA)
-        # (16/11/2026, punto 52) por import de reunion.js: con módulos, window.reunionX ya no existiría
+        # sin reunionCollect: «Aviso flotante» se guarda al cambiarlo (AJ_GUARDA)
+        # por import de reunion.js: con módulos, window.reunionX ya no existiría
         for s in ("${reunionFieldsetHtml()}", "    bindReunionSettings(d);\n",
                   "rnAviso: el => ({ rec_aviso: el.checked })"):
             self.assertEqual(app.count(s), 1, s)

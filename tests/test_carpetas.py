@@ -184,7 +184,7 @@ class CarpetaPrincipalTests(TempTree):
 
 
 class ProyectoDeUnaCarpetaConectadaTests(TempTree):
-    """Carpeta por reunion x vocabulario desde una carpeta conectada (revision de la integracion del 08/11/2026): un
+    """Carpeta por reunion x vocabulario desde una carpeta conectada: un
     proyecto cuyas listas vienen de una carpeta conectada no tiene carpeta en el arbol (project_home None). Su carpeta
     principal es la que se eligio a mano para el; si no, Ctrl+Alt+R y el aviso de Teams grababan en la ultima usada, que
     puede ser la de otro proyecto."""
@@ -283,7 +283,7 @@ class ProyectoDeUnaCarpetaConectadaTests(TempTree):
 
     def test_quitar_la_carpeta_de_listas_quita_la_carpeta_de_sus_workstreams(self):
         ws = {self.b["id"]: "Cliente B", self.alfa["id"]: "Alfa"}
-        langs = {self.b["id"]: "en", self.alfa["id"]: "es-pt"}  # y su idioma (revisión de la fusión de ux-grabar)
+        langs = {self.b["id"]: "en", self.alfa["id"]: "es-pt"}  # y su idioma
         self.a.settings.update(lambda d: d.update(workstream_folders=ws, workstream_langs=langs))
         with mock.patch.object(server, "log"), mock.patch.object(self.a, "_save_vocab_links"):
             self.a.vocab_link_remove({"rel": self.b["conectada"]})
@@ -302,8 +302,8 @@ class ProyectoDeUnaCarpetaConectadaTests(TempTree):
         return next(x for x in p["lineas"] if x["clave"] == clave)
 
     def test_desde_la_tarjeta(self):
-        """La tarjeta de grabar (ux-grabar) nunca manda una carpeta elegida a mano sin «Usarlo en» (revisión de la
-        fusión): con «Solo esta reunión» va en el pedido con recordar_carpeta: false y no cambia la del proyecto; con
+        """La tarjeta de grabar (ux-grabar) nunca manda una carpeta elegida a mano sin «Usarlo en»: con
+        «Solo esta reunión» va en el pedido con recordar_carpeta: false y no cambia la del proyecto; con
         «Todas las de Cliente B», /api/grabar/recordar la guarda como suya. Mientras no tiene, la línea de la carpeta
         lo avisa y dice cómo."""
         a = self.plan_app()
@@ -330,7 +330,7 @@ class ProyectoDeUnaCarpetaConectadaTests(TempTree):
     def test_ajustes_lee_las_listas_una_vez(self):
         """Ajustes › Proyectos y el plan calculan la carpeta de cada lista con las listas ya leídas: una lista de una
         carpeta conectada las volvía a leer todas (project_home) y, al abrir Ajustes, crecía con el cuadrado del número
-        de listas (revisión de la fusión de ux-grabar: 114 lecturas y 0,6 s con 40 listas)."""
+        de listas (antes, 114 lecturas y 0,6 s con 40 listas)."""
         ext = os.path.dirname(os.path.dirname(os.path.dirname(self.b["_abs"])))
         for i in range(6):
             with open(os.path.join(ext, "Cliente B", "Vocabulario", f"Tema {i}.txt"), "w", encoding="utf-8") as f:
@@ -347,8 +347,8 @@ class ProyectoDeUnaCarpetaConectadaTests(TempTree):
 
 class CarpetaDeListasNuncaEsDestinoTests(TempTree):
     """Una carpeta de listas conectada no es destino de grabacion (VLINK), tampoco si queda dentro de una vinculada; y
-    una lista conectada de un proyecto que tambien esta en el arbol graba en la carpeta de ese proyecto (revision de la
-    integracion del 08/11/2026: project_home tomaba la carpeta de listas por la del proyecto y las reuniones caian
+    una lista conectada de un proyecto que tambien esta en el arbol graba en la carpeta de ese proyecto (antes,
+    project_home tomaba la carpeta de listas por la del proyecto y las reuniones caian
     dentro, donde luego no se puede volver a conectar)."""
 
     def setUp(self):
@@ -440,8 +440,8 @@ class NombreDeLaCarpetaTests(unittest.TestCase):
 
 class GrabadoraLentaTests(TempTree):
     """La grabadora tarda en crear el WAV (PC cargado): rec_start la espera hasta REC_ARRANQUE_S y la reunion lleva su
-    cabecera. Con 3 s fijos, el E2E de carpetas fallo asi con la maquina cargada (revision de la integracion del
-    08/11/2026)."""
+    cabecera. Con 3 s fijos, el E2E de carpetas fallo asi con la maquina
+    cargada."""
 
     def setUp(self):
         super().setUp()
@@ -603,7 +603,7 @@ class ReconocerSuCarpetaTests(TempTree):
         self.assertIsNone(server.own_meeting_dir(q))  # ni la raiz de una vinculada
 
     def test_una_carpeta_tuya_de_antes_que_se_llama_como_la_reunion(self):
-        """La de quien ya se hacia una carpeta por reunion a mano (P0-2 del refutador): mover o renombrar la reunion
+        """La de quien ya se hacia una carpeta por reunion a mano: mover o renombrar la reunion
         mueve sus archivos, como antes; la carpeta, su presentacion y sus subcarpetas se quedan."""
         d = "Clientes/2026-10-01 Comité de seguimiento"
         stem = "2026-10-01 10-00-00 - Comité de seguimiento semanal"
@@ -630,7 +630,7 @@ class ReconocerSuCarpetaTests(TempTree):
                 server.carpetas_reunion().add(f"{x}/2026-11-07 Comité")
         self.write(f"A/2026-11-07 Comité/{self.STEM}.txt", "hola\n")
         self.write(f"A/2026-11-07 Comité/{self.STEM}.resumen.md", "r\n")
-        # un documento suyo: desde la ronda del 29/11/2026 (punto 7, «una reunión, una línea») es de la reunión y la
+        # un documento suyo es de la reunión (una reunión, una línea en el panel) y la
         # carpeta se sigue pintando como ella; el documento se ve en su página (lleva «de»). Antes se veía la carpeta
         self.write("B/2026-11-07 Comité/acta.md", "acta\n")
         os.makedirs(os.path.join(self.root, "C", "2026-11-07 Comité", "Anexos"))
@@ -693,7 +693,7 @@ class MigracionTests(TempTree):
 
 class SettingsRotoTests(unittest.TestCase):
     """De un settings.json roto se rescatan tambien las carpetas principales asignadas, la carpeta por reunion apagada
-    y la marca de su migracion: no hay donde volver a ponerlas (revision de la integracion del 08/11/2026)."""
+    y la marca de su migracion: no hay donde volver a ponerlas."""
 
     def store(self, text):
         tmp = tempfile.mkdtemp(prefix="notas-carpetas-roto-")
@@ -783,7 +783,7 @@ class MoverConSuCarpetaTests(TempTree):
         self.assertEqual(new, f"Beta/2026-11-07 Comité (2)/{self.STEM}.wav")
 
     def test_renombrar_nunca_pisa_un_documento_suyo(self):
-        # P0-1 del refutador: un documento de la carpeta que se llama como acabaria uno de la reunion renombrada
+        # un documento de la carpeta que se llama como acabaria uno de la reunion renombrada
         acta = os.path.join(self.root, self.DIR, "2026-11-07 10-05-09 - Acta.md")
         with open(acta, "w", encoding="utf-8") as f:
             f.write("mi acta")
@@ -805,7 +805,7 @@ class MoverConSuCarpetaTests(TempTree):
         self.assertNotIn(self.DIR, server.carpetas_reunion())
 
     def test_una_subcarpeta_con_algo_abierto_no_se_copia_a_medias(self):
-        # P1-5: en Windows, renombrar una carpeta con un archivo abierto dentro falla; shutil.move la copiaba entera y
+        # en Windows, renombrar una carpeta con un archivo abierto dentro falla; shutil.move la copiaba entera y
         # la borraba a medias. Ahora os.rename: falla sin tocar nada, se reintenta y se deshace lo movido
         self.write(f"{self.DIR}/Anexos/plan.xlsx", "x")
         real = os.rename
@@ -888,6 +888,35 @@ class MoverConSuCarpetaTests(TempTree):
         self.assertIn("resumiendo", cm.exception.msg)
         self.assertNotIn("OBS", cm.exception.msg)
 
+    def get(self, ruta):
+        """GET por HTTP, con el Handler de verdad (lo que hace la página): ahí se resuelve el alias."""
+        import urllib.request
+        srv = server.Server(("127.0.0.1", 0), server.Handler)
+        port = srv.server_address[1]
+        saved = (server.PORT, server.URL, server.Handler.app, server.Handler.token)
+        server.PORT, server.URL = port, f"http://127.0.0.1:{port}/"
+        server.Handler.app, server.Handler.token = self.a, "prueba-alias"
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            req = urllib.request.Request(server.URL + ruta.lstrip("/"), headers={"X-Chuleta-Token": "prueba-alias"})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=5) as r:
+                return json.load(r)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            server.PORT, server.URL, server.Handler.app, server.Handler.token = saved
+
+    def test_copiar_ruta_del_resumen_con_la_ruta_vieja(self):
+        """«Copiar ruta del resumen» (GET /api/ruta) desde una página que aún tiene la ruta de antes de moverla: la de
+        su sitio nuevo, como el POST, y no un 404."""
+        import urllib.parse
+        new = self.move(folder="Beta")
+        r = self.get("/api/ruta?path=" + urllib.parse.quote(self.rel))
+        base = os.path.join(self.root, "Beta", "2026-11-07 Comité", self.STEM)
+        self.assertEqual(os.path.normcase(r["resumen"]), os.path.normcase(base + ".resumen.md"))
+        self.assertEqual(os.path.normcase(r["transcripcion"]), os.path.normcase(base + ".txt"))
+        self.assertEqual(r, self.a.ruta({"path": new}))
+
 
 # ----------------------------------------------------------------------------- la interfaz: la carpeta se ve como ella
 
@@ -897,7 +926,7 @@ class ArbolPlegadoTests(unittest.TestCase):
         import subprocess
         from test_frontend import js_defs, read
         defs = js_defs(read("app.js"), ["ordenCarpetas", "subFolders", "ownAudios"])
-        # el orden que se les dio arrastrando (ronda del 29/11/2026, punto 7): primero las de la lista, luego las demás
+        # el orden que se les dio arrastrando: primero las de la lista, luego las demás
         code = "const S = {config: {carpetas_orden: {P: ['P/Zeta']}}};" + defs + """
 const reu = {name: '2026-11-07 Comité', por_reunion: true, folders: [],
              audios: [{name: 'b.wav', date: '2026-11-07T10:00:00'}]};
@@ -919,7 +948,7 @@ console.log(JSON.stringify([subFolders(f).map(x => x.name), ownAudios(f).map(a =
 
     def test_la_tabla_agrupa_por_la_carpeta_del_proyecto(self):
         """Reuniones › Tabla, «Agrupar por carpeta» y la columna Carpeta: la carpeta que contiene la de la reunión
-        (revisión de la integración del 08/11/2026: cada reunión salía como su propio grupo)."""
+        (cada reunión salía como su propio grupo)."""
         import subprocess
         from test_frontend import js_defs, read
         code = js_defs(read("notas.js"), ["homeFolder", "groupKey"]) + """

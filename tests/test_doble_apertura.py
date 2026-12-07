@@ -10,6 +10,7 @@ no abre Edge: lo anota. En windows-real, lo mismo con la ventana de verdad (test
 """
 import contextlib
 import os
+import random
 import shutil
 import socket
 import subprocess
@@ -163,12 +164,33 @@ server.main()
 '''
 
 
+# El puerto de un escenario (lo comparten sus dos lanzamientos) no sale de bind(0): ese es el rango efímero, del que el
+# sistema saca también el puerto local de cada conexión saliente (los sondeos de los otros escenarios, que corren a la
+# vez), y en los segundos que la primera copia tarda en servir (importar pywebview, el arranque lento) una de esas
+# conexiones se lo podía quedar: «puerto … ocupado (otro)» [WinError 10048] y ninguna ventana (CI de Windows, 30/11 y
+# 04/12/2026). Por debajo de los rangos efímeros (Windows y macOS: 49152-65535; Linux: 32768-60999) solo lo ocupa quien
+# escuche en él, y eso se comprueba al elegirlo; los que ya se han dado no se repiten.
+PUERTOS_FUERA_DE_EFIMEROS = (20000, 32000)
+_puertos_dados = set()
+_puertos_lock = threading.Lock()
+
+
 def puerto_libre():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    p = s.getsockname()[1]
-    s.close()
-    return p
+    with _puertos_lock:
+        for _ in range(500):
+            p = random.randint(*PUERTOS_FUERA_DE_EFIMEROS)
+            if p in _puertos_dados:
+                continue
+            s = socket.socket()
+            try:
+                s.bind(("127.0.0.1", p))
+            except OSError:  # alguien escucha ahí (o Windows lo tiene reservado)
+                continue
+            finally:
+                s.close()
+            _puertos_dados.add(p)
+            return p
+    raise RuntimeError("no hay un puerto libre fuera del rango efímero")
 
 
 class Arranques:
@@ -336,7 +358,7 @@ class DobleAperturaTests(unittest.TestCase):
             dict(nombre="la primera aún no sirve (importa pywebview)", retraso=1.0,
                  tiempos={"importar": 6, "crear": 1, "mostrar": 1}, extra={"chuleta_falso_port_wait": 3}),
             dict(nombre="ya abierta", retraso=0.0, tiempos={"crear": 0.5, "mostrar": 0.5}, segunda_vez=True),
-            # revisión independiente (P1-1): abierta, oculta con la X y su primer ping tarda más que el sondeo (1,5 s)
+            # abierta, oculta con la X y su primer ping tarda más que el sondeo (1,5 s)
             dict(nombre="ya abierta, oculta y ocupada", retraso=0.0, tiempos={"crear": 0.5, "mostrar": 0.5},
                  segunda_vez=True, ocultar=True, extra1={"chuleta_falso_ping_lento": 2.5}),
         ])
@@ -347,6 +369,26 @@ class DobleAperturaTests(unittest.TestCase):
                     self.assertEqual(r.get("ocultar"), {"ok": True})
                     self.assertEqual(len(r["hide"]), 1)
                     self.assertIn("ya estaba abierta", r["log"])
+
+
+class PuertoDeEscenarioTests(unittest.TestCase):
+    def test_fuera_del_rango_efimero_y_sin_repetir(self):
+        """El puerto de un escenario no puede ser uno que el sistema dé a una conexión saliente mientras la primera
+        copia arranca (con bind(0) salía de ese rango: «puerto ocupado (otro)» en la CI de Windows)."""
+        dados = [puerto_libre() for _ in range(50)]
+        self.assertEqual(len(set(dados)), len(dados))
+        for p in dados:
+            self.assertTrue(PUERTOS_FUERA_DE_EFIMEROS[0] <= p <= PUERTOS_FUERA_DE_EFIMEROS[1] < 32768, p)
+
+    def test_salta_el_que_ya_escucha(self):
+        ocupado = socket.socket()
+        self.addCleanup(ocupado.close)
+        ocupado.bind(("127.0.0.1", 0))
+        ocupado.listen()
+        port = ocupado.getsockname()[1]
+        with mock.patch("random.randint", side_effect=[port, port, 21234]):
+            _puertos_dados.discard(21234)
+            self.assertEqual(puerto_libre(), 21234)
 
 
 # ----------------------------------------------------------------------------- la ventana «en camino» (window.py)
@@ -524,7 +566,7 @@ class EdgeUnaVezTests(unittest.TestCase):
         self.assertEqual(self.abiertos(), 1)
 
     def test_despues_del_arranque_cada_peticion_abre_el_suyo(self):
-        """Revisión independiente (P2-2): Edge cerrado al rato y el acceso directo otra vez: tiene que abrirse."""
+        """Edge cerrado al rato y el acceso directo otra vez: tiene que abrirse."""
         self.abrir()
         self.assertTrue(server.open_ui(inicio=True))
         server._UI_OPENED["inicio"] -= server.UI_REOPEN_GAP + 1
@@ -759,7 +801,7 @@ class SegundaCopiaTests(unittest.TestCase):
         r["alert"].assert_not_called()
 
     def test_actualizacion_con_doble_clic_la_retira_la_hermana(self):
-        """Revisión independiente (P2-3): la versión vieja no tiene la marca; la tiene la otra copia nueva, que la
+        """La versión vieja no tiene la marca; la tiene la otra copia nueva, que la
         está retirando. Esta no la retira otra vez: espera a que conteste y le pide la ventana."""
         with mock.patch.object(server, "_holder_is_port_owner", return_value=False):
             r = self.run_main([False], ["otra_version", "otra_version", "app"], mostrar={"ok": True, "pending": True})

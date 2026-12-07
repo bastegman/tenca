@@ -1048,7 +1048,7 @@ def _estado(activado, probar, now, env, session, fmt, timeout):
     return fin("conectado", f"Outlook clásico: conectado · {agenda}{sufijo}", accion, nivel=2)
 
 
-# ----------------------------------------------------------------------------- la agenda de un mes (pantalla Hoy, B7)
+# ----------------------------------------------------------------------------- la agenda de un mes (pantalla Hoy)
 #
 # Las siguientes reuniones, un mes al menos (09/11/2026). Hasta aquí la app solo leía la reunión de
 # ahora y la agenda de HOY (agenda_hoy), y de esa solo enseñaba una frase («próxima reunión 12:00»): ninguna pantalla
@@ -1312,7 +1312,7 @@ def join_participants(names):
     """Los participantes en una linea (la propiedad «Participantes» del .md): con «, » o, si algun nombre lleva coma
     (el directorio de una empresa en Outlook: «Apellido, Nombre»), con «; », que es como los separa Outlook. Si no,
     «Navarro, Diego, García, Ana» eran cuatro personas para quien lo lee y para la pista de quien habla
-    (voices.count_participants; revision de la integracion del 08/11/2026)."""
+    (voices.count_participants)."""
     names = [n for n in (names or []) if n]
     return ("; " if any("," in n for n in names) else ", ").join(names)
 
@@ -1366,7 +1366,7 @@ def suggest(meeting, vocab_lists, min_score=2):
     nada de ninguna lista), va la General del proyecto y no la primera por orden alfabético; si alguna lista coincide
     por lo suyo (términos o nombre), gana la concreta, como antes. A igual puntuación manda, en este orden: que el
     asunto nombre el proyecto de la lista (una reunión de un cliente no se va a la lista de otro), lo que coincide de la
-    propia lista, su nombre entero y la General o la concreta según lo anterior.
+    propia lista, los términos de la lista, su nombre entero y la General o la concreta según lo anterior.
     """
     meeting = meeting or {}
     subject = " ".join(str(meeting.get("subject") or "").split())
@@ -1378,12 +1378,15 @@ def suggest(meeting, vocab_lists, min_score=2):
     best, best_key = None, None
     for i, v in enumerate(vocab_lists or []):
         por_nombre, entero = _por_nombre(v.get("name"), hay, crudo)
-        propio = _puntos(v.get("terms") or [], hay) + por_nombre
+        terminos = _puntos(v.get("terms") or [], hay)
+        propio = terminos + por_nombre
         k = fold(v.get("project") or "").strip()
         nombrado = len(k) >= 3 and k not in _GENERICOS and _esta(k, hay)
         score = propio + (2 if nombrado else 0)
         general = fold(v.get("name") or "").strip() == "general"
-        key = (score, nombrado, propio, entero, general if not propio else not general, -i)
+        # a igual puntuación, los términos de la lista antes que su nombre entero: el nombre de una lista no gana a
+        # dos términos de otra (de otro proyecto); «entero» desempata entre nombres («Network» / «Network team»)
+        key = (score, nombrado, propio, terminos, entero, general if not propio else not general, -i)
         if score >= min_score and (best_key is None or key > best_key):
             best, best_key = v, key
     participants, seen = [], set()
@@ -1514,12 +1517,21 @@ def decidir_aviso(app, recording, activado, abierto, avisado):
     return True, app
 
 
+# El proyecto › lista del aviso (tema_plan) se calcula fuera del hilo del vigilante: este espera como mucho
+# TEMA_PLAN_TOPE s y sigue; el aviso sale igual, con el mismo texto, cuando el cálculo termina. Si en TEMA_PLAN_MAX s
+# no ha terminado, sale entonces con el tema de la sugerencia (el de sin plan); si la llamada acaba o ya se graba
+# antes, no sale.
+TEMA_PLAN_TOPE = 1.5
+TEMA_PLAN_MAX = 30.0
+
+
 class Vigia:
     """Estado que el vigilante de reuniones del servidor comparte con la API y la grabadora: la última lectura
     (así Ctrl+Alt+R y el aviso no esperan a Outlook) y el proceso del aviso flotante."""
 
     def __init__(self):
         self.ultimo, self.ultimo_at, self.proc, self.avisado = None, 0.0, None, None
+        self.pendiente = None  # el aviso que espera a su tema_plan (abrir_aviso), hasta que sale o se cancela
         self.tipo = None  # el aviso abierto: "llamada" o "siguiente" («Ya ha empezado «X»» al parar una grabación)
         self.lock = threading.Lock()
         self.historial = []  # [(hora, participantes)] de las ultimas lecturas: participantes_recientes
@@ -1560,10 +1572,15 @@ class Vigia:
         return dict(self.lectura(leer, max_age).get("sugerencia") or {})
 
     def abierto(self):
+        p = self.pendiente
+        if p is not None and time.monotonic() - p["t"] <= TEMA_PLAN_MAX:
+            return True  # aún no ha salido, pero ya está decidido: cuenta como abierto
         return bool(self.proc and self.proc.poll() is None)
 
     def cerrar_aviso(self):
-        if self.abierto():
+        with self.lock:
+            self.pendiente = None  # el que esperaba a su tema ya no sale
+        if self.proc and self.proc.poll() is None:
             try:
                 self.proc.terminate()
             except OSError:
@@ -1585,14 +1602,61 @@ class Vigia:
         else:
             titulo = ((self.ultimo or {}).get("teams") or {}).get("title") or sug.get("name") or ""
             etiqueta = sug.get("vocab_label") or ""
+
+            def reunion(etiqueta):
+                return ["--titulo", titulo, "--nombre", sug.get("name") or "", "--vocab", sug.get("vocab") or "",
+                        "--tema", etiqueta]
             if callable(tema_plan):
-                try:
-                    etiqueta = tema_plan() or ""
-                except Exception:
-                    log_exc()
-            cmd_reunion = ["--titulo", titulo, "--nombre", sug.get("name") or "", "--vocab", sug.get("vocab") or "",
-                           "--tema", etiqueta]
-        # aspecto: el tema de Tenca (ajustes.tema_avisos), el mismo para los tres avisos flotantes (petición 2)
+                return self._con_tema_plan(tema_plan, etiqueta, lambda e: self._lanzar(
+                    reunion(e), puerto, app_dir, python, creationflags, segundos, ocultar, None, aspecto))
+            cmd_reunion = reunion(etiqueta)
+        return self._lanzar(cmd_reunion, puerto, app_dir, python, creationflags, segundos, ocultar, siguiente,
+                            aspecto)
+
+    def _con_tema_plan(self, tema_plan, etiqueta, lanzar):
+        """Calcula tema_plan() en otro hilo (si falla, `etiqueta`, la de la sugerencia). Si termina en
+        TEMA_PLAN_TOPE s, lanza el aviso ya; si no, el vigilante sigue y el aviso sale al terminar el cálculo, salvo
+        que entretanto se haya cancelado (cerrar_aviso). Si a los TEMA_PLAN_MAX s aún no ha terminado, sale entonces
+        con `etiqueta`: un plan lento (OneDrive, un candado ocupado) no se come el aviso. Sale una vez: el primero que
+        lo saca de `pendiente` (el cálculo o el plazo)."""
+        plan = {"tema": etiqueta, "listo": threading.Event(), "tarde": False, "t": time.monotonic()}
+
+        def tomar(calculado):  # True si este lo saca de pendiente (y lo lanza); el otro ya no
+            with self.lock:
+                if calculado:
+                    plan["listo"].set()
+                if plan["tarde"] and self.pendiente is plan:
+                    self.pendiente = None
+                    return True
+            return False
+
+        def calcular():
+            try:
+                plan["tema"] = tema_plan() or ""
+            except Exception:
+                log_exc()
+            if tomar(True):
+                plan["plazo"].cancel()
+                lanzar(plan["tema"])
+
+        def vencido():
+            if tomar(False):
+                lanzar(etiqueta)
+
+        threading.Thread(target=calcular, daemon=True, name="aviso-tema").start()
+        if not plan["listo"].wait(TEMA_PLAN_TOPE):
+            with self.lock:
+                if not plan["listo"].is_set():
+                    plan["tarde"], self.pendiente, self.tipo = True, plan, "llamada"
+                    plan["plazo"] = threading.Timer(max(0.0, TEMA_PLAN_MAX - (time.monotonic() - plan["t"])),
+                                                    vencido)
+                    plan["plazo"].daemon = True
+                    plan["plazo"].start()
+                    return True
+        return lanzar(plan["tema"])
+
+    def _lanzar(self, cmd_reunion, puerto, app_dir, python, creationflags, segundos, ocultar, siguiente, aspecto):
+        # aspecto: el tema de Tenca (ajustes.tema_avisos), el mismo para los tres avisos flotantes
         cmd = [python or sys.executable, os.path.join(app_dir, "aviso.py"), "--puerto", str(puerto), *cmd_reunion,
                "--segundos", str(segundos), f"--aspecto={aspecto or 'windows'}"] + (
                    ["--ocultar-captura"] if ocultar else [])
