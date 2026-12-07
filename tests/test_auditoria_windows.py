@@ -368,11 +368,20 @@ class VentanaFinDeSesionTests(unittest.TestCase):
         time.sleep(0.2)
         return args
 
+    def oculta(self):
+        """Ocultar va en un hilo aparte (_start_hide: pregunta a la pagina y oculta): se espera a verlo, con tope. Con
+        la maquina cargada no siempre llegaba en los 0,2 s de close() (CI de macOS 15, 07/12/2026: solo «js»)."""
+        fin = time.monotonic() + 10
+        while "hide" not in self.wv.win.calls and time.monotonic() < fin:
+            time.sleep(0.02)
+        return self.wv.win.calls
+
     def test_la_x_sigue_ocultando(self):
         a = self.close("UserClosing")
         self.assertTrue(a.Cancel)
-        self.assertIn("js", self.wv.win.calls)  # se pregunta a la pagina (aviso de segundo plano) y se oculta
-        self.assertIn("hide", self.wv.win.calls)
+        calls = self.oculta()
+        self.assertIn("js", calls)  # se pregunta a la pagina (aviso de segundo plano) y se oculta
+        self.assertIn("hide", calls)
         self.assertFalse(self.w.quitting)
 
     def test_apagar_windows_no_se_cancela(self):
@@ -395,7 +404,7 @@ class VentanaFinDeSesionTests(unittest.TestCase):
         # ...y WM_ENDSESSION con FALSE: WinForms no cierra (no hay FormClosed) y la app sigue como estaba
         a = self.close("UserClosing")
         self.assertTrue(a.Cancel)
-        self.assertIn("hide", self.wv.win.calls)
+        self.assertIn("hide", self.oculta())
         self.assertEqual(self.ends, [])
 
     def test_cerrar_desde_fuera_y_application_exit(self):
