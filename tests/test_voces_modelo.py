@@ -20,6 +20,7 @@ import unittest.mock
 import numpy as np
 
 from support import APP, HERE, server  # noqa: F401  (pone _app en sys.path)
+import paquete  # noqa: E402
 import voices  # noqa: E402
 
 VIEJO = os.path.join(HERE, "voces_titanet", "voces.json")
@@ -301,11 +302,29 @@ class ModeloFijadoTests(unittest.TestCase):
         # el del checksum.txt del release speaker-recongition-models de sherpa-onnx (15/11/2026, hasta el 19/11)
         self.assertEqual(m["sha256"], "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2")
         # el release se re-subio el 19/11 con otro sha256; los bytes de siempre, en la
-        # copia de Hugging Face fijada por commit (una URL que no cambia)
-        self.assertRegex(m["url"], r"^https://huggingface\.co/csukuangfj/speaker-embedding-models/resolve/"
-                                   r"0743f301363dec56491a490f6d6cbc9d67f9a3bf/")
-        self.assertTrue(m["url"].endswith("/" + m["name"]))
+        # copia de Hugging Face fijada por commit (una URL que no cambia), de respaldo de la copia propia
+        self.assertRegex(m["urls"][1], r"^https://huggingface\.co/csukuangfj/speaker-embedding-models/resolve/"
+                                       r"0743f301363dec56491a490f6d6cbc9d67f9a3bf/")
+        self.assertTrue(m["urls"][1].endswith("/" + m["name"]))
         self.assertIn("campplus", voices.MODEL_ID)
+
+    def test_primero_la_copia_propia_y_despues_el_origen(self):
+        # la Release de modelos de este repo (no una de la app: su tag no es vAAAA.MM.DD-sha y no es la «latest»)
+        self.assertEqual(voices.COPIA_PROPIA,
+                         "https://github.com/bastegman/tenca/releases/download/modelo-voces-2026-12-07/")
+        seg, emb = voices.MODELS
+        self.assertEqual(seg["urls"], (
+            voices.COPIA_PROPIA + "sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/"
+            "sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"))
+        self.assertEqual(emb["urls"], (voices.COPIA_PROPIA + emb["name"], voices.HF_HUELLAS + emb["name"]))
+        for m in voices.MODELS:
+            self.assertNotIn("url", m)  # una sola lista de fuentes: nada baja de una URL suelta
+            # el .part se llama como el fichero: el mismo en todas las fuentes
+            self.assertEqual({u.rsplit("/", 1)[1] for u in m["urls"]}, {os.path.basename(m["urls"][0])})
+            self.assertTrue(all(u.startswith("https://") for u in m["urls"]), m["urls"])
+        self.assertEqual(seg["sha256"], "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488")
+        self.assertIsNone(paquete.TAG_RE.fullmatch("modelo-voces-2026-12-07"))  # «Buscar actualización» no la toma
 
     def test_una_instalacion_de_antes_baja_el_modelo_nuevo(self):
         tmp = tempfile.mkdtemp(prefix="tenca-voces-modelos-")
@@ -433,6 +452,281 @@ class ModeloInstaladoTests(unittest.TestCase):
         src = open(os.path.join(APP, "voices.py"), encoding="utf-8").read()
         main = src[src.index("def main("):]
         self.assertIn("        ensure_models(a.data, progress)\n", main)
+
+
+def sin_red(test):
+    """Hasta el final de `test`, una consulta DNS o una conexión a algo que no sea este PC falla (y el test también,
+    al terminar): ninguna petición de red de verdad, ni aunque un doble se quede corto."""
+    import socket
+    locales = {"127.0.0.1", "::1", "localhost"}
+    intentos = []
+    connect, connect_ex, getaddrinfo = socket.socket.connect, socket.socket.connect_ex, socket.getaddrinfo
+
+    def fuera(addr):
+        return isinstance(addr, tuple) and addr[0] not in locales
+
+    def guarda_connect(sock, addr, *a):
+        if fuera(addr):
+            intentos.append(addr[:2])
+            raise OSError(f"test sin red: conexión a {addr[:2]}")
+        return connect(sock, addr, *a)
+
+    def guarda_connect_ex(sock, addr, *a):
+        if fuera(addr):
+            intentos.append(addr[:2])
+            raise OSError(f"test sin red: conexión a {addr[:2]}")
+        return connect_ex(sock, addr, *a)
+
+    def guarda_getaddrinfo(host, *a, **k):
+        if host not in locales and host is not None:
+            intentos.append(host)
+            raise socket.gaierror(f"test sin red: {host}")
+        return getaddrinfo(host, *a, **k)
+    test.addCleanup(lambda: test.assertEqual(intentos, [], "peticiones de red de verdad"))
+    for nombre, f in (("connect", guarda_connect), ("connect_ex", guarda_connect_ex)):
+        p = unittest.mock.patch.object(socket.socket, nombre, f)
+        p.start()
+        test.addCleanup(p.stop)
+    p = unittest.mock.patch.object(socket, "getaddrinfo", guarda_getaddrinfo)
+    p.start()
+    test.addCleanup(p.stop)
+    return intentos
+
+
+class FuentesTests(unittest.TestCase):
+    """De dónde se baja cada modelo: primero la copia propia (la Release de modelos de este repo) y, si no contesta, da
+    un error o da otros bytes, el origen. En las dos se exige el sha256 anclado: una re-subida en cualquiera de las
+    dos se detecta y no se usa. Si fallan las dos, un error que dice qué pasó en cada una. Sin red de verdad."""
+
+    BUENO = b"modelo de huellas bueno " * 4000
+
+    def setUp(self):
+        import hashlib
+        sin_red(self)
+        self.tmp = tempfile.mkdtemp(prefix="tenca-voces-fuentes-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.d = voices.models_dir(self.tmp)
+        os.makedirs(self.d)
+        self.seg = dict(voices.MODELS[0])
+        self.m = dict(voices.MODELS[1], size=len(self.BUENO), sha256=hashlib.sha256(self.BUENO).hexdigest())
+        self.propia, self.origen = self.m["urls"]
+        p = unittest.mock.patch.object(voices, "MODELS", (self.seg, self.m))
+        p.start()
+        self.addCleanup(p.stop)
+        with open(os.path.join(self.d, self.seg["name"]), "wb") as f:
+            f.write(b"seg")  # el de segmentacion ya esta: solo se baja el de huellas
+        self.emb = os.path.join(self.d, self.m["name"])
+        self.gets, self.logs = [], []
+        p = unittest.mock.patch.object(voices, "log", self.logs.append)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def servir(self, por_url):
+        """Un requests.get doble: por_url[url] es lo que da esa URL (bytes, un código HTTP o una excepción)."""
+        def get(url, **kw):
+            self.gets.append(url)
+            r = por_url[url]
+            if isinstance(r, BaseException):
+                raise r
+            return r if isinstance(r, _Resp) else (_Resp(b"", r) if isinstance(r, int) else _Resp(r))
+        return unittest.mock.patch("requests.get", get)
+
+    def instalado(self):
+        with open(self.emb, "rb") as f:
+            return f.read() == self.BUENO
+
+    def restos(self):
+        return sorted(n for n in os.listdir(self.d) if n.endswith(".part"))
+
+    def test_primero_la_copia_propia(self):
+        self.assertTrue(self.propia.startswith(voices.COPIA_PROPIA))
+        with self.servir({self.propia: self.BUENO, self.origen: self.BUENO}):
+            voices.ensure_models(self.tmp)
+        self.assertEqual(self.gets, [self.propia])  # el origen ni se toca
+        self.assertTrue(self.instalado())
+        self.assertEqual(self.logs, [])
+
+    def test_la_copia_con_otro_sha_no_se_usa_y_se_baja_del_origen(self):
+        otro = b"y" * len(self.BUENO)  # p. ej. un fichero cambiado o una pagina de un portal de la red
+        with self.servir({self.propia: otro, self.origen: self.BUENO}):
+            voices.ensure_models(self.tmp)
+        self.assertEqual(self.gets, [self.propia, self.origen])
+        self.assertTrue(self.instalado())
+        self.assertTrue(voices._verificado(self.emb, self.m))
+        self.assertEqual(self.restos(), [])
+        self.assertTrue(any("github.com: no coincide" in x and "se prueba en huggingface.co" in x
+                            for x in self.logs), self.logs)
+
+    def test_el_origen_con_otro_sha_tampoco(self):
+        # la copia no contesta y el origen ha re-subido el fichero (lo del 19/11/2026): no se instala
+        import requests
+        otro = self.BUENO + b"x"
+        with self.servir({self.propia: requests.ConnectionError("sin red"), self.origen: otro}):
+            with self.assertRaises(voices.VoicesError) as e:
+                voices.ensure_models(self.tmp)
+        self.assertIn("huggingface.co: no coincide con el esperado", str(e.exception))
+        self.assertFalse(os.path.exists(self.emb))
+        self.assertEqual(self.restos(), [])
+        self.assertFalse(voices.models_ready(self.tmp))
+
+    def test_las_dos_con_otro_sha(self):
+        with self.servir({self.propia: b"a" * 10, self.origen: b"b" * 10}):
+            with self.assertRaises(voices.VoicesError) as e:
+                voices.ensure_models(self.tmp)
+        msg = str(e.exception)
+        self.assertTrue(msg.startswith("El modelo descargado no coincide con el esperado"), msg)
+        self.assertIn("github.com: no coincide", msg)
+        self.assertIn("huggingface.co: no coincide", msg)
+        self.assertEqual(sorted(os.listdir(self.d)), [self.seg["name"]])
+
+    def test_si_cae_la_copia_se_usa_el_origen(self):
+        import requests
+
+        class Cortada(_Resp):  # la conexion se corta a mitad de la descarga
+            def iter_content(self, n):
+                yield self.data[:n]
+                raise requests.exceptions.ChunkedEncodingError("conexión cortada")
+        caidas = {"404": 404, "503": 503, "sin red": requests.ConnectionError("Failed to resolve 'github.com'"),
+                  "lenta": requests.Timeout("read timed out"), "cortada": Cortada(self.BUENO),
+                  "certificado": requests.exceptions.SSLError("certificate verify failed")}
+        for caso, caida in caidas.items():
+            with self.subTest(caso):
+                voices._quitar(self.emb)
+                del self.gets[:], self.logs[:]
+                with self.servir({self.propia: caida, self.origen: self.BUENO}):
+                    voices.ensure_models(self.tmp)
+                self.assertEqual(self.gets, [self.propia, self.origen])
+                self.assertTrue(self.instalado())
+                self.assertEqual(self.restos(), [])
+                self.assertEqual(len(self.logs), 1, self.logs)
+                self.assertIn("se prueba en huggingface.co", self.logs[0])
+
+    def test_si_caen_las_dos_error_claro(self):
+        import requests
+        import explicar
+        progreso = []
+        with self.servir({self.propia: requests.ConnectionError("sin red"), self.origen: 404}):
+            with self.assertRaises(voices.VoicesError) as e:
+                voices.ensure_models(self.tmp, lambda **k: progreso.append(k))
+        msg = str(e.exception)
+        self.assertEqual(msg, f"No se pudo descargar el modelo de voces {self.m['name']} (github.com: "
+                              "ConnectionError; huggingface.co: HTTP 404). Comprueba la conexión y vuelve a probar "
+                              "más tarde.")
+        self.assertEqual(self.gets, [self.propia, self.origen])
+        self.assertEqual(sorted(os.listdir(self.d)), [self.seg["name"]])  # ni .part ni marca
+        self.assertFalse(voices.models_ready(self.tmp))
+        self.assertEqual(explicar.explicar(msg)["accion"]["tipo"], "reintentar_descarga")  # el botón «Reintentar»
+        self.assertNotIn(1.0, [k.get("frac") for k in progreso])  # no se dice «listos»
+
+    def test_cancelar_no_prueba_el_origen(self):
+        with self.servir({self.propia: self.BUENO, self.origen: self.BUENO}):
+            with self.assertRaises(voices.VoicesError) as e:
+                voices.ensure_models(self.tmp, cancelled=lambda: True)
+        self.assertEqual(str(e.exception), "cancelado")
+        self.assertEqual(self.gets, [self.propia])
+        self.assertEqual(self.restos(), [])
+
+    def test_el_tarball_de_segmentacion_tambien(self):
+        # el de segmentacion sale de un .tar.bz2 (su sha256 es el del tarball): la copia rota no se usa, el origen si
+        import hashlib
+        import io
+        import tarfile
+        onnx = b"modelo de segmentacion " * 300
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:bz2") as t:
+            info = tarfile.TarInfo(self.seg["member"])
+            info.size = len(onnx)
+            t.addfile(info, io.BytesIO(onnx))
+        tar = buf.getvalue()
+        seg = dict(self.seg, size=len(tar), sha256=hashlib.sha256(tar).hexdigest())
+        os.remove(os.path.join(self.d, seg["name"]))
+        with open(self.emb, "wb") as f:
+            f.write(self.BUENO)
+        with unittest.mock.patch.object(voices, "MODELS", (seg, self.m)), \
+                self.servir({seg["urls"][0]: tar[:-1] + b"!", seg["urls"][1]: tar}):
+            voices.ensure_models(self.tmp)
+        self.assertEqual(self.gets, list(seg["urls"]))
+        with open(os.path.join(self.d, seg["name"]), "rb") as f:
+            self.assertEqual(f.read(), onnx)
+        self.assertEqual(self.restos(), [])
+
+
+class FuentesHttpTests(unittest.TestCase):
+    """Lo mismo con requests de verdad contra un servidor en 127.0.0.1 (las excepciones y las redirecciones de
+    requests, no las de un doble): la copia en un puerto cerrado o con un 404, el origen con una redirección como las
+    de GitHub y Hugging Face. Ninguna conexión sale de este PC."""
+
+    BUENO = b"modelo de huellas por http " * 2000
+
+    @classmethod
+    def setUpClass(cls):
+        import http.server
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(h):
+                if h.path.startswith("/origen/"):
+                    h.send_response(302)
+                    h.send_header("Location", "/cdn/" + h.path.rsplit("/", 1)[1])
+                    h.end_headers()
+                elif h.path.startswith("/cdn/"):
+                    h.send_response(200)
+                    h.send_header("Content-Length", str(len(cls.BUENO)))
+                    h.end_headers()
+                    h.wfile.write(cls.BUENO)
+                else:
+                    h.send_error(404)
+
+            def log_message(h, *a):
+                pass
+        cls.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.srv.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def setUp(self):
+        import hashlib
+        import socket
+        sin_red(self)
+        # sin proxy para 127.0.0.1 aunque el entorno tenga uno (la suite tambien se corre con un proxy cerrado)
+        p = unittest.mock.patch.dict(os.environ, {"NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"})
+        p.start()
+        self.addCleanup(p.stop)
+        self.tmp = tempfile.mkdtemp(prefix="tenca-voces-http-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.d = voices.models_dir(self.tmp)
+        os.makedirs(self.d)
+        with open(os.path.join(self.d, "segmentation.onnx"), "wb") as f:
+            f.write(b"seg")
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        self.cerrado = f"http://127.0.0.1:{s.getsockname()[1]}"  # nadie escucha: conexion rechazada
+        s.close()
+        self.nombre = voices.MODELS[1]["name"]
+        self.m = dict(voices.MODELS[1], size=len(self.BUENO), sha256=hashlib.sha256(self.BUENO).hexdigest())
+
+    def bajar(self, urls):
+        m = dict(self.m, urls=tuple(u + "/" + self.nombre for u in urls))
+        with unittest.mock.patch.object(voices, "MODELS", (dict(voices.MODELS[0]), m)), \
+                unittest.mock.patch.object(voices, "log"):
+            voices.ensure_models(self.tmp)
+        with open(os.path.join(self.d, self.nombre), "rb") as f:
+            return f.read() == self.BUENO
+
+    def test_copia_en_un_puerto_cerrado(self):
+        self.assertTrue(self.bajar([self.cerrado + "/copia", self.base + "/origen"]))
+
+    def test_copia_con_404(self):
+        self.assertTrue(self.bajar([self.base + "/copia", self.base + "/origen"]))
+
+    def test_las_dos_caidas(self):
+        with self.assertRaises(voices.VoicesError) as e:
+            self.bajar([self.cerrado + "/copia", self.base + "/nada"])
+        self.assertIn("127.0.0.1: ConnectionError; 127.0.0.1: HTTP 404", str(e.exception))
+        self.assertEqual(os.listdir(self.d), ["segmentation.onnx"])
 
 
 if __name__ == "__main__":

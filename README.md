@@ -480,9 +480,12 @@ El detalle de cada pantalla. `LEEME.txt`, el que va en el zip, cabe en una panta
   `%LOCALAPPDATA%\AudiosApp\voces.json`, cifrado con DPAPI, máximo 5 por persona, y se pueden olvidar una a una o todas.
   Una huella de voz es un dato biométrico: la app solo la guarda si marcas que tienes el consentimiento de esa persona.
   Los nombres que les pongas van con la transcripción, al resumen con IA y a las copias en otras carpetas. Los modelos
-  (≈35 MB) se descargan de los releases de sherpa-onnx al activar la opción, con su sha256 comprobado: segmentación
-  pyannote 3.0 (MIT) y CAM++ de 3D-Speaker (`campplus_sv_zh_en_16k-common_advanced`, Alibaba; Apache License 2.0
-  según su ficha en ModelScope; el `.onnx` lo publica el proyecto sherpa-onnx). Hasta noviembre de 2026 las huellas
+  (≈35 MB) se descargan al activar la opción, con su sha256 comprobado: segmentación pyannote 3.0 (MIT) y CAM++ de
+  3D-Speaker (`campplus_sv_zh_en_16k-common_advanced`, Alibaba; Apache License 2.0 según su ficha en ModelScope; el
+  `.onnx` lo publica el proyecto sherpa-onnx). Primero de una copia idéntica en este repositorio, la Release
+  [`modelo-voces-2026-12-07`](https://github.com/bastegman/tenca/releases/tag/modelo-voces-2026-12-07) (con sus
+  licencias, un NOTICE con el origen y `SHA256SUMS`), y si no se puede, de su origen (el release de sherpa-onnx y
+  Hugging Face). Un fichero con otro sha256 no se usa, venga de donde venga. Hasta noviembre de 2026 las huellas
   eran de TitaNet-S (NVIDIA NeMo): al actualizar, las guardadas dejan de usarse (no se comparan huellas de dos
   modelos), los nombres se conservan y la app las rehace sola, en segundo plano y nunca mientras se graba, desde el
   audio de las reuniones en que se pulsó «Recordar». Si esa reunión ya no está, la persona vuelve a tener huella con el

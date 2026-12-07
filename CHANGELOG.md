@@ -10,6 +10,22 @@ nada de ningún proyecto concreto.
 empresa. Entre paréntesis va el número de cada hallazgo, el mismo que citan los commits; el informe de la auditoría no
 está en este repositorio. «Desarrollo y CI» es para quien mantiene el repositorio: no cambia nada en la app instalada.
 
+### Los modelos de «Quién habla», de una copia propia (07/12/2026)
+
+- **Primero de aquí:** los dos modelos de «Quién habla» (segmentación pyannote 3.0 y huellas CAM++) se bajan primero
+  de una copia idéntica en este repositorio, la Release `modelo-voces-2026-12-07`, que no se puede cambiar una vez
+  publicada. Lleva sus licencias (MIT y Apache-2.0), un NOTICE con el autor, el repositorio y la revisión de origen,
+  y `SHA256SUMS`. Si no se puede (no contesta, da un error o da otros bytes), se bajan del origen como antes. Así una
+  instalación nueva no se queda sin «Quién habla» si el autor borra o vuelve a subir el modelo, como pasó el
+  19/11/2026 con el de huellas.
+- **El mismo sha256 en las dos:** venga de donde venga, un fichero que no tiene el sha256 fijado en el código no se
+  usa. Si fallan las dos, el error dice qué pasó en cada una («github.com: …; huggingface.co: …») y sale el botón de
+  reintentar la descarga. Un corte de red, un proxy o un certificado ya no dejan un error técnico suelto.
+- Nada cambia si los modelos ya están bajados.
+- **Desarrollo y CI:** `FuentesTests` y `FuentesHttpTests` en `tests/test_voces_modelo.py` (el orden, un sha256 que
+  no casa, la copia caída, las dos caídas y el tarball de segmentación; los segundos, con requests de verdad contra un
+  servidor en 127.0.0.1). Una guarda falla el test si algo intenta conectarse fuera de este PC.
+
 ### Al entrar en Windows, sin abrir la ventana; y la ventana, a la medida de la pantalla (04/12/2026)
 
 - **Arrancar con Windows, sin ventana:** al iniciar sesión Tenca arranca con su icono en la bandeja y no abre la

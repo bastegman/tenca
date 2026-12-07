@@ -668,8 +668,8 @@ class DescargaModeloTests(unittest.TestCase):
 
     def test_un_part_viejo_se_limpia_y_uno_de_ahora_no(self):
         import time
-        viejo = os.path.join(self.d, os.path.basename(self.m["url"]) + ".part")  # el nombre fijo de antes
-        otro = os.path.join(self.d, os.path.basename(self.m["url"]) + ".999999.1.part")  # otro proceso, ahora
+        viejo = os.path.join(self.d, os.path.basename(self.m["urls"][0]) + ".part")  # el nombre fijo de antes
+        otro = os.path.join(self.d, os.path.basename(self.m["urls"][0]) + ".999999.1.part")  # otro proceso, ahora
         seg = os.path.join(self.d, "segmentation.onnx.1234.5.part")  # lo extraido del tarball, de un corte
         for p in (viejo, otro, seg):
             with open(p, "wb") as f:

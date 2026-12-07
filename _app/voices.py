@@ -107,16 +107,24 @@ RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
 # modelo descargado no coincide». Estos son los bytes de siempre (commit 0743f301 del 14/10/2024), con el mismo sha256.
 HF_HUELLAS = ("https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/"
               "0743f301363dec56491a490f6d6cbc9d67f9a3bf/")
+# Copia propia de los dos (07/12/2026): una Release de modelos de este repo, aparte de las de la app, con los mismos
+# bytes, su LICENSE (Apache-2.0 el de huellas, MIT el de segmentacion), un NOTICE con el origen y SHA256SUMS. Es
+# inmutable: ni nosotros podemos cambiar un fichero una vez publicado. Se prueba primero; el origen queda de respaldo.
+COPIA_PROPIA = "https://github.com/bastegman/tenca/releases/download/modelo-voces-2026-12-07/"
 # sha256 calculados el 30/10/2026 sobre los ficheros descargados de esos URLs; el de TitaNet coincide con el
 # checksum.txt del release speaker-recongition-models (el release de segmentacion no publica checksum.txt).
+# "urls": de donde se baja, en orden (la copia propia, luego el origen). Las dos dan el mismo fichero (mismo nombre):
+# lo que se usa es lo que tenga el sha256 de aqui, venga de la que venga; una re-subida en el origen no se usa.
 MODELS = (
     {"name": "segmentation.onnx", "size": 6958444, "member": "sherpa-onnx-pyannote-segmentation-3-0/model.onnx",
-     "url": RELEASES + "speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
+     "urls": (COPIA_PROPIA + "sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
+              RELEASES + "speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"),
      "sha256": "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488"},
     # sha256 del 15/11/2026, el del checksum.txt del release hasta el 19/11/2026 (y el tamaño); el mismo que da Hugging
     # Face para esa URL (x-linked-etag, comprobado el 29/11/2026)
     {"name": "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx", "size": 28281164,
-     "url": HF_HUELLAS + "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+     "urls": (COPIA_PROPIA + "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+              HF_HUELLAS + "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"),
      "sha256": "aa3cfc16963a10586a9393f5035d6d6b57e98d358b347f80c2a30bf4f00ceba2"},
 )
 # Junto a un modelo que se baja tal cual (sin tarball), su sha256 ya comprobado, con el tamaño y la fecha del fichero:
@@ -312,6 +320,49 @@ def _quitar_part(p):
         pass
 
 
+def _fuente(url):
+    """Lo que se dice de una fuente en el log y en el error: el sitio, sin la ruta."""
+    from urllib.parse import urlsplit
+    return urlsplit(url).hostname or url[:40]
+
+
+def _bajar(m, part, done, total, progress, cancelled):
+    """Baja el fichero de `m` a `part` de la primera de sus "urls" que lo dé con el sha256 anclado. Si una no contesta,
+    da un error HTTP o da otros bytes (una re-subida, un portal de la red que contesta con su página), se prueba la
+    siguiente. Si ninguna lo da, VoicesError con lo que paso en cada una. "cancelado" corta sin probar mas."""
+    import requests
+    fallos = []
+    for i, url in enumerate(m["urls"]):
+        if i:
+            log(f"   modelo de voces {m['name']}: {fallos[-1]}; se prueba en {_fuente(url)}")
+            progress(frac=done / total)
+        try:
+            with requests.get(url, stream=True, timeout=60) as r:
+                if r.status_code != 200:
+                    fallos.append(f"{_fuente(url)}: HTTP {r.status_code}")
+                    continue
+                got = 0
+                with open(part, "wb") as f:
+                    for chunk in r.iter_content(1 << 16):
+                        if cancelled():
+                            raise VoicesError("cancelado")
+                        f.write(chunk)
+                        got += len(chunk)
+                        progress(frac=(done + min(got, m["size"])) / total)
+        except requests.RequestException as e:  # sin red, DNS, proxy, certificados, conexion cortada a medias…
+            fallos.append(f"{_fuente(url)}: {e.__class__.__name__}")
+            continue
+        digest = _sha256(part)
+        if digest == m["sha256"]:
+            return url
+        fallos.append(f"{_fuente(url)}: no coincide con el esperado (sha256 {digest[:12]}…)")
+    if all("no coincide" in f for f in fallos):
+        raise VoicesError(f"El modelo descargado no coincide con el esperado ({'; '.join(fallos)}): no se usa. "
+                          "Prueba otra vez más tarde.")
+    raise VoicesError(f"No se pudo descargar el modelo de voces {m['name']} ({'; '.join(fallos)}). Comprueba la "
+                      "conexión y vuelve a probar más tarde.")
+
+
 def ensure_models(data_dir, progress=None, cancelled=None):
     """Descarga (una vez) los dos modelos a DATA_DIR/models/voces/ comprobando el sha256 anclado arriba. Cada descarga
     con su propio .part (el servidor y el subproceso de voces pueden bajar a la vez: ninguno pisa el del otro)."""
@@ -328,7 +379,7 @@ def ensure_models(data_dir, progress=None, cancelled=None):
                 _quitar_part(p)
     for m in MODELS:
         target = os.path.join(d, m["name"])
-        base = os.path.basename(m["url"])
+        base = os.path.basename(m["urls"][0])  # el mismo en todas las fuentes (tests/test_voces_modelo.py)
         for nombre in {base, m["name"]}:  # la descarga y lo extraido del tarball
             _limpiar_partes(d, nombre)
         if _comprobar_instalado(target, m):
@@ -336,25 +387,10 @@ def ensure_models(data_dir, progress=None, cancelled=None):
             continue
         if _directo(m) and os.path.isfile(target):  # no se pudo quitar el que no vale: abierto (Windows)
             raise VoicesError(EN_USO)
-        import requests
         part = os.path.join(d, f"{base}.{propio}.part")
         progress(stage=f"Descargando modelo de voces ({m['name']})…", frac=done / total)
         try:
-            with requests.get(m["url"], stream=True, timeout=60) as r:
-                if r.status_code != 200:
-                    raise VoicesError(f"No se pudo descargar {m['url']} (HTTP {r.status_code})")
-                got = 0
-                with open(part, "wb") as f:
-                    for chunk in r.iter_content(1 << 16):
-                        if cancelled():
-                            raise VoicesError("cancelado")
-                        f.write(chunk)
-                        got += len(chunk)
-                        progress(frac=(done + min(got, m["size"])) / total)
-            digest = _sha256(part)
-            if digest != m["sha256"]:
-                raise VoicesError(f"El modelo descargado no coincide con el esperado (sha256 {digest[:12]}…): "
-                                  "no se usa. Prueba otra vez mas tarde.")
+            _bajar(m, part, done, total, progress, cancelled)
             if m.get("member"):  # tarball: solo el model.onnx fp32 (el int8 anade clusteres espurios)
                 extraido = f"{target}.{propio}.part"
                 with tarfile.open(part, "r:bz2") as t:
