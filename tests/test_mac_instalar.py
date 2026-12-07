@@ -327,8 +327,10 @@ class ArranqueTests(unittest.TestCase):
         if hasattr(signal, "SIGUSR1"):
             self.assertEqual(visto["usr1"], signal.SIG_IGN)
         self.assertFalse(os.path.exists(self.log))
-        # lo que escriban el servidor y sus hijos (reuniones, audios, notas), solo para esta cuenta
-        self.assertEqual(visto["umask"], 0o077)
+        # lo que escriban el servidor y sus hijos (reuniones, audios, notas), solo para esta cuenta (en Windows,
+        # os.umask no lleva los permisos de grupo y otros: allí no se mira)
+        if POSIX:
+            self.assertEqual(visto["umask"], 0o077)
 
     def test_path_sin_repetir_y_vacio(self):
         env = {"PATH": os.pathsep.join(["/usr/local/bin", "/usr/bin"])}
