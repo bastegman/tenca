@@ -785,16 +785,48 @@ class VigiaTests(unittest.TestCase):
             self.assertEqual(len(FakeProc.spawned), 1)
 
     def test_el_plazo_no_saca_un_aviso_ya_cancelado(self):
+        """Si la llamada acaba (o ya se graba) antes de que el aviso pendiente salga, no sale: ni al vencer el plazo
+        ni al terminar el plan. Tambien si llega justo cuando vence el plazo (abierto() ya lo da por vencido y el
+        temporizador aun no ha saltado): antes no se cancelaba y el plazo lo sacaba despues (CI de macOS 26,
+        07/12/2026, con TEMA_PLAN_MAX de 0,2 s y la VM lenta). Sin esperas: el plazo vence cuando el test lo dice y el
+        plan termina cuando el test lo suelta."""
+        plazos = []
+
+        class Plazo:  # threading.Timer de mentira
+            def __init__(self, segundos, fn):
+                self.fn, self.daemon, self.cancelado = fn, False, False
+                plazos.append(self)
+
+            def start(self):
+                pass
+
+            def cancel(self):
+                self.cancelado = True
         for app, grabando in (("Teams", True), (None, False)):
-            with self.subTest(app=app, grabando=grabando):
-                FakeProc.spawned = []
-                v = calendario.Vigia()
-                with unittest.mock.patch.object(calendario, "TEMA_PLAN_TOPE", 0.05), \
-                        unittest.mock.patch.object(calendario, "TEMA_PLAN_MAX", 0.2):
-                    v.tic("Teams", False, {}, self.lectura, 8765, "/app", tema_plan=lambda: threading.Event().wait(2))
-                    v.tic(app, grabando, {}, self.lectura, 8765, "/app")
-                    time.sleep(0.5)
-                self.assertEqual(FakeProc.spawned, [])
+            for vencido in (False, True):
+                with self.subTest(app=app, grabando=grabando, vencido=vencido):
+                    FakeProc.spawned, plazos[:] = [], []
+                    suelta = threading.Event()
+
+                    def plan():
+                        suelta.wait(10)
+                        return "Beta › General"
+                    v = calendario.Vigia()
+                    v.Temporizador = Plazo
+                    antes = set(threading.enumerate())
+                    with unittest.mock.patch.object(calendario, "TEMA_PLAN_TOPE", 0.01):
+                        self.assertTrue(v.tic("Teams", False, {}, self.lectura, 8765, "/app", tema_plan=plan))
+                    self.assertEqual((len(plazos), FakeProc.spawned), (1, []))  # pendiente, con su plazo
+                    # la llamada acaba (o se graba) con el plazo ya vencido segun abierto(), o aun no
+                    with unittest.mock.patch.object(calendario, "TEMA_PLAN_MAX", 0.0 if vencido else 30.0):
+                        v.tic(app, grabando, {}, self.lectura, 8765, "/app")
+                    self.assertIsNone(v.pendiente)
+                    plazos[0].fn()  # vence el plazo
+                    hilos = [h for h in set(threading.enumerate()) - antes if h.name == "aviso-tema"]
+                    suelta.set()  # y termina el plan
+                    for h in hilos:
+                        h.join(10)
+                    self.assertEqual(FakeProc.spawned, [])
 
     def test_ajuste_apagado_y_lectura_que_falla(self):
         v = calendario.Vigia()

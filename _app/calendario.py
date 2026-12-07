@@ -1529,6 +1529,8 @@ class Vigia:
     """Estado que el vigilante de reuniones del servidor comparte con la API y la grabadora: la última lectura
     (así Ctrl+Alt+R y el aviso no esperan a Outlook) y el proceso del aviso flotante."""
 
+    Temporizador = threading.Timer  # el del plazo de TEMA_PLAN_MAX (los tests ponen uno que vence cuando ellos dicen)
+
     def __init__(self):
         self.ultimo, self.ultimo_at, self.proc, self.avisado = None, 0.0, None, None
         self.pendiente = None  # el aviso que espera a su tema_plan (abrir_aviso), hasta que sale o se cancela
@@ -1648,8 +1650,8 @@ class Vigia:
             with self.lock:
                 if not plan["listo"].is_set():
                     plan["tarde"], self.pendiente, self.tipo = True, plan, "llamada"
-                    plan["plazo"] = threading.Timer(max(0.0, TEMA_PLAN_MAX - (time.monotonic() - plan["t"])),
-                                                    vencido)
+                    plan["plazo"] = self.Temporizador(max(0.0, TEMA_PLAN_MAX - (time.monotonic() - plan["t"])),
+                                                      vencido)
                     plan["plazo"].daemon = True
                     plan["plazo"].start()
                     return True
@@ -1685,8 +1687,10 @@ class Vigia:
                                     tema_plan=tema_plan,  # el tema de Tenca (ajustes.tema_avisos, sin importarlo)
                                     aspecto=settings.get("tema") if settings.get("tema") in ("claro", "oscuro")
                                     else "windows")
-        # sin llamada, el de la llamada sobra; el de «Ya ha empezado «X»» no depende de ella: solo se cierra al grabar
-        if (recording or (not app and self.tipo != "siguiente")) and self.abierto():
+        # sin llamada, el de la llamada sobra; el de «Ya ha empezado «X»» no depende de ella: solo se cierra al grabar.
+        # Tambien el que espera a su tema (pendiente) aunque abierto() ya lo de por vencido: su plazo puede no haber
+        # saltado aun, y lo sacaria despues para una llamada que ya ha terminado
+        if (recording or (not app and self.tipo != "siguiente")) and (self.abierto() or self.pendiente is not None):
             self.cerrar_aviso()
         if not app:
             with self.lock:
