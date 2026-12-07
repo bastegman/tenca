@@ -303,6 +303,8 @@ class GrabadoraRealTests(unittest.TestCase):
     """recorder.py --pistas con la tarjeta falsa: la reunión (MEET) suena 3 s de cada 5 y el usuario (MINE) habla de
     3,2 a 4,8 s de cada 5; el micro lleva su voz y el eco de la reunión (0,1 a 30 ms)."""
 
+    AUDIO_MIN = 14  # s de audio en el fichero antes de pedir «stop» (las pruebas piden más de 12)
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="tenca-pistas-rec-")
@@ -316,17 +318,22 @@ class GrabadoraRealTests(unittest.TestCase):
                    for f, b in ((p.stdout, out), (p.stderr, err))]
         for t in readers:
             t.start()
-        fin, cls.cab_grabando = time.time() + 16, b""
-        while time.time() < fin:  # mientras graba: en cuanto la puerta ve el eco, la cabecera lo dice
+        # graba hasta que el fichero lleva AUDIO_MIN s, no 16 s de reloj desde el Popen: en un runner lento el arranque
+        # de recorder.py se comía más de 4 s y salían 11,8 s (macos-26-intel, run 47845143947)
+        fin, cls.cab_grabando, eco = time.time() + 60, b"", False
+        while time.time() < fin:
             time.sleep(0.25)
             try:
                 with open(cls.wav, "rb") as f:
-                    cls.cab_grabando = f.read(4096)
+                    cab = f.read(4096)
+                size = os.path.getsize(cls.wav)
             except OSError:
                 continue
-            if pistas.eco_de(cls.cab_grabando):
+            if not eco:  # mientras graba: en cuanto la puerta ve el eco, la cabecera lo dice
+                cls.cab_grabando, eco = cab, bool(pistas.eco_de(cab))
+            info = live.wav_info(cls.wav)
+            if eco and info and size - info["data_off"] >= cls.AUDIO_MIN * info["byte_rate"]:
                 break
-        time.sleep(max(0.0, fin - time.time()))
         p.stdin.write(b"stop\n")
         p.stdin.flush()
         p.wait(timeout=60)

@@ -22,6 +22,7 @@ import unittest
 from unittest import mock
 
 from support import APP, REPO, server
+import instancia  # noqa: E402
 import window  # noqa: E402
 
 FAKE_WEBVIEW = r'''
@@ -160,6 +161,8 @@ if os.environ.get("CHULETA_FALSO_PORT_WAIT"):
     server.PORT_WAIT = float(os.environ["CHULETA_FALSO_PORT_WAIT"])
 sys.argv = [os.path.join(os.environ["CHULETA_FALSO_APP"], "server.py"), "--port", os.environ["CHULETA_FALSO_PUERTO"],
             "--data", os.environ["CHULETA_FALSO_DATOS"]]
+with open(os.environ["CHULETA_FALSO_EVENTOS"], "a", encoding="utf-8") as f:  # ya importado: aquí empieza a decidir
+    f.write(f"{time.time():.3f} {os.getpid()} main\n")
 server.main()
 '''
 
@@ -302,8 +305,13 @@ class DobleAperturaTests(unittest.TestCase):
             p2 = a.lanzar(**(extra or {}))
             # una de las dos se queda (la primera, salvo si se lanzan a la vez) y la otra termina
             a.esperar(lambda: p1.poll() is not None or p2.poll() is not None, 60)
-            r["t2"] = time.time() - p2.t0
+            fin = time.time()
+            r["t2"] = fin - p2.t0  # con el arranque del intérprete: solo para el mensaje
             sale = p2 if p2.poll() is not None or p1.poll() is None else p1
+            # lo que tardó en decidir la copia que sobra, desde server.main() (sin el arranque del intérprete ni los
+            # imports, que en un runner cargado se comen segundos: 15,3 s en macos-26-intel, run 47845143947)
+            t_main = [float(e[0]) for e in a.eventos_de("main") if e[1] == str(sale.pid)]
+            r["decide"] = round(fin - t_main[0], 2) if t_main else None
             r["sale"] = "segunda" if sale is p2 else "primera"
             r["rc2"] = sale.poll()
             a.esperar(lambda: a.eventos_de("ventana") or (p1.poll() is not None and p2.poll() is not None), 60)
@@ -344,7 +352,10 @@ class DobleAperturaTests(unittest.TestCase):
         self.assertEqual(len(r["ventanas"]), 1, msg)
         self.assertEqual(r["edge"], [], msg)  # ningún Edge, ni de la primera copia ni de la segunda
         self.assertEqual(r["rc2"], 0, msg)
-        self.assertLess(r["t2"], 15, msg)  # la segunda copia no se queda esperando (ni acaba en un aviso de error)
+        # la copia que sobra no se queda esperando (ni acaba en un aviso de error): como mucho INSTANCE_WAIT, más el
+        # último sondeo (1,5 s), y margen para avisar a la otra y salir; contado desde server.main(), no desde el Popen
+        self.assertIsNotNone(r.get("decide"), msg)
+        self.assertLess(r["decide"], instancia.INSTANCE_WAIT + 5, msg)
         if show:
             self.assertEqual(len(r["show"]), 1, msg)
 
