@@ -20,7 +20,7 @@ import webbrowser
 
 import engines
 from api import HOST, PORT, URL, Handler, Server
-from common import APP_NAME, TOKEN_FILE, TOKEN_HEADER, WINDOWS, alert, local_opener, log, log_exc, read_token
+from common import APP_NAME, MAC, TOKEN_FILE, TOKEN_HEADER, WINDOWS, alert, local_opener, log, log_exc, read_token
 from rutas import DATA_DIR, VERSION
 
 
@@ -397,10 +397,11 @@ def show_running(no_browser, estado="app"):
         if pid:
             log(f"   la otra copia: pid {pid}, desde hace {hace} s")
         if pid and hace > INSTANCE_STUCK:
+            donde = (f"en el Monitor de Actividad (el proceso con el pid {pid})" if MAC  # en Mac, con sus palabras
+                     else f"en el Administrador de tareas (pythonw.exe, pid {pid})")
             alert(f"{APP_NAME} no responde",
                   f"{APP_NAME} ya está abierta (pid {pid}, desde hace {hace // 60} min) pero no contesta.\n\nSi su "
-                  f"ventana no aparece, ciérrala en el Administrador de tareas (pythonw.exe, pid {pid}) y vuelve a "
-                  f"abrir {APP_NAME}.")
+                  f"ventana no aparece, ciérrala {donde} y vuelve a abrir {APP_NAME}.")
         return
     log(f"la app ya estaba abierta: se enseña su ventana · pid {os.getpid()}")
     if no_browser:
@@ -434,8 +435,10 @@ def reserve_port(wait=None):
         time.sleep(0.3)  # "libre" (se acaba de soltar) o "arrancando": otra vuelta
     log(f"puerto {PORT} ocupado ({estado}): {err}")
     if estado == "otra_version":
-        fatal(f"Hay abierta otra versión de {APP_NAME} que no se ha podido cerrar.\n\nCiérrala (su ventana de "
-              f"consola o, en el Administrador de tareas, pythonw.exe) y vuelve a abrir {APP_NAME}.")
+        como = (f"en la barra de menús, su icono > Salir de {APP_NAME}; o en el Monitor de Actividad" if MAC
+                else "su ventana de consola o, en el Administrador de tareas, pythonw.exe")
+        fatal(f"Hay abierta otra versión de {APP_NAME} que no se ha podido cerrar.\n\nCiérrala ({como}) y vuelve a "
+              f"abrir {APP_NAME}.")
     fatal(f"No se puede usar el puerto {PORT}: lo tiene otro programa ({err}).\n\nCierra ese programa (o arranca "
           f"{APP_NAME} con --port 8766) y vuelve a abrir {APP_NAME}.")
 

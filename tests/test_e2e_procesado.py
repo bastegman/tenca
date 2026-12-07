@@ -444,10 +444,12 @@ class TresModosE2E(unittest.TestCase):
         el idioma de cada trozo en la salida del encoder (worker._Escucha) y, con dos trozos seguidos y 30 s de voz,
         el directo propone «Lo último suena a inglés» (directo.propuesta). Sin nube: nada sale hacia la API."""
         rel = "Pruebas/" + time.strftime("%Y-%m-%d %H-%M-%S") + " - Directo propuesta.wav"
-        # 0,8 s de pausa entre repeticiones, como al hablar: `say` no deja silencio al final (0,03 s) y, pegadas, la
-        # VAD oye ~38 s de voz seguida, que el directo local manda en UN trozo (choose_cut corta en una pausa); y la
-        # propuesta nunca sale de un trozo suelto (directo_avisos.SEGUIDOS). Así no depende del silencio de cada voz
-        grab = GrabacionEnCurso(os.path.join(self.root, rel), (self.pcm + bytes(25600)) * 6)
+        # en Mac, 0,8 s de pausa entre repeticiones, como al hablar: `say` no deja silencio al final (0,03 s) y,
+        # pegadas, la VAD oye ~38 s de voz seguida, que el directo local manda en UN trozo (choose_cut corta en una
+        # pausa); y la propuesta nunca sale de un trozo suelto (directo_avisos.SEGUIDOS). La voz de SAPI (Windows) trae
+        # su silencio: alli, pegadas, como siempre (y se sigue probando la voz seguida)
+        pausa = bytes(25600) if sys.platform == "darwin" else b""
+        grab = GrabacionEnCurso(os.path.join(self.root, rel), (self.pcm + pausa) * 6)
         try:
             self.abrir(rel)
             fin, j = time.time() + 60, []

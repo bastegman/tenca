@@ -15,10 +15,13 @@
 #   ~/Tenca/_app                                             el código
 # Deja ~/Tenca con tus reuniones, transcripciones y notas (si no queda nada más dentro, también desaparece la carpeta
 # vacía). La clave de los datos cifrados sigue en el Llavero (servicio «Tenca»): sin datos/ no sirve para nada, y
-# borrarla desde aquí haría que macOS preguntara.
+# borrarla desde aquí haría que macOS preguntara. Con --borrar-datos, además, los permisos de privacidad de Tenca
+# (micrófono y audio del sistema), solo los de su identificador (tccutil reset <servicio> io.github.bastegman.tenca,
+# nunca los de otras apps); sin él, se quedan y la salida dice dónde quitarlos.
 #
 # Ganchos de prueba (variables de entorno):
 #   TENCA_SIN_LAUNCHCTL=1  no llama a launchctl (no mira si el LaunchAgent está cargado ni lo descarga)
+#   TENCA_TCCUTIL=ruta     el tccutil que se llama (uno de mentira en los tests: nunca los permisos de verdad)
 #
 # Todo va dentro de principal(), que se llama en la última línea: el script se borra a sí mismo (está en la carpeta
 # de soporte) y sh ya lo ha leído entero antes de empezar.
@@ -55,6 +58,13 @@ descargar_launchagent() {
     fi
 }
 
+olvidar_permisos() {  # con --borrar-datos: los de Tenca y solo los suyos; PERMISOS = cuántos se han quitado
+    PERMISOS=0
+    for SERVICIO in Microphone AudioCapture; do
+        "${TENCA_TCCUTIL:-tccutil}" reset "$SERVICIO" "$ETIQUETA" >/dev/null 2>&1 && PERMISOS=$((PERMISOS + 1))
+    done
+}
+
 principal() {
     PATH=/usr/bin:/bin:/usr/sbin:/sbin
     export PATH
@@ -76,7 +86,8 @@ principal() {
         falla "no encuentro tu carpeta de usuario (HOME)."
     fi
     if pgrep -x -U "$(id -u)" Tenca >/dev/null 2>&1; then
-        falla "Tenca está abierta. Ciérrala (Ajustes > Apagar Tenca) y vuelve a ejecutar la desinstalación."
+        falla "Tenca está abierta. Ciérrala (en la barra de menús, su icono > Salir de Tenca) y vuelve a ejecutar" \
+            "la desinstalación."
     fi
 
     SOPORTE="$HOME/Library/Application Support/Tenca"
@@ -86,6 +97,11 @@ principal() {
     paso "quitando el arranque al iniciar sesión…"
     descargar_launchagent
     quitar "$HOME/Library/LaunchAgents/$ETIQUETA.plist"
+
+    if [ "$BORRAR_DATOS" = 1 ]; then  # antes de quitar la app: tccutil busca el identificador entre las apps
+        paso "quitando los permisos de micrófono y de audio del sistema de Tenca…"
+        olvidar_permisos
+    fi
 
     paso "quitando la app…"
     quitar "$HOME/Applications/Tenca.app"
@@ -121,9 +137,21 @@ principal() {
     fi
     if [ "$BORRAR_DATOS" = 1 ]; then
         printf 'También se han borrado tus ajustes, claves y huellas de voz.\n'
-    elif [ -d "$SOPORTE/datos" ]; then
-        printf 'Tus ajustes, claves y huellas de voz se quedan en ~/Library/Application Support/Tenca/datos\n'
-        printf '(para borrarlos también: la misma orden con --borrar-datos).\n'
+        if [ "$PERMISOS" = 2 ]; then
+            printf 'Y los permisos de micrófono y de audio del sistema de Tenca: si la vuelves a instalar, macOS los\n'
+            printf 'volverá a pedir.\n'
+        else
+            printf 'Los permisos de micrófono y de audio del sistema de Tenca no se han podido quitar desde aquí:\n'
+            printf 'están en Ajustes del Sistema > Privacidad y seguridad (Micrófono, y Grabación de pantalla y\n'
+            printf 'audio del sistema).\n'
+        fi
+    else
+        if [ -d "$SOPORTE/datos" ]; then
+            printf 'Tus ajustes, claves y huellas de voz se quedan en ~/Library/Application Support/Tenca/datos\n'
+            printf '(para borrarlos también: la misma orden con --borrar-datos).\n'
+        fi
+        printf 'Los permisos de micrófono y de audio del sistema de Tenca se quedan en Ajustes del Sistema >\n'
+        printf 'Privacidad y seguridad (con --borrar-datos también se quitan).\n'
     fi
     return 0
 }

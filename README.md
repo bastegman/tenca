@@ -203,7 +203,9 @@ las librerías) en `~/Library/Application Support/Tenca` y el código en `~/Tenc
 del sistema («Solo audio del sistema»). Di que sí a las dos. Tenca no pide nunca «Grabación de pantalla». Si dijiste
 que no, se cambia en Ajustes del Sistema › Privacidad y seguridad: en «Micrófono» y en «Grabación de pantalla y audio
 del sistema» › «Solo audio del sistema». Para comprobar que han quedado bien (después de la primera grabación y tras
-cada actualización), esta línea solo lee: no graba ni pide nada.
+cada actualización, con Tenca abierta y sin grabar), esta línea no graba ni guarda nada: mira los permisos y pide a
+Tenca una prueba de unos 15 s del audio del sistema, sin que suene nada. Si ese permiso aún no está decidido, la prueba
+hace que macOS lo pregunte: «Permitir».
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/bastegman/tenca/<sha>/mac/comprobar_permisos.sh | sh

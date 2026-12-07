@@ -13,6 +13,7 @@ El banco de punta a punta (proveedor simulado con 20 peticiones/min) es scripts/
 import json
 import os
 import queue
+import sys
 import threading
 import time
 import types
@@ -193,10 +194,11 @@ class CupoTests(TempTree):
         self.assertEqual(len(tras), 3)  # las dos que esperaban y el reintento
         self.assertTrue(all(t >= el_429[0] + 0.95 for t in tras), [t - el_429[0] for t in tras])
         huecos = [b - a for a, b in zip(tras, tras[1:])]
-        # con el ritmo de siempre (0,3 s), no en rafaga; margen para el reloj de las maquinas virtuales de la CI de
-        # macOS, que dieron 0,246 s
-        # (en las VM de macOS un hueco salio de 0,217 s y el siguiente de 0,371: el ritmo medio se mantiene)
-        self.assertTrue(all(g >= 0.15 for g in huecos) and sum(huecos) >= 0.5, huecos)
+        if sys.platform == "darwin":  # margen solo para el reloj de las VM de la CI de macOS: un hueco de 0,217 s y el
+            # siguiente de 0,371 (el ritmo medio se mantiene); otra vez, 0,246 s
+            self.assertTrue(all(g >= 0.15 for g in huecos) and sum(huecos) >= 0.5, huecos)
+        else:
+            self.assertTrue(all(g >= 0.25 for g in huecos), huecos)  # con el ritmo de siempre (0,3 s), no en rafaga
 
 
 class RitmoTras429Tests(TempTree):

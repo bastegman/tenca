@@ -195,8 +195,15 @@ for f in "$SOPORTE/bin/uv" "$SOPORTE/venv/bin/python3" "$SOPORTE/arranque.py" "$
     [ -e "$f" ] && echo "ok  $f" || mal "falta $f"
 done
 [ "$(cat "$SOPORTE/version.txt")" = "$SHA" ] || mal "version.txt no es $SHA"
-[ "$(cat "$HOME/Tenca/_app/version.txt")" = "$(date +%Y-%m-%d) · ${SHA:0:7}" ] \
-    || mal "_app/version.txt: $(cat "$HOME/Tenca/_app/version.txt")"
+# la fecha del commit (git archive pone su hora a cada fichero), en la hora de Madrid como el %cs de git; no la de hoy
+FECHA_COMMIT=$(TZ=Europe/Madrid git -C "$REPO" log -1 --date=format-local:%Y-%m-%d --format=%cd HEAD)
+[ "$(cat "$HOME/Tenca/_app/version.txt")" = "$FECHA_COMMIT · ${SHA:0:7}" ] \
+    || mal "_app/version.txt: $(cat "$HOME/Tenca/_app/version.txt") (commit del $FECHA_COMMIT)"
+# ~/Tenca solo para esta cuenta (la reunión de prueba la creó antes este script con 0755) y lo que escribe la app,
+# también (arranque.py: umask 077): server.log nace en 0600
+[ "$(stat -f %Lp "$HOME/Tenca")" = 700 ] || mal "~/Tenca en $(stat -f %Lp "$HOME/Tenca"), no 700"
+[ "$(stat -f %Lp "$SOPORTE/datos/server.log")" = 600 ] \
+    || mal "server.log en $(stat -f %Lp "$SOPORTE/datos/server.log"), no 600 (¿umask de arranque.py?)"
 [ "$(cat "$SOPORTE/lanzador.txt")" = "1 $ZIP_SHA" ] || mal "lanzador.txt: $(cat "$SOPORTE/lanzador.txt")"
 cmp -s "$SOPORTE/arranque.py" "$REPO/mac/arranque.py" || mal "arranque.py instalado distinto del del repo"
 [ "$(cat "$REUNION")" = "no tocar" ] || mal "la reunión de prueba ha cambiado"
@@ -265,7 +272,9 @@ fi
 paso "5. actualización encima"
 antes_exe=$(stat -f '%i %m' "$EXE")
 antes_app=$(stat -f '%i' "$HOME/Tenca/_app")
+chmod 755 "$HOME/Tenca"  # como la dejaba instalar.sh hasta el 07/12/2026: al actualizar pasa a 700
 instalar || fatal "la actualización ha fallado"
+[ "$(stat -f %Lp "$HOME/Tenca")" = 700 ] || mal "tras actualizar, ~/Tenca en $(stat -f %Lp "$HOME/Tenca"), no 700"
 [ "$(stat -f '%i %m' "$EXE")" = "$antes_exe" ] || mal "el lanzador se ha reinstalado en una actualización"
 [ "$(stat -f '%i' "$HOME/Tenca/_app")" != "$antes_app" ] || mal "_app no se ha sustituido"
 grep -q 'te volverá a pedir' "$T/instalar.out" && mal "la actualización avisa de permisos sin cambiar el lanzador"

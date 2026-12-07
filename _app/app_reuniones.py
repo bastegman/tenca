@@ -225,6 +225,8 @@ class Reuniones:
                 "worker_keepalive_min": int(st.get("worker_keepalive_min", 30) or 0),
                 "worker_preload": bool(st.get("worker_preload", True)),
                 "lost_secrets": list(getattr(self.settings, "lost", [])),
+                # macOS: un secreto cambiado que no se ha podido guardar (el Llavero no contesta); en disco, el de antes
+                "secretos_sin_guardar": getattr(self.settings, "sin_guardar_texto", lambda: None)(),
                 "settings_broken": getattr(self.settings, "broken", None),  # settings.json ilegible al arrancar
                 "perfil": perfil_de(st)}
 

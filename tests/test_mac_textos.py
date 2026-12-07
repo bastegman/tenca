@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import unittest
+from unittest import mock
 
 from support import APP, STATIC
 
@@ -26,6 +27,46 @@ def bloque_plataforma():
     m = re.search(r"^let PLATAFORMA = .*?(?=^function setConfig\()", src, re.M | re.S)
     assert m, "app.js: falta el bloque de PLATAFORMA antes de setConfig"
     return m.group(0)
+
+
+class AvisosDeArranqueTests(unittest.TestCase):
+    """Los avisos del arranque (otra copia que no contesta, otra version abierta) salen en Mac con
+    display alert (common.alert): con las palabras del Mac (Monitor de Actividad, la barra de menus), no las de
+    Windows. En Windows, el texto de siempre."""
+
+    def avisos(self, mac):
+        import instancia
+        vistos = []
+
+        def fatal(texto):
+            vistos.append(texto)
+            raise SystemExit(1)
+        with mock.patch.object(instancia, "MAC", mac), mock.patch.object(instancia, "log"), \
+                mock.patch.object(instancia, "alert", lambda titulo, texto: vistos.append(texto)), \
+                mock.patch.object(instancia, "fatal", fatal), mock.patch.object(instancia, "pedir_ventana"), \
+                mock.patch.object(instancia, "instance_holder", return_value=(4321, 10_000)):
+            instancia.show_running(True, estado="arrancando")
+            with mock.patch.object(instancia, "Server", side_effect=OSError("en uso")), \
+                    mock.patch.object(instancia, "probe_running", return_value="otra_version"), \
+                    self.assertRaises(SystemExit):
+                instancia.reserve_port(wait=0)
+        self.assertEqual(len(vistos), 2, vistos)
+        return vistos
+
+    def test_en_mac_con_sus_palabras(self):
+        for texto in self.avisos(True):
+            self.assertNotIn("Administrador de tareas", texto)
+            self.assertNotIn("pythonw.exe", texto)
+            self.assertNotIn("consola", texto)
+            self.assertIn("Monitor de Actividad", texto)
+        self.assertIn("pid 4321", self.avisos(True)[0])
+        self.assertIn("barra de menús", self.avisos(True)[1])
+
+    def test_en_windows_como_siempre(self):
+        colgada, otra = self.avisos(False)
+        self.assertIn("ciérrala en el Administrador de tareas (pythonw.exe, pid 4321) y vuelve a abrir", colgada)
+        self.assertIn("Ciérrala (su ventana de consola o, en el Administrador de tareas, pythonw.exe) y vuelve a "
+                      "abrir", otra)
 
 
 # lo que se ve hoy en Windows (copiado de static/) y lo que debe verse en Mac

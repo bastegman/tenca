@@ -200,16 +200,19 @@ class SecretosTests(ConLlaveroFalso):
             with mock.patch.object(common, "WINDOWS", False):
                 common.unprotect("dpapi:" + base64.b64encode(b"x").decode())
 
-    def test_sin_llavero_se_guarda_en_claro_y_se_dice_una_vez(self):
+    def test_sin_llavero_nada_en_claro_y_se_dice_una_vez(self):
+        """Hasta el 07/12/2026 devolvia «plain:» (la API key y las huellas, en claro en disco y en
+        la copia de Time Machine). Ahora OSError: quien guarda conserva lo de antes (test_mac_secretos)."""
         self.llavero.falla = RuntimeError("keychain bloqueado")
         with mock.patch.object(common, "log") as log:
-            a, b = common.protect("uno"), common.protect("dos")
-        self.assertTrue(a.startswith("plain:") and b.startswith("plain:"))
+            for texto in ("uno", "dos"):
+                with self.assertRaises(OSError):
+                    common.protect(texto)
         self.assertEqual(log.call_count, 1)
         self.assertIn("Llavero no disponible", log.call_args.args[0])
         with mock.patch.object(mac_secretos, "_aesgcm", mock.Mock(side_effect=ImportError("sin cryptography"))):
-            with mock.patch.object(common, "log"):
-                self.assertTrue(common.protect("tres").startswith("plain:"))
+            with mock.patch.object(common, "log"), self.assertRaises(OSError):
+                common.protect("tres")
 
     def test_con_localappdata_nunca_el_llavero(self):
         with mock.patch.dict(os.environ, {"LOCALAPPDATA": tempfile.gettempdir()}), mock.patch.object(common, "log"):

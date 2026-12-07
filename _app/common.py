@@ -287,6 +287,9 @@ def local_opener():
 # AES-GCM (mac_secretos): "keychain:<base64>". En otros sistemas: "plain:<base64>", con aviso en el log (desarrollo).
 _PLAIN_WARNED = []
 EN_CLARO = []  # por que el ultimo secreto se guardo en claro (DPAPI o el Llavero fallaron): para el diagnostico
+# macOS: por que el ultimo secreto NO se pudo guardar (el Llavero no contesta): en Mac nunca se guarda en claro, quien
+# guarda conserva lo de antes (ajustes.Store, voices.Voices). Para el diagnostico
+SIN_GUARDAR = []
 
 
 def _blob():
@@ -334,7 +337,9 @@ def is_protected(text):
 
 def protect(data):
     """bytes -> "dpapi:<base64>" (Windows, ambito usuario), "keychain:<base64>" (macOS) o "plain:<base64>" (otros
-    sistemas, o si falla lo del sistema; con aviso)."""
+    sistemas, o si falla DPAPI; con aviso). En macOS nunca "plain:": si el Llavero no contesta (bloqueado, o el aviso
+    «python3 quiere usar…» denegado tras cambiar el Python) o falta su modulo, OSError, y quien guarda conserva en
+    disco lo que habia (la API key, las huellas de voz: datos que la copia de Time Machine se llevaria en claro)."""
     if isinstance(data, str):
         data = data.encode("utf-8")
     if WINDOWS:
@@ -350,12 +355,14 @@ def protect(data):
         try:
             import mac_secretos
             return mac_secretos.proteger(data)
-        except (OSError, ImportError) as e:  # sin Llavero: como sin DPAPI, mejor guardar que perder los ajustes
+        except (OSError, ImportError) as e:  # sin Llavero: nada en claro; quien guarda conserva lo de antes
             if not _PLAIN_WARNED:
                 _PLAIN_WARNED.append(True)
-                log(f"   Llavero no disponible ({e}): los secretos se guardan en claro (plain:base64)")
-            EN_CLARO[:] = [f"Llavero no disponible ({e.__class__.__name__})"]
-            return "plain:" + base64.b64encode(data).decode("ascii")
+                log(f"   Llavero no disponible ({e}): los secretos no se guardan; se conserva lo de antes")
+            SIN_GUARDAR[:] = [f"Llavero no disponible ({e.__class__.__name__})"]
+            if isinstance(e, OSError):
+                raise
+            raise OSError(f"sin el modulo del Llavero ({e})") from e  # una instalacion rota: tampoco en claro
     if not _PLAIN_WARNED:
         _PLAIN_WARNED.append(True)
         log("   sin DPAPI fuera de Windows: los secretos se guardan en claro (plain:base64)")
@@ -371,8 +378,11 @@ def secreto_no_disponible(e):
 
 
 def estado_secretos():
-    """Linea del diagnostico: si en esta sesion algun secreto se guardo en claro porque DPAPI o el Llavero fallaron
-    (protect sigue guardando, para no perder los ajustes, y lo dice en el log una vez)."""
+    """Linea del diagnostico: si en esta sesion algun secreto se guardo en claro porque DPAPI fallo (protect sigue
+    guardando, para no perder los ajustes, y lo dice en el log una vez) o, en macOS, se quedo sin guardar porque el
+    Llavero no contestaba (nunca en claro: se conserva lo de antes)."""
+    if SIN_GUARDAR:  # macOS: nada en claro, pero un cambio de un secreto se ha quedado sin guardar
+        return f"Secretos: alguno sin guardar en esta sesión (se conserva el de antes): {SIN_GUARDAR[0]}"
     return "Secretos: " + (f"guardados en claro en esta sesión: {EN_CLARO[0]}" if EN_CLARO else
                            "ninguno guardado en claro en esta sesión")
 

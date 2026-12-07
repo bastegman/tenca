@@ -2765,6 +2765,7 @@ function openSettings(opts) {
       ${ac.donar ? `<a class="aj-cafe" id="ajCafe" href="${esc(ac.donar)}" title="${esc(APP_NAME)} es gratis. Si te sirve, puedes invitar al autor a un café (PayPal)">${I.cafe}Invitar a un café</a>` : ''}</div>
     <div class="aj-main">
     ${S.config.settings_broken ? `<div class="notice">${settingsBrokenHtml(S.config.settings_broken)}</div>` : ''}
+    ${S.config.secretos_sin_guardar ? `<div class="notice" data-sin-guardar>${I.info}${esc(S.config.secretos_sin_guardar)}</div>` : ''}
     <section data-secc="algrabar"${sec === 'algrabar' ? '' : ' hidden'}>
     ${ajAlGrabarHtml()}
     </section>
@@ -3484,7 +3485,10 @@ function txtPlatVigilar(plataforma) {
                                          attributeFilter: TXT_ATRIBUTOS });
 }
 function setConfig(c) {
+  // macOS: un secreto que no se ha podido guardar en el Llavero (en disco sigue el de antes): se dice al momento
+  const sinGuardar = c.secretos_sin_guardar && c.secretos_sin_guardar !== S.config?.secretos_sin_guardar;
   S.config = c;
+  if (sinGuardar) toast(I.info + esc(c.secretos_sin_guardar), 'err', openSettings, undefined, true);
   if (c.app_name) APP_NAME = c.app_name;
   aplicarTema(c.tema);
   txtPlatVigilar(c.plataforma);

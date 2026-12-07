@@ -7,7 +7,10 @@ test_mac_sistema (nunca el de verdad). Corren igual en Linux, Windows y Mac.
   Una clave que no esta (otro Mac) sigue siendo un fichero ilegible, como antes.
 - Dos procesos que guardan su primer secreto a la vez acaban con una sola clave (cerrojo + releer).
 - El backend es siempre el del Llavero de macOS, no el que diga la configuracion de keyring.
-- Guardar en claro porque el Llavero fallo sale en el diagnostico.
+- Con el Llavero sin contestar al GUARDAR, nada en claro: protect lanza OSError, settings.json
+  conserva el secreto de antes (y la interfaz lo dice), voces.json no se escribe con huellas (sin ninguna persona, si:
+  no lleva nada personal) y el diagnostico dice «sin guardar». Añadir una clave adicional no borra las que no se
+  pudieron leer al arrancar.
 """
 import base64
 import json
@@ -49,7 +52,7 @@ class LlaveroTransitorioVocesTests(ConLlaveroFalso):
         p = mock.patch.object(voices, "log")
         self.log = p.start()
         self.addCleanup(p.stop)
-        p = mock.patch.object(common, "log")  # olvidar todas con el Llavero caido guarda en claro (lo dice el log)
+        p = mock.patch.object(common, "log")  # el Llavero caido al guardar: lo dice el log
         p.start()
         self.addCleanup(p.stop)
         v = voices.Voices(self.path)
@@ -105,7 +108,26 @@ class LlaveroTransitorioVocesTests(ConLlaveroFalso):
         v = self.caido()
         v.forget_all()
         self.assertFalse(os.path.exists(self.path + ".bak"))
+        self.assertNotIn(b"Ana", leer(self.path))  # sin cifrar, pero sin nada personal (ni huellas ni nombres)
+        self.assertEqual(json.loads(leer(self.path))["personas"], [])
         self.assertEqual(self.vuelve().data["personas"], [])
+
+    def test_la_primera_persona_con_el_llavero_caido_no_se_guarda_en_claro(self):
+        """Sin voces.json y con el Llavero sin contestar (el aviso «python3 quiere usar…» denegado), crear la
+        primera persona escribia sus huellas y su nombre en «plain:base64»."""
+        nuevo = os.path.join(self.d, "otro", "voces.json")
+        os.makedirs(os.path.dirname(nuevo))
+        self.llavero.falla = RuntimeError("errSecAuthFailed")
+        v = voices.Voices(nuevo)
+        self.assertFalse(v.solo_lectura)
+        v.create("Berta")
+        self.assertEqual(os.listdir(os.path.dirname(nuevo)), [])  # ni voces.json ni un .tmp
+        self.assertIn("LlaveroNoDisponible", v.sin_guardar)
+        self.assertEqual([p["nombre"] for p in v.data["personas"]], ["Berta"])  # sigue en memoria
+        self.llavero.falla = None
+        v.save()  # el Llavero vuelve: se guarda cifrado
+        self.assertTrue(leer(nuevo).startswith(b"keychain:"))
+        self.assertIsNone(v.sin_guardar)
 
     def test_sin_la_clave_se_aparta_como_siempre(self):
         """Otro Mac u otra cuenta (el Llavero contesta, pero sin la clave): no es pasajero, se aparta."""
@@ -123,9 +145,10 @@ class LlaveroTransitorioAjustesTests(ConLlaveroFalso):
         d = tempfile.mkdtemp(prefix="tenca-ajustes-")
         self.addCleanup(shutil.rmtree, d, True)
         self.p = os.path.join(d, "settings.json")
-        p = mock.patch.object(ajustes, "log")
-        p.start()
-        self.addCleanup(p.stop)
+        for p in (mock.patch.object(ajustes, "log"), mock.patch.object(common, "log"),
+                  mock.patch.object(common, "SIN_GUARDAR", []), mock.patch.object(common, "EN_CLARO", [])):
+            p.start()
+            self.addCleanup(p.stop)
         s = ajustes.Store(self.p, DEF)
         s.update(lambda x: x["cloud"].update(api_key="gsk_SECRETA", extra_keys=["gsk_otra"]))
         with open(self.p, encoding="utf-8") as f:
@@ -160,6 +183,56 @@ class LlaveroTransitorioAjustesTests(ConLlaveroFalso):
         s.update(lambda x: x.__setitem__("tema", "oscuro"))
         c = self.recargar()
         self.assertEqual((c["api_key"], c["extra_keys"]), ("gsk_NUEVA", ["gsk_otra"]))
+
+    def en_disco(self):
+        with open(self.p, encoding="utf-8") as f:
+            texto = f.read()
+        self.assertNotIn("plain:", texto)
+        self.assertNotIn("gsk_", texto)
+        return json.loads(texto)["cloud"]
+
+    def test_pegar_otra_con_el_llavero_caido_conserva_la_de_antes(self):
+        """Con el Llavero sin contestar, la clave nueva no va a disco en claro: se queda la de antes, cifrada,
+        y la interfaz lo dice (/api/config: secretos_sin_guardar). En memoria vale la nueva en esta sesion."""
+        self.llavero.falla = RuntimeError("errSecAuthFailed")
+        s = ajustes.Store(self.p, DEF)
+        s.update(lambda x: x["cloud"].__setitem__("api_key", "gsk_NUEVA"))
+        self.assertEqual(self.en_disco()["api_key"], self.disco["api_key"])
+        self.assertEqual(s.get()["cloud"]["api_key"], "gsk_NUEVA")
+        self.assertIn("cloud.api_key", s.sin_guardar)
+        self.assertIn("la API key", s.sin_guardar_texto())
+        self.assertIn("sin guardar", common.estado_secretos())
+        self.assertEqual(common.EN_CLARO, [])
+        self.assertEqual(self.recargar()["api_key"], "gsk_SECRETA")
+
+    def test_con_el_llavero_bien_al_abrir_y_caido_al_guardar(self):
+        s = ajustes.Store(self.p, DEF)  # se lee bien (la clave queda en memoria)
+        mac_secretos.olvidar()
+        self.llavero.falla = RuntimeError("errSecInteractionNotAllowed")
+        s.update(lambda x: x["cloud"].update(api_key="gsk_NUEVA", extra_keys=["gsk_otra", "gsk_mas"]))
+        c = self.en_disco()
+        self.assertEqual((c["api_key"], c["extra_keys"]), (self.disco["api_key"], self.disco["extra_keys"]))
+        self.assertEqual(sorted(s.sin_guardar), ["cloud.api_key", "cloud.extra_keys"])
+        self.llavero.falla = None  # vuelve: el siguiente guardado ya lo cifra, y deja de avisarse
+        s.update(lambda x: x.__setitem__("tema", "oscuro"))
+        self.assertEqual(s.sin_guardar, {})
+        self.assertIsNone(s.sin_guardar_texto())
+        c = self.recargar()
+        self.assertEqual((c["api_key"], c["extra_keys"]), ("gsk_NUEVA", ["gsk_otra", "gsk_mas"]))
+
+    def test_anadir_una_clave_adicional_no_borra_las_de_antes(self):
+        """Las adicionales que no se pudieron leer al arrancar se quedaban en memoria como [] y, al añadir una,
+        se escribia solo la nueva: las de antes se perdian. Ahora siguen, cifradas, y se leen en el proximo arranque."""
+        self.llavero.falla = RuntimeError("errSecAuthFailed")
+        s = ajustes.Store(self.p, DEF)
+        self.assertEqual(s.get()["cloud"]["extra_keys"], [])
+        s.update(lambda x: x["cloud"].__setitem__("extra_keys", ["gsk_tercera"]))  # el Llavero sigue sin contestar
+        self.assertEqual(self.en_disco()["extra_keys"], self.disco["extra_keys"])
+        self.llavero.falla = None  # vuelve en la misma sesion
+        s.update(lambda x: x["cloud"].__setitem__("extra_keys", ["gsk_tercera", "gsk_cuarta"]))
+        self.assertEqual(len(self.en_disco()["extra_keys"]), 3)
+        s.update(lambda x: x.__setitem__("tema", "oscuro"))  # otro cambio no las vuelve a perder
+        self.assertEqual(self.recargar()["extra_keys"], ["gsk_otra", "gsk_tercera", "gsk_cuarta"])
 
     def test_windows_y_lo_ilegible_siguen_igual(self):
         """Un error que no es del Llavero (DPAPI, otra clave): "" como siempre, nada que conservar."""
@@ -331,13 +404,22 @@ class BackendFijoTests(unittest.TestCase):
 
 @unittest.skipIf(sys.platform == "win32", "simula macOS; en Windows protect va por DPAPI")
 class DiagnosticoTests(ConLlaveroFalso):
-    def test_guardar_en_claro_sale_en_el_diagnostico(self):
-        with mock.patch.object(common, "EN_CLARO", []):
+    def test_con_el_llavero_caido_nada_en_claro_y_el_diagnostico_lo_dice(self):
+        """Antes protect() devolvia «plain:» si el Llavero no contestaba; en Mac ahora lanza OSError (tambien
+        sin keyring ni cryptography: una instalacion rota) y el diagnostico dice que algo quedo sin guardar."""
+        with mock.patch.object(common, "EN_CLARO", []), mock.patch.object(common, "SIN_GUARDAR", []):
             self.assertIn("ninguno", common.estado_secretos())
             self.llavero.falla = RuntimeError("bloqueado")
             with mock.patch.object(common, "log"):
-                self.assertTrue(common.protect("x").startswith("plain:"))
+                with self.assertRaises(OSError):
+                    common.protect("x")
+            self.assertEqual(common.EN_CLARO, [])
+            self.assertIn("sin guardar", common.estado_secretos())
             self.assertIn("Llavero no disponible (LlaveroNoDisponible)", common.estado_secretos())
+            self.llavero.falla = None
+            with mock.patch.object(mac_secretos, "_aesgcm", mock.Mock(side_effect=ImportError("cryptography"))):
+                with mock.patch.object(common, "log"), self.assertRaises(OSError):
+                    common.protect("x")
 
     def test_las_lineas_nuevas_tienen_plantilla(self):
         for msg in ("   Llavero no disponible (LlaveroNoDisponible: Llavero: KeyringLocked): los secretos se guardan "
@@ -347,7 +429,13 @@ class DiagnosticoTests(ConLlaveroFalso):
                     "   voces.json no se pudo descifrar ahora (LlaveroNoDisponible: Llavero: KeyringLocked); se deja "
                     "como está y sin guardar cambios hasta el próximo arranque",
                     "   voces.json no se guarda: no se pudo descifrar al abrirlo (LlaveroNoDisponible: Llavero: "
-                    "KeyringLocked); se conserva el de disco"):
+                    "KeyringLocked); se conserva el de disco",
+                    "   Llavero no disponible (LlaveroNoDisponible: Llavero: KeyringLocked): los secretos no se "
+                    "guardan; se conserva lo de antes",
+                    "   cloud.api_key no se guarda en settings.json: el Llavero no contesta (LlaveroNoDisponible: "
+                    "Llavero: KeyringLocked); se conserva la de antes",
+                    "   voces.json no se guarda: el Llavero no contesta (LlaveroNoDisponible: Llavero: KeyringLocked); "
+                    "se conserva el de disco"):
             linea = diagnostico.diag_line(msg)  # el hueco {e}: «<texto>» y los nombres de excepcion que lleve
             self.assertTrue(linea.startswith(msg.split("(")[0]), linea)
             self.assertTrue(linea.endswith(msg.split(")")[-1]), linea)

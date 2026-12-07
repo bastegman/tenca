@@ -79,10 +79,39 @@ descargar() {  # URL DESTINO
 }
 
 # La versión que enseña Ajustes > Acerca de (_app/version.txt, «AAAA-MM-DD · sha corto», como la del zip de Windows):
-# la que ya traiga el código o, si no trae (el tar de codeload no la lleva: está en .gitignore), la fecha de hoy.
+# la que ya traiga el código o, si no trae (el tar de codeload no la lleva: está en .gitignore), la fecha del commit,
+# no la de hoy: «Buscar actualizaciones» compara esa fecha con la del Release (instalar hoy una versión vieja decía
+# «la tuya es posterior»). git archive (codeload) pone a cada fichero la hora del commit; el día, en la hora de Madrid,
+# como el %cs de git en los commits de este repo (scripts/build_zip.py). Sin esa hora, la fecha de hoy.
+fecha_del_codigo() {  # FICHERO
+    T_COMMIT=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null) || T_COMMIT=
+    case $T_COMMIT in
+        '' | *[!0-9]*) date +%Y-%m-%d ;;
+        *) TZ=Europe/Madrid date -r "$T_COMMIT" +%Y-%m-%d 2>/dev/null \
+            || TZ=Europe/Madrid date -d "@$T_COMMIT" +%Y-%m-%d 2>/dev/null || date +%Y-%m-%d ;;
+    esac
+}
+
 escribir_version() {  # CARPETA_APP SHA
     [ -s "$1/version.txt" ] && return 0
-    printf '%s · %s\n' "$(date +%Y-%m-%d)" "${2%"${2#???????}"}" >"$1/version.txt"
+    printf '%s · %s\n' "$(fecha_del_codigo "$1/server.py")" "${2%"${2#???????}"}" >"$1/version.txt"
+}
+
+# Lo que se instala, nunca más abierto que 022 (ni código ni entorno escribibles por otros), sin pisar un umask más
+# estricto del usuario (077 se queda en 077).
+umask_prudente() {
+    umask "$(printf '%03o' "$((0$(umask) | 022))")"
+}
+
+# ~/Tenca (reuniones, audios, transcripciones y notas), solo para esta cuenta: las demás cuentas del Mac están en el
+# grupo staff, que entra en la carpeta de usuario. En Windows, %USERPROFILE%\Tenca hereda el ACL privado del perfil.
+# Nueva, 0700; la de una instalación anterior (0755), también a 0700 al actualizar.
+raiz_privada() {  # CARPETA
+    if [ -d "$1" ]; then
+        chmod 700 "$1"
+    else
+        mkdir -p -m 700 "$1"
+    fi
 }
 
 escapar_xml() {
@@ -139,7 +168,7 @@ cargar_launchagent() {
 principal() {
     PATH=/usr/bin:/bin:/usr/sbin:/sbin
     export PATH
-    umask 022
+    umask_prudente
 
     SHA=${1:-}
     if ! es_hex "$SHA" 40; then
@@ -332,7 +361,7 @@ principal() {
             || falla "no he podido copiar desinstalar.sh."
     fi
     escribir_version "$CODIGO/_app" "$SHA" || falla "no he podido escribir _app/version.txt."
-    mkdir -p "$RAIZ" || falla "no puedo crear $RAIZ."
+    raiz_privada "$RAIZ" || falla "no puedo crear $RAIZ (o dejarla solo para tu cuenta)."
     rm -rf "${RAIZ:?}/.tenca-app-nuevo" "${RAIZ:?}/.tenca-app-viejo"
     mv "$CODIGO/_app" "$RAIZ/.tenca-app-nuevo" || falla "no he podido preparar el código en $RAIZ."
     if [ -e "$RAIZ/_app" ]; then

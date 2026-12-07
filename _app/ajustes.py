@@ -14,7 +14,8 @@ import threading
 import time
 
 import engines
-from common import ApiError, default_threads, fold, is_protected, log, protect, secreto_no_disponible, unprotect
+from common import (APP_NAME, ApiError, default_threads, fold, is_protected, log, protect, secreto_no_disponible,
+                    unprotect)
 from rutas import AUDIO_EXT, is_link_root, root_name, safe
 
 
@@ -47,9 +48,14 @@ class Store:
         # log. `corregidos`: las claves, para el diagnostico
         self.corregidos = normalizar_ajustes(self.data, defaults)
         self.lost = []  # secretos que no se pudieron descifrar (la interfaz pide pegarlos otra vez)
-        # macOS con el Llavero sin contestar al arrancar: {clave: (lo de disco tal cual, lo que quedo en memoria)}.
-        # Mientras no se cambie ese secreto en Ajustes, update() reescribe lo de disco (no un "", que lo perderia)
+        # macOS con el Llavero sin contestar al arrancar: {clave: (lo de disco tal cual, lo que quedo en memoria, las
+        # de la lista que no se pudieron leer)}. Mientras no se cambie ese secreto en Ajustes, update() reescribe lo de
+        # disco (no un "", que lo perderia); si se cambia una lista, las ilegibles siguen, cifradas, con las nuevas
         self._cifrados = {}
+        self._en_disco = {}  # {clave: lo ultimo que hay en disco}: lo que se conserva si no se puede cifrar lo nuevo
+        # macOS: secretos cambiados que no se han podido guardar (el Llavero no contesta) {"cloud.api_key": motivo}:
+        # en disco sigue el de antes, y la interfaz lo dice (sin_guardar_texto)
+        self.sin_guardar = {}
         # config_rev: sube con cada cambio de Ajustes (update(..., rev=True)). Empieza en la hora de arranque, asi
         # que tras reiniciar no coincide con la que tuviera una ventana abierta antes
         self.rev = int(time.time() * 1000)
@@ -60,8 +66,9 @@ class Store:
             if not isinstance(d, dict):
                 continue
             v = d.get(keys[-1])
+            self._en_disco[keys] = copy.deepcopy(v)
             items = v if isinstance(v, list) else [v]
-            out, pasajero = [], False
+            out, pasajero, ilegibles = [], False, []
             for item in items:
                 if not is_protected(item):
                     out.append(item)
@@ -74,6 +81,7 @@ class Store:
                         self.lost.append(".".join(keys))
                     if secreto_no_disponible(e):
                         pasajero = True
+                        ilegibles.append(item)
                         log(f"   no se pudo descifrar {'.'.join(keys)} de settings.json ahora ({e}): se conserva "
                             "cifrada hasta el próximo arranque")
                     else:
@@ -81,7 +89,7 @@ class Store:
                             "vuelve a pegarla en Ajustes")
             d[keys[-1]] = [x for x in out if x] if isinstance(v, list) else out[0]
             if pasajero:
-                self._cifrados[keys] = (copy.deepcopy(v), copy.deepcopy(d[keys[-1]]))
+                self._cifrados[keys] = (copy.deepcopy(v), copy.deepcopy(d[keys[-1]]), ilegibles)
 
     def _load(self):
         """Lo guardado ({} si no hay fichero). Con BOM tambien (el Bloc de notas lo pone). Si el fichero existe pero no
@@ -200,15 +208,39 @@ class Store:
                 d = out
                 for k in keys[:-1]:
                     d = d.get(k) if isinstance(d, dict) else None
-                guardado = self._cifrados.get(keys)
-                if guardado and isinstance(d, dict) and d.get(keys[-1]) == guardado[1]:
+                if not isinstance(d, dict):
+                    continue
+                valor, guardado = d.get(keys[-1]), self._cifrados.get(keys)
+                if guardado and valor == guardado[1]:
                     d[keys[-1]] = copy.deepcopy(guardado[0])  # sin tocar en Ajustes: lo de disco, tal cual
                     continue
-                self._cifrados.pop(keys, None)  # cambiado en Ajustes: manda lo nuevo
-                if isinstance(d, dict) and isinstance(d.get(keys[-1]), str) and d[keys[-1]]:
-                    d[keys[-1]] = protect(d[keys[-1]])
-                elif isinstance(d, dict) and isinstance(d.get(keys[-1]), list):
-                    d[keys[-1]] = [protect(x) for x in d[keys[-1]] if isinstance(x, str) and x]
+                try:
+                    if isinstance(valor, str) and valor:
+                        nuevo = protect(valor)
+                    elif isinstance(valor, list):
+                        # las que no se pudieron leer al arrancar (el Llavero no contestaba) siguen, cifradas, delante
+                        # de las de ahora: añadir una no borra las de antes (se leen en el proximo arranque)
+                        nuevo = list(guardado[2] if guardado else []) + [protect(x) for x in valor
+                                                                         if isinstance(x, str) and x]
+                    else:
+                        nuevo = valor
+                except OSError as e:  # macOS: el Llavero no contesta (protect nunca guarda en claro en Mac)
+                    nombre = ".".join(keys)
+                    if nombre not in self.sin_guardar:
+                        log(f"   {nombre} no se guarda en settings.json: el Llavero no contesta ({e}); se conserva la "
+                            "de antes")
+                    self.sin_guardar[nombre] = f"{e.__class__.__name__}: {e}"
+                    if keys in self._en_disco:
+                        d[keys[-1]] = copy.deepcopy(self._en_disco[keys])  # lo que ya habia, tal cual
+                    else:
+                        d.pop(keys[-1], None)
+                    continue
+                d[keys[-1]] = nuevo
+                self.sin_guardar.pop(".".join(keys), None)
+                if guardado and isinstance(valor, list) and guardado[2]:  # las ilegibles siguen hasta poder leerlas
+                    self._cifrados[keys] = (copy.deepcopy(nuevo), copy.deepcopy(valor), guardado[2])
+                else:
+                    self._cifrados.pop(keys, None)  # cambiado en Ajustes: manda lo nuevo
             if self.frozen:  # settings.json ilegible y sin copia: escribir encima perderia lo que tenga
                 return
             tmp = self.path + ".tmp"
@@ -217,6 +249,21 @@ class Store:
                 f.flush()
                 os.fsync(f.fileno())  # en disco antes de sustituir: un corte de luz no deja un settings.json vacio
             os.replace(tmp, self.path)
+            for keys in self.SECRETS:  # lo que ahora hay en disco
+                d = out
+                for k in keys[:-1]:
+                    d = d.get(k) if isinstance(d, dict) else None
+                if isinstance(d, dict) and keys[-1] in d:
+                    self._en_disco[keys] = copy.deepcopy(d[keys[-1]])
+
+    def sin_guardar_texto(self):
+        """Para la interfaz (/api/config): None, o que secretos no se han podido guardar en el Llavero (macOS)."""
+        if not self.sin_guardar:
+            return None
+        que = list(dict.fromkeys("la API key" if k == "cloud.api_key" else "las claves adicionales"
+                                 for k in sorted(self.sin_guardar)))
+        return (f"No se ha podido guardar {' ni '.join(que)} en el Llavero de macOS: se conserva lo de antes. Vuelve "
+                f"a guardarlo cuando macOS deje a {APP_NAME} usar el Llavero (si lo pregunta, «Permitir siempre»).")
 
 
 DEFAULT_SETTINGS = {

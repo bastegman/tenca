@@ -64,6 +64,9 @@ def apuntar(texto):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    # lo que escriban el servidor y sus hijos (reuniones, audios, notas, datos), solo para esta cuenta: abierta por
+    # LaunchServices o por el LaunchAgent, hereda el 022 de launchd y las demas cuentas del Mac podian leerlo
+    os.umask(0o077)
     sigusr1 = getattr(signal, "SIGUSR1", None)  # no existe en Windows (los tests corren también allí)
     if sigusr1 is not None:
         signal.signal(sigusr1, signal.SIG_IGN)

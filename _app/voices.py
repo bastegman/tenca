@@ -1378,6 +1378,7 @@ class Voices:
     def __init__(self, path):
         self.path, self.lock, self.error = path, _candado(path), None
         self.solo_lectura = None  # el Llavero no contesto al abrirlo: el fichero esta bien y save() no lo pisa
+        self.sin_guardar = None  # el Llavero no contesto al guardar (macOS): lo de memoria no esta en disco
         self.data = json.loads(json.dumps(self.EMPTY))
         with self.lock:
             self._load(path)
@@ -1551,7 +1552,21 @@ class Voices:
                 log(f"   voces.json no se guarda: no se pudo descifrar al abrirlo ({self.solo_lectura}); "
                     "se conserva el de disco")
                 return
-            body = protect(json.dumps(self.data, ensure_ascii=False).encode("utf-8"))
+            texto = json.dumps(self.data, ensure_ascii=False)
+            try:
+                body = protect(texto.encode("utf-8"))
+            except OSError as e:  # macOS con el Llavero sin contestar: las huellas de voz nunca en claro
+                motivo = f"{e.__class__.__name__}: {e}"
+                if self.data.get("personas"):
+                    self.sin_guardar = motivo
+                    log(f"   voces.json no se guarda: el Llavero no contesta ({motivo}); se conserva el de disco")
+                    return
+                # sin ninguna persona (olvidar todas, o la ultima) no queda nada personal que proteger: se escribe tal
+                # cual, para que lo olvidado no vuelva al arrancar (y el contador de ids no vuelva a 0)
+                log(f"   voces.json sin ninguna persona: se guarda sin cifrar (no lleva huellas ni nombres; el Llavero "
+                    f"no contesta: {motivo})")
+                body = texto
+            self.sin_guardar = None
             tmp = f"{self.path}.{os.getpid()}.{threading.get_ident()}.tmp"
             try:
                 with open(tmp, "w", encoding="utf-8") as f:

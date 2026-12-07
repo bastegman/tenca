@@ -189,7 +189,12 @@ DIAG_LINES = (
     "   sin DPAPI fuera de Windows: los secretos se guardan en claro (plain:base64)",
     # el Llavero (macOS) o DPAPI fallan al guardar o al leer (common.protect, ajustes.Store, voices.Voices)
     "   DPAPI no disponible ({e}): los secretos se guardan en claro (plain:base64)",
-    "   Llavero no disponible ({e}): los secretos se guardan en claro (plain:base64)",
+    "   Llavero no disponible ({e}): los secretos se guardan en claro (plain:base64)",  # hasta el 07/12/2026
+    "   Llavero no disponible ({e}): los secretos no se guardan; se conserva lo de antes",
+    "   {k} no se guarda en settings.json: el Llavero no contesta ({e}); se conserva la de antes",
+    "   voces.json no se guarda: el Llavero no contesta ({e}); se conserva el de disco",
+    "   voces.json sin ninguna persona: se guarda sin cifrar (no lleva huellas ni nombres; el Llavero no contesta: "
+    "{e})",
     "   no se pudo descifrar {k} de settings.json ahora ({e}): se conserva cifrada hasta el próximo arranque",
     "   voces.json no se pudo descifrar ahora ({e}); se deja como está y sin guardar cambios hasta el próximo arranque",
     "   voces.json no se guarda: no se pudo descifrar al abrirlo ({e}); se conserva el de disco",

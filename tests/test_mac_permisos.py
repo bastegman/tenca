@@ -375,6 +375,41 @@ class PruebaAudioTests(unittest.TestCase):
         with open(os.path.join(support.APP, "api.py"), encoding="utf-8") as f:
             self.assertIn('"/api/mac/probar-audio": a.mac_probar_audio', f.read())
 
+    def test_con_la_prueba_en_marcha_no_se_empieza_a_grabar(self):
+        """El comentario de PRUEBA_AUDIO decia que mientras dura la prueba no se empieza a grabar,
+        y rec_start no lo miraba: las dos abrian a la vez el tap del audio del sistema. La continuacion de una
+        grabacion cortada no espera; en Windows (sin prueba) nada cambia."""
+        g = PermisoMicroTests.grabar(self)
+        with mock.patch.object(app_grabar.Grabar, "_rec_start", return_value={"ok": True}) as arranque:
+            with mock.patch.object(app_grabar, "MAC", True):
+                g.PRUEBA_AUDIO.acquire()
+                try:
+                    with self.assertRaises(ApiError) as cm:
+                        g.rec_start({"mic": "default"})
+                    self.assertIn("prueba del audio del sistema", cm.exception.msg)
+                    arranque.assert_not_called()
+                    self.assertEqual(g.rec_start({}, _cont="c", _de="cortada"), {"ok": True})  # la continuacion
+                finally:
+                    g.PRUEBA_AUDIO.release()
+                self.assertEqual(g.rec_start({"mic": "default"}), {"ok": True})
+                self.assertFalse(g.PRUEBA_AUDIO.locked())  # lo suelta al acabar el arranque
+            with mock.patch.object(app_grabar, "MAC", False):
+                g.PRUEBA_AUDIO.acquire()
+                try:
+                    self.assertEqual(g.rec_start({"mic": "default"}), {"ok": True})
+                finally:
+                    g.PRUEBA_AUDIO.release()
+
+    def test_el_readme_dice_lo_que_hace_comprobar_permisos(self):
+        """El README decia que la linea «solo lee: no graba ni pide nada», y su paso 5 pide a Tenca
+        una prueba del audio del sistema que puede hacer que macOS pregunte."""
+        with open(os.path.join(support.REPO, "README.md"), encoding="utf-8") as f:
+            readme = f.read()
+        i = readme.index("/mac/comprobar_permisos.sh")
+        antes = readme[readme.rindex("**Permisos.**", 0, i):i]
+        self.assertNotIn("no graba ni pide nada", antes)
+        self.assertIn("hace que macOS lo pregunte", antes)
+
     def test_comprobar_permisos_pide_la_prueba_sin_poner_el_token_en_la_linea(self):
         with open(os.path.join(support.REPO, "mac", "comprobar_permisos.sh"), encoding="utf-8") as f:
             sh = f.read()

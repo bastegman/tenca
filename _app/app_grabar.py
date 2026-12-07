@@ -446,7 +446,9 @@ class Grabar:
         return {"ok": True}
 
     PRUEBA_AUDIO_S = 90  # la prueba lee 6 s con cada agregado y se corta sola a los 60 s
-    PRUEBA_AUDIO = threading.Lock()  # una prueba cada vez; mientras dura, no se empieza a grabar (rec_start)
+    # una prueba cada vez; mientras dura, no se empieza a grabar (rec_start lo coge mientras arranca la grabadora: asi
+    # la prueba tampoco empieza a mitad de un arranque, y despues ve la grabacion en marcha y no empieza)
+    PRUEBA_AUDIO = threading.Lock()
 
     def mac_probar_audio(self, b):
         """Mac: la prueba del audio del sistema del primer uso (mac/comprobar_permisos.sh la pide con el token de la
@@ -526,7 +528,20 @@ class Grabar:
 
     def rec_start(self, b, _cont=None, _de=None):
         """_cont: la continuacion de una grabacion cortada (solo _continuar; nunca desde la peticion HTTP); _de, la
-        grabacion cortada de la que sigue."""
+        grabacion cortada de la que sigue. En Mac, no con la prueba del audio del sistema en marcha
+        (mac_probar_audio): las dos abririan a la vez el tap del audio del sistema. La continuacion de una grabacion
+        cortada no espera: su audio importa mas que la prueba."""
+        if not MAC or _de is not None:
+            return self._rec_start(b, _cont, _de)
+        if not self.PRUEBA_AUDIO.acquire(blocking=False):
+            raise ApiError("Hay una prueba del audio del sistema en marcha (comprobar_permisos.sh): espera unos "
+                           "segundos y vuelve a grabar.")
+        try:
+            return self._rec_start(b, _cont, _de)
+        finally:
+            self.PRUEBA_AUDIO.release()
+
+    def _rec_start(self, b, _cont=None, _de=None):
         with self.rec_lock:
             # la continuacion, mirado otra vez con el candado de rec_stop: un «Parar» que llego despues de que
             # _continuar lo mirase (y antes de aqui) no deja que empiece a grabar

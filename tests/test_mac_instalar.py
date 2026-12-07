@@ -264,6 +264,8 @@ class InstalarSalidasTempranasTests(unittest.TestCase):
 class ArranqueTests(unittest.TestCase):
     def setUp(self):
         self.mod = cargar_arranque()
+        umask = os.umask(0o022)  # el de launchd; main() pone 077 en este proceso: al acabar, el de antes
+        self.addCleanup(os.umask, umask)
         self.home = tempfile.mkdtemp(prefix="tenca-arranque-")
         self.addCleanup(borrar, self.home)
         cwd = os.getcwd()
@@ -306,6 +308,7 @@ class ArranqueTests(unittest.TestCase):
 
         def execv(ruta, args):
             visto.update(ruta=ruta, args=list(args), cwd=os.getcwd(), env=dict(os.environ))
+            visto["umask"] = os.umask(0o077)
             if hasattr(signal, "SIGUSR1"):
                 visto["usr1"] = signal.getsignal(signal.SIGUSR1)
             raise Exec
@@ -324,6 +327,8 @@ class ArranqueTests(unittest.TestCase):
         if hasattr(signal, "SIGUSR1"):
             self.assertEqual(visto["usr1"], signal.SIG_IGN)
         self.assertFalse(os.path.exists(self.log))
+        # lo que escriban el servidor y sus hijos (reuniones, audios, notas), solo para esta cuenta
+        self.assertEqual(visto["umask"], 0o077)
 
     def test_path_sin_repetir_y_vacio(self):
         env = {"PATH": os.pathsep.join(["/usr/local/bin", "/usr/bin"])}
@@ -493,6 +498,16 @@ class LaunchAgentTests(unittest.TestCase):
         r = correr_funciones(INSTALAR, 'escribir_version "$1" "$2"', self.env, app, SHA_A)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(leer(os.path.join(app, "version.txt")), time.strftime("%Y-%m-%d") + " · 0123456\n")
+        # con el código de un tar (git archive pone la hora del commit), la fecha del commit y no
+        # la de hoy; el día, en la hora de Madrid (30/11 23:30 UTC es ya 01/12 allí), como el %cs de git
+        os.remove(os.path.join(app, "version.txt"))
+        with open(os.path.join(app, "server.py"), "w", encoding="utf-8") as f:
+            f.write("# servidor\n")
+        commit = 1796081400  # 2026-11-30 23:30:00 UTC
+        os.utime(os.path.join(app, "server.py"), (commit, commit))
+        self.assertEqual(correr_funciones(INSTALAR, 'escribir_version "$1" "$2"', self.env, app, SHA_A).returncode, 0)
+        self.assertEqual(leer(os.path.join(app, "version.txt")), "2026-12-01 · 0123456\n")
+        os.remove(os.path.join(app, "version.txt"))
         with open(os.path.join(app, "version.txt"), "w", encoding="utf-8") as f:
             f.write("2026-12-01 · abcdef0\n")  # la que trae el código (un zip) manda
         self.assertEqual(correr_funciones(INSTALAR, 'escribir_version "$1" "$2"', self.env, app, SHA_B).returncode, 0)
@@ -505,6 +520,45 @@ class LaunchAgentTests(unittest.TestCase):
                 self.assertEqual(rutas.version_file(), "2026-12-01 · abcdef0")
         finally:
             sys.path.remove(os.path.join(REPO, "_app"))
+
+
+@unittest.skipUnless(POSIX and shutil.which("sh"), "hace falta sh")
+class CarpetaPrivadaTests(unittest.TestCase):
+    """~/Tenca (reuniones, audios, notas) solo para esta cuenta, tambien la de una instalacion
+    anterior en 0755, y el umask del instalador nunca mas abierto que 022 sin pisar uno mas estricto del usuario."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix="tenca-raiz-")
+        self.addCleanup(borrar, self.base)
+        self.env = {"HOME": self.base, "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
+
+    def modo(self, ruta):
+        return stat.S_IMODE(os.stat(ruta).st_mode)
+
+    def test_nueva_y_la_de_antes_en_0700(self):
+        raiz = os.path.join(self.base, "Tenca")
+        r = correr_funciones(INSTALAR, 'umask 022; raiz_privada "$1"', self.env, raiz)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.modo(raiz), 0o700)
+        os.chmod(raiz, 0o755)  # como la dejaba instalar.sh hasta el 07/12/2026
+        reunion = os.path.join(raiz, "Reunión 1", "notas.md")
+        os.makedirs(os.path.dirname(reunion))
+        with open(reunion, "w", encoding="utf-8") as f:
+            f.write("no tocar\n")
+        self.assertEqual(correr_funciones(INSTALAR, 'raiz_privada "$1"', self.env, raiz).returncode, 0)
+        self.assertEqual(self.modo(raiz), 0o700)
+        self.assertEqual(leer(reunion), "no tocar\n")
+        codigo = "\n".join(lineas_de_codigo(leer(INSTALAR)))
+        principal = codigo[codigo.index("principal() {"):]
+        self.assertIn('raiz_privada "$RAIZ"', principal)
+        self.assertNotIn('mkdir -p "$RAIZ"', principal)
+
+    def test_umask_sin_pisar_el_del_usuario(self):
+        for antes, despues in (("077", 0o077), ("027", 0o027), ("022", 0o022), ("002", 0o022), ("000", 0o022)):
+            r = correr_funciones(INSTALAR, f"umask {antes}; umask_prudente; umask", self.env)
+            self.assertEqual((r.returncode, int(r.stdout.strip(), 8)), (0, despues), (antes, r.stderr))
+        codigo = "\n".join(lineas_de_codigo(leer(INSTALAR)))
+        self.assertNotIn("umask 022", codigo[codigo.index("principal() {"):])
 
 
 class DesinstalarEstaticoTests(unittest.TestCase):
@@ -549,6 +603,19 @@ class DesinstalarEstaticoTests(unittest.TestCase):
             self.assertEqual(r.returncode, 0, (extra, r.stderr))
             self.assertEqual(leer(log).splitlines() if os.path.exists(log) else [], llamadas, extra)
             self.assertEqual("no he podido descargar" in r.stdout, extra.get("LANZ_BOOTOUT") == "5")
+
+    def test_tccutil_solo_con_el_identificador_de_tenca(self):
+        """tccutil reset con el bundle id de Tenca y sus dos servicios; nunca sin él (que borraría
+        los permisos de todas las apps) ni «All»."""
+        llamadas = [ln for ln in re.findall(r"[^\n]*tccutil[^\n]*", self.codigo)
+                    if "tccutil" in ln.split("#")[0]]  # sin los comentarios de final de línea
+        self.assertEqual(len(llamadas), 1, llamadas)
+        self.assertIn('reset "$SERVICIO" "$ETIQUETA"', llamadas[0])
+        self.assertIn("for SERVICIO in Microphone AudioCapture; do", self.codigo)
+        self.assertNotRegex(self.codigo, r"\bAll\b")
+        self.assertIn(f"ETIQUETA={ETIQUETA}", self.codigo)
+        self.assertIn("Salir de Tenca", self.codigo)  # «Tenca está abierta», con las palabras del Mac
+        self.assertNotIn("Ajustes > Apagar", self.codigo)
 
     def test_sh_posix_y_todo_dentro_de_principal(self):
         self.assertTrue(self.texto.startswith("#!/bin/sh\n"))
@@ -596,6 +663,16 @@ class DesinstalarTests(unittest.TestCase):
         os.chmod(os.path.join(self.soporte, "venv", "bin"), 0o555)  # una carpeta sin permiso de escritura
         # el script fija PATH=/usr/bin:/bin:…: un launchctl falso no se usaría, así que siempre sin launchctl
         self.env = {"HOME": h, "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TENCA_SIN_LAUNCHCTL": "1"}
+        # un tccutil de mentira que apunta lo que se le pide: nunca los permisos de privacidad de verdad
+        self.tcc_log = os.path.join(self.base, "tccutil.log")
+        tcc = os.path.join(self.base, "tccutil-falso")
+        with open(tcc, "w", encoding="utf-8") as f:
+            f.write('#!/bin/sh\nprintf \'%s\\n\' "$*" >>"$TCC_LOG"\nexit "${TCC_RC:-0}"\n')
+        os.chmod(tcc, 0o755)
+        self.env.update(TENCA_TCCUTIL=tcc, TCC_LOG=self.tcc_log)
+
+    def tcc(self):
+        return leer(self.tcc_log).splitlines() if os.path.exists(self.tcc_log) else []
 
     def correr(self, *args, script=None, **extra):
         return subprocess.run(["sh", script or os.path.join(self.soporte, "desinstalar.sh"), *args],
@@ -605,6 +682,8 @@ class DesinstalarTests(unittest.TestCase):
     def test_quita_la_app_y_deja_reuniones_y_datos(self):
         r = self.correr()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.tcc(), [])  # sin --borrar-datos, los permisos se quedan (y se dice dónde están)
+        self.assertIn("con --borrar-datos también se quitan", r.stdout)
         h = self.home
         self.assertEqual(os.listdir(os.path.join(h, "Applications")), ["Otra.app"])
         self.assertEqual(os.listdir(os.path.join(h, "Library", "LaunchAgents")), ["com.otro.plist"])
@@ -626,6 +705,15 @@ class DesinstalarTests(unittest.TestCase):
         self.assertFalse(os.path.exists(self.soporte))
         self.assertEqual(leer(self.reunion), "no tocar\n")
         self.assertIn("También se han borrado", r.stdout)
+        # y los permisos de privacidad, solo los de Tenca (su identificador, nunca «All»)
+        self.assertEqual(self.tcc(), [f"reset Microphone {ETIQUETA}", f"reset AudioCapture {ETIQUETA}"])
+        self.assertIn("macOS los\nvolverá a pedir", r.stdout)
+
+    def test_con_borrar_datos_si_tccutil_falla_dice_donde_quitarlos(self):
+        r = self.correr("--borrar-datos", TCC_RC="1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)  # desinstalada igual
+        self.assertIn("no se han podido quitar desde aquí", r.stdout)
+        self.assertIn("Privacidad y seguridad", r.stdout)
 
     def test_sin_reuniones_quita_la_carpeta_vacia(self):
         shutil.rmtree(os.path.join(self.home, "Tenca", "Reunión 1"))
