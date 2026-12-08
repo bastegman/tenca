@@ -360,6 +360,8 @@ class _VentanaBase:
         self.srv.posts, self.srv.gets = [], 0
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(self.srv.server_close)
+        # antes que server_close (van al revés): cerrar el socket con serve_forever vivo da WinError 10038 en Windows
+        self.addCleanup(self.parar_servidor)
         self.tmp = tempfile.mkdtemp(prefix="tenca-pildora-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.est = os.path.join(self.tmp, "estado.json")
