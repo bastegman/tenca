@@ -1563,6 +1563,63 @@ class InterfazEnNavegadorTests(unittest.TestCase):
 
     # ---------------------------------------------------------------- Ajustes: se guarda al cambiarlo
 
+    def mcp(self, *llamadas):
+        """El servidor MCP de esta copia (mcp_tenca.py), lanzado como lo lanza una app de IA, con una llamada por
+        herramienta: [(isError, texto)]."""
+        msgs = [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}]
+        msgs += [{"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": h, "arguments": a}}
+                 for i, (h, a) in enumerate(llamadas, 1)]
+        p = subprocess.run([sys.executable, os.path.join(self.root, "_app", "mcp_tenca.py"), "--datos", self.datos],
+                           input="".join(json.dumps(m) + "\n" for m in msgs).encode("utf-8"), capture_output=True,
+                           timeout=60, cwd=self.tmp)
+        resp = [json.loads(l) for l in p.stdout.decode("utf-8").splitlines()]
+        return [(r["result"]["isError"], r["result"]["content"][0]["text"]) for r in resp[1:]]
+
+    def test_ajustes_asistentes_mcp(self):
+        """Ajustes › Avanzado › «Asistentes de IA (MCP)»: apagado de serie; al marcarlo se guarda («Guardado ✓»),
+        enseña los bloques para copiar y el servidor MCP de verdad empieza a leer; una carpeta marcada en «Carpetas
+        que no ven» desaparece de sus listas; al desmarcarlo, la siguiente llamada ya no lee nada."""
+        pg, errores, red = self.pagina()
+        try:
+            self.abrir_ajustes(pg, "avanzado")
+            pg.wait_for_selector("#mcpOn", state="visible", timeout=10000)
+            self.assertFalse(pg.is_checked("#mcpOn"))
+            self.assertTrue(pg.is_hidden("#mcpDetalle"))
+            self.assertIn("turned off", self.mcp(("list_meetings", {}))[0][1])
+            pg.click("#mcpOn")
+            self.guardado_junto_a(pg, "#mcpOn")
+            pg.wait_for_selector("#mcpDetalle", state="visible", timeout=5000)
+            det = pg.inner_text("#mcpDetalle")
+            self.assertIn("claude mcp add --scope user tenca --", det)
+            self.assertIn("mcp_tenca.py", det)
+            self.assertIn('"mcpServers"', det)
+            self.assertIn("Ninguno todavía", det)  # «Últimos accesos»
+            err, txt = self.mcp(("list_meetings", {}))[0]
+            self.assertFalse(err, txt)
+            self.assertEqual([m["title"] for m in json.loads(txt)["meetings"]], ["Comité de prueba"])
+            # «Carpetas que no ven»: la del proyecto
+            pg.check("#mcpDetalle [data-mcp-excl='Proyecto']")
+            pg.wait_for_function("api('/api/mcp').then(r => r.excluidas.includes('Proyecto'))", timeout=8000)
+            self.assertEqual(json.loads(self.mcp(("list_meetings", {}))[0][1])["meetings"], [])
+            pg.uncheck("#mcpDetalle [data-mcp-excl='Proyecto']")
+            pg.wait_for_function("api('/api/mcp').then(r => !r.excluidas.length)", timeout=8000)
+            # «Copiar» no rompe nada (el portapapeles de Chromium sin permiso cae en el diálogo de copiar a mano)
+            pg.click("#mcpDetalle [data-mcp-copiar='claude_code']")
+            pg.wait_for_function("document.querySelector('#toasts').innerText.includes('terminal')"
+                                 " || !!document.querySelector('.copiar-a-mano')", timeout=5000)
+            if pg.query_selector(".copiar-a-mano"):
+                self.assertIn("claude mcp add", pg.inner_text(".copiar-a-mano"))
+                pg.keyboard.press("Escape")
+            pg.uncheck("#mcpOn")
+            self.guardado_junto_a(pg, "#mcpOn")
+            self.assertTrue(pg.is_hidden("#mcpDetalle"))
+            self.assertIn("turned off", self.mcp(("list_meetings", {}))[0][1])
+            err, red = self.limpiar(errores, red)
+            self.assertEqual(err, [])
+            self.assertEqual(red, [])
+        finally:
+            pg.evaluate("api('/api/mcp', {activado: false, excluidas: []})")
+
     def abrir_ajustes(self, pg, sec="algrabar"):
         pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
         pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)

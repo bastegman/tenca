@@ -110,6 +110,8 @@ class Carpetas:
             d["favorites"] = [dict(f, path=moved(f["path"])) for f in d.get("favorites", [])]
             d["folder_icons"] = {moved(k): v for k, v in d.get("folder_icons", {}).items()}
             d["carpetas_ocultas"] = [moved(x) for x in d.get("carpetas_ocultas") or []]
+            # una carpeta excluida para los asistentes (MCP) lo sigue siendo con su nombre nuevo
+            d["mcp_excluidas"] = [moved(x) for x in d.get("mcp_excluidas") or []]
             d["carpetas_orden"] = {moved(k) if k else k: [moved(x) for x in v]
                                    for k, v in (d.get("carpetas_orden") or {}).items()}
         self.settings.update(upd)

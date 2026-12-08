@@ -81,6 +81,9 @@ También funciona en Mac (macOS 14 o posterior): ver «En Mac».
   una demo o una captura; vale al momento). Windows 10 2004 o posterior (`SetWindowDisplayAffinity` con
   `WDA_EXCLUDEFROMCAPTURE`).
 - **Compartir**: desde Ajustes se genera un zip instalable para otra persona.
+- **Pregúntale a tu asistente por tus reuniones** (MCP, opcional): Claude Desktop, Claude Code u otra app con MCP
+  buscan y leen tus reuniones, en solo lectura y sin nada escuchando en la red. Viene apagado: ver «Conectar Tenca a
+  tu asistente (MCP)».
 
 ## Instalar (Windows, sin permisos de administrador)
 
@@ -446,6 +449,8 @@ El detalle de cada pantalla. `LEEME.txt`, el que va en el zip, cabe en una panta
 
 ## Privacidad
 
+- Con los asistentes de IA (MCP) encendidos (vienen apagados), la app de IA que conectes lee las reuniones que le
+  pidas y se las manda a su modelo: ver «Conectar Tenca a tu asistente (MCP)».
 - Grabaciones, transcripciones y notas viven en la carpeta de Tenca (y en las carpetas vinculadas), en tu PC. Si una
   de esas carpetas está en OneDrive o SharePoint, se sincroniza como cualquier otra.
 - Con «Con tu cuenta de Claude», el texto de la reunión (transcripción con quién habla si se sabe, notas, contexto,
@@ -519,6 +524,87 @@ El detalle de cada pantalla. `LEEME.txt`, el que va en el zip, cabe en una panta
   - Los registros: `server.log`, `worker-*.log`, `recorder.log`, `voces.log` e `instalar.log`. Llevan títulos de
     reuniones, proyectos, temas, nombres de personas y rutas: no los compartas tal cual.
 
+## Conectar Tenca a tu asistente (MCP)
+
+Tenca trae un servidor [MCP](https://modelcontextprotocol.io) (Model Context Protocol, el estándar abierto con el que
+las apps de IA leen datos de otros programas). Con él, Claude Desktop, Claude Code o cualquier otra app con MCP pueden
+buscar y leer tus reuniones: «¿qué acordamos con el cliente sobre el presupuesto?», «resúmeme las reuniones de Alfa de
+esta semana», «¿quién se comprometió a mandar la propuesta?». Es **de solo lectura** y viene **apagado**.
+
+1. En Tenca: Ajustes → Avanzado → «Asistentes de IA (MCP)» → marca «Dejar que Claude y otras apps con MCP lean mis
+   reuniones». Debajo salen los bloques para copiar, ya con las rutas de tu equipo (y «Copiar»).
+2. **Claude Desktop**: en los ajustes de la app (no los de tu cuenta; en Mac, menú Claude → Settings…), Developer →
+   Edit Config, que abre `claude_desktop_config.json`. Pega el bloque (si ya tienes otros servidores, añade solo
+   `"tenca"` dentro de `"mcpServers"`), guarda, y cierra Claude Desktop del todo antes de volver a abrirlo. El bloque
+   tiene esta forma:
+
+   ```json
+   {
+     "mcpServers": {
+       "tenca": {
+         "command": "<el Python de Tenca>",
+         "args": ["<la carpeta de Tenca>/_app/mcp_tenca.py"]
+       }
+     }
+   }
+   ```
+
+   En Windows, el Python es el `python.exe` que eligió el instalador (su ruta está en `_app\python.txt`; no
+   `pythonw.exe`, que no tiene entrada ni salida estándar) y la carpeta, `%USERPROFILE%\Tenca`. En Mac,
+   `~/Library/Application Support/Tenca/venv/bin/python3` y `~/Tenca`, con tu carpeta de usuario escrita entera: ese
+   fichero no entiende `~`. Por eso es más fácil copiarlo de Ajustes.
+3. **Claude Code**: en una terminal, una vez (`--scope user`: vale en todas tus carpetas):
+
+   ```
+   claude mcp add --scope user tenca -- "<el Python de Tenca>" "<la carpeta de Tenca>/_app/mcp_tenca.py"
+   ```
+
+   Dentro de Claude Code, `/mcp` lo enseña conectado.
+4. **Otra app con MCP**: es un servidor *stdio* (la app lo lanza como un programa y le habla por la entrada y la
+   salida estándar): el programa y los argumentos son los mismos.
+
+Si Claude Desktop no lo enseña, su registro `mcp-server-tenca.log` (en `~/Library/Logs/Claude` o en
+`%APPDATA%\Claude\logs`) dice por qué; la primera línea de Tenca dice qué carpeta de datos lee y si el ajuste está
+apagado.
+
+Lo que puede pedir la app de IA (cinco herramientas, todas de lectura):
+
+- `list_meetings`: tus reuniones, de la más nueva a la más antigua, con filtros por proyecto, workstream, carpeta,
+  fechas y texto.
+- `search_meetings`: busca en todas las transcripciones, resúmenes, notas y títulos (todas las palabras en la misma
+  línea, sin mayúsculas ni tildes) y devuelve las líneas que coinciden con su minuto.
+- `get_meeting`: una reunión, con título, fecha, duración, proyecto, participantes confirmados, el resumen con IA,
+  tus notas, y las decisiones y próximos pasos sacados del resumen.
+- `get_transcript`: la transcripción, un párrafo por turno con su minuto y quién habla (si usas «Quién habla»), por
+  páginas si es larga.
+- `list_projects`: los proyectos y workstreams de tus reuniones y las carpetas principales, con cuántas reuniones
+  tiene cada uno.
+
+Cómo protege tus reuniones:
+
+- **Nada escucha en la red.** La app de IA lanza el servidor como un programa más, con tu usuario, y le habla por la
+  entrada y la salida estándar. Sin puerto ni socket no hay nada a lo que otro programa se pueda conectar, así que
+  tampoco hace falta un token. Solo lo arrancan las apps que tú configuras.
+- **Se apaga al momento.** El ajuste se lee en cada llamada: al desmarcarlo, la siguiente ya no lee nada, aunque la app
+  de IA siga abierta.
+- **Solo lectura.** No puede cambiar, mover ni borrar nada, ni darle a la app de IA el audio, tus claves o las huellas
+  de voz. Lo único que escribe es su registro de accesos.
+- **Lee lo mismo que ves.** Lo que mandaste a la papelera ya no está. Las carpetas que marques en «Carpetas que no
+  ven» no salen en ninguna lista ni búsqueda, tampoco las de dentro (y siguen excluidas si las renombras o mueves). Los
+  participantes que sugirieron Outlook o Teams y no has confirmado no salen, como en el resumen con IA.
+- **No sale de tus carpetas.** Solo lee dentro de la carpeta de Tenca y de las vinculadas: una reunión se pide por el
+  identificador que dio una lista o una búsqueda, y un enlace que apunte fuera no se sigue.
+- **Sabes quién leyó qué.** «Últimos accesos» dice qué app, cuándo, con qué herramienta y qué reunión (nunca el texto
+  leído). Está en `mcp-accesos.jsonl`, en la carpeta de datos.
+- **Ojo:** lo que la app de IA lee se lo manda a su modelo, normalmente en la nube (con Claude, a Anthropic, con la
+  cuenta y los términos con los que uses Claude), igual que si pegaras tú la transcripción en el chat. Antes de
+  conectarlo a reuniones de trabajo, confirma que lo permiten la política de tu empresa y el acuerdo con tu cliente.
+- El límite de verdad es tu usuario del sistema: cualquier programa que ejecutes con tu usuario ya puede leer la
+  carpeta de Tenca. El servidor no le da acceso a nadie que no lo tuviera.
+
+En Mac, si una carpeta vinculada está en Documentos, Escritorio o Descargas, macOS puede preguntar la primera vez si
+Claude puede acceder a esa carpeta: es el permiso de esa app, no de Tenca.
+
 ## Desarrollo
 
 El servidor es Python 3.10–3.13 con la librería estándar más `faster-whisper`, `soundcard`, `requests` y `truststore`
@@ -558,6 +644,22 @@ conviene que no pase por el proxy del sistema:
 ```
 curl --noproxy '*' -H "X-Chuleta-Token: $(cat /tmp/notas-datos/sesion.token)" http://127.0.0.1:8766/api/ping
 ```
+
+### Servidor MCP
+
+`_app/mcp_tenca.py` es el servidor MCP: JSON-RPC 2.0 por stdio, un mensaje por línea, solo con la biblioteca estándar
+y el código de la app (lee el disco con `biblioteca.scan`, como el panel, así que funciona con Tenca cerrada). Habla
+las dos épocas del protocolo: la de 2026-07-28 (sin sesión: `server/discover` y la versión en el `_meta` de cada
+petición) y la anterior, con `initialize` (2024-11-05 a 2025-11-25). Lee `settings.json` tal cual, sin descifrar
+nada; solo descifra `voces.json` para sacar los nombres de quién habla, y si no puede, salen «Persona N». Para probarlo
+a mano con una carpeta de datos de prueba:
+
+```
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | python3 _app/mcp_tenca.py --datos /tmp/notas-datos
+```
+
+Lo que imprime el servidor va a stderr; por stdout solo sale el protocolo. `tests/test_mcp.py` cubre el protocolo,
+las herramientas, el apagado, las rutas que salen de las carpetas y el proceso de verdad por stdio.
 
 ### Tests
 

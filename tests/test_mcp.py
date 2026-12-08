@@ -1,0 +1,589 @@
+# -*- coding: utf-8 -*-
+"""El servidor MCP de solo lectura (_app/mcp_tenca.py): el protocolo en sus dos épocas (initialize y la de
+2026-07-28, sin sesión), las cinco herramientas con sus filtros, el apagado de serie (y que apagarlo corta al
+momento), que nada sale de las carpetas de la app (rutas con «..», absolutas, enlaces), que no escribe nada en las
+reuniones, el ajuste en la app (/api/mcp) y el servidor de verdad como subproceso, hablando por stdio."""
+import hashlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from support import APP, TempTree, server, srt_text, wav_bytes
+
+import mcp_tenca  # noqa: E402  (support ya ha puesto _app en sys.path)
+
+MODERNA = "2026-07-28"
+META = "io.modelcontextprotocol/"
+
+
+def peticion(mid, metodo, params=None, moderna=False):
+    msg = {"jsonrpc": "2.0", "id": mid, "method": metodo}
+    if params is not None or moderna:
+        msg["params"] = dict(params or {})
+    if moderna:
+        msg["params"]["_meta"] = {META + "protocolVersion": MODERNA, META + "clientCapabilities": {},
+                                  META + "clientInfo": {"name": "cliente-moderno", "version": "1"}}
+    return msg
+
+
+def llamada(mid, herramienta, args=None, moderna=False):
+    return peticion(mid, "tools/call", {"name": herramienta, "arguments": args or {}}, moderna)
+
+
+def texto(resp):
+    """(isError, lo que dice): el JSON de una herramienta ya leído, o el texto del error."""
+    r = resp["result"]
+    t = r["content"][0]["text"]
+    return r["isError"], (t if r["isError"] else json.loads(t))
+
+
+class ProtocoloTests(unittest.TestCase):
+    """Sin reuniones: lo que contesta el servidor a cada mensaje."""
+
+    def setUp(self):
+        self.s = mcp_tenca.Servidor(version="2026-12-08 · abc1234")
+
+    def test_initialize_de_la_epoca_anterior(self):
+        r = self.s.manejar(peticion(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                      "clientInfo": {"name": "Claude Code", "version": "2"}}))
+        res = r["result"]
+        self.assertEqual(res["protocolVersion"], "2025-06-18")  # una que conoce: la misma
+        self.assertEqual(res["serverInfo"], {"name": "tenca", "title": "Tenca", "version": "2026-12-08 · abc1234"})
+        self.assertEqual(res["capabilities"], {"tools": {"listChanged": False}})
+        self.assertIn("read-only", res["instructions"].lower())
+        self.assertEqual(self.s.cliente, "Claude Code")
+        r = self.s.manejar(peticion(2, "initialize", {"protocolVersion": "1999-01-01"}))
+        self.assertEqual(r["result"]["protocolVersion"], "2025-11-25")  # una que no: la más nueva de esa época
+        self.assertEqual(self.s.manejar(peticion(3, "ping")), {"jsonrpc": "2.0", "id": 3, "result": {}})
+
+    def test_discover_y_peticiones_modernas(self):
+        r = self.s.manejar(peticion("d", "server/discover", moderna=True))["result"]
+        self.assertEqual(r["resultType"], "complete")
+        self.assertEqual(r["supportedVersions"][0], MODERNA)
+        self.assertIn("2025-11-25", r["supportedVersions"])  # dual: también la de initialize
+        self.assertEqual(r["capabilities"], {"tools": {}})
+        self.assertEqual(r["_meta"][META + "serverInfo"]["name"], "tenca")
+        self.assertEqual((r["ttlMs"], r["cacheScope"]), (0, "private"))
+        lista = self.s.manejar(peticion(2, "tools/list", moderna=True))["result"]
+        self.assertEqual((lista["resultType"], lista["cacheScope"]), ("complete", "private"))
+        self.assertEqual(self.s.cliente, "cliente-moderno")
+
+    def test_version_moderna_que_no_conoce(self):
+        msg = peticion(1, "tools/list", moderna=True)
+        msg["params"]["_meta"][META + "protocolVersion"] = "2031-01-01"
+        e = self.s.manejar(msg)["error"]
+        self.assertEqual(e["code"], -32022)  # UnsupportedProtocolVersionError: el cliente reintenta con otra
+        self.assertEqual(e["data"]["requested"], "2031-01-01")
+        self.assertIn(MODERNA, e["data"]["supported"])
+        msg["params"]["_meta"][META + "protocolVersion"] = MODERNA
+        del msg["params"]["_meta"][META + "clientCapabilities"]
+        self.assertEqual(self.s.manejar(msg)["error"]["code"], -32602)  # falta un campo obligatorio
+
+    def test_lista_de_herramientas(self):
+        a = self.s.manejar(peticion(1, "tools/list"))["result"]["tools"]
+        b = self.s.manejar(peticion(2, "tools/list", moderna=True))["result"]["tools"]
+        self.assertEqual(a, b)
+        nombres = [t["name"] for t in a]
+        self.assertEqual(nombres, sorted(nombres))  # orden fijo (la especificación lo pide para la caché)
+        self.assertEqual(set(nombres), {"list_projects", "list_meetings", "search_meetings", "get_meeting",
+                                        "get_transcript"})
+        for t in a:
+            self.assertTrue(t["annotations"]["readOnlyHint"], t["name"])
+            self.assertFalse(t["annotations"]["destructiveHint"], t["name"])
+            self.assertEqual(t["inputSchema"]["type"], "object")
+            self.assertTrue(t["description"])
+        self.assertNotIn("audio", " ".join(nombres))
+
+    def test_mensajes_raros(self):
+        self.assertEqual(self.s.manejar(peticion(1, "resources/list"))["error"]["code"], -32601)
+        self.assertEqual(self.s.manejar(peticion(1, "logging/setLevel", {"level": "info"}))["error"]["code"], -32601)
+        self.assertIsNone(self.s.manejar({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+        self.assertIsNone(self.s.manejar({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                                          "params": {"requestId": 3}}))
+        self.assertIsNone(self.s.manejar({"jsonrpc": "2.0", "id": 9, "result": {}}))  # una respuesta del cliente
+        self.assertEqual(self.s.manejar({"jsonrpc": "1.0", "id": 1, "method": "ping"})["error"]["code"], -32600)
+        self.assertEqual(self.s.manejar([1, 2])["error"]["code"], -32600)
+        self.assertEqual(self.s.manejar({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": []})
+                         ["error"]["code"], -32602)
+
+    def test_herramienta_que_no_existe_o_argumentos_malos(self):
+        r = self.s.manejar(llamada(1, "delete_meeting"))
+        self.assertEqual(r["error"]["code"], -32602)  # error de protocolo (especificación de tools)
+        r = self.s.manejar(peticion(2, "tools/call", {"name": "list_meetings", "arguments": [1]}))
+        self.assertEqual(r["error"]["code"], -32602)
+
+    def test_servir_una_linea_por_mensaje(self):
+        entrada = io.BytesIO(b"\n".join([
+            json.dumps(peticion(1, "initialize", {"protocolVersion": "2025-11-25"})).encode("utf-8"),
+            b"",
+            b"{esto no es json",
+            json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode("utf-8"),
+            json.dumps([peticion(2, "ping"), peticion(3, "tools/list")]).encode("utf-8"),
+            "\ufeff".encode("utf-8") + json.dumps(peticion(4, "ping")).encode("utf-8"),
+        ]) + b"\n")
+        salida = io.BytesIO()
+        mcp_tenca.servir(entrada, salida, self.s)
+        lineas = salida.getvalue().decode("utf-8").split("\n")
+        self.assertEqual(lineas[-1], "")  # cada mensaje acaba en \n y ninguno lleva un \n dentro
+        msgs = [json.loads(l) for l in lineas[:-1]]
+        self.assertEqual([m.get("id") for m in msgs], [1, None, 2, 3, 4])
+        self.assertEqual(msgs[1]["error"]["code"], -32700)
+
+
+class _Reuniones(TempTree):
+    """Una biblioteca de prueba: Alfa (con resumen, notas, quién habla y participantes sugeridos sin confirmar), Beta
+    (solo .txt, participantes confirmados) y Privada (excluida para los asistentes)."""
+
+    ALFA = "Alfa/2026-12-01 10-00 Comité de ventas.wav"
+    BETA = "Beta/2026-11-20 09-30 Kickoff.m4a"
+    PRIVADA = "Privada/2026-11-25 12-00 Secreta.wav"
+
+    def setUp(self):
+        super().setUp()
+        self.wav(self.ALFA, seconds=2.0)
+        base = os.path.join(self.root, os.path.splitext(self.ALFA)[0])
+        segs = [(1, 4, "Hola, empezamos con el presupuesto del tercer trimestre."),
+                (5, 9, "Ana lleva la propuesta a dirección el lunes."),
+                (10, 14, "Perfecto, yo reviso el margen."),
+                (15, 18, "Y el presupuesto de marketing lo vemos el jueves.")]
+        self.write(self.ALFA[:-4] + ".srt", srt_text(segs))
+        self.write(self.ALFA[:-4] + ".md", "---\ntitulo: Comité de ventas\nproyecto: Alfa\nworkstream: Ventas\n"
+                                           "etiquetas: [presupuesto, q3]\nparticipantes: Ana Pérez, Luis Gómez "
+                                           "(sugeridos por Outlook, sin confirmar)\n---\n\nMis notas: revisar el "
+                                           "margen bruto.\n")
+        self.write(self.ALFA[:-4] + ".resumen.md", "---\nmodelo: x\nproveedor: y\n---\n\n## Resumen\nSe revisa el "
+                                                   "presupuesto del Q3.\n\n## Decisiones\n- Subir el precio un 5 %"
+                                                   "\n\n## Próximos pasos\n- Ana: propuesta a dirección el lunes\n"
+                                                   "- Revisar el margen\n")
+        with open(base + ".hablantes.json", "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "tramos": [{"inicio": 0.5, "fin": 9.5, "h": "h1"},
+                                                {"inicio": 9.6, "fin": 14.5, "h": "h2"},
+                                                {"inicio": 14.6, "fin": 19, "h": "h3"}],
+                       "hablantes": {"h1": {"persona": "p-ana"}, "h2": {"persona": "p-yo"}, "h3": {}}}, f)
+        with open(os.path.join(self.data_dir, "voces.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "personas": [{"id": "p-ana", "nombre": "Ana Pérez", "huellas": [[0.1, 0.2]]},
+                                                  {"id": "p-yo", "nombre": "Laura", "es_usuario": True}]}, f)
+        p = os.path.join(self.root, self.BETA)
+        os.makedirs(os.path.dirname(p))
+        with open(p, "wb") as f:
+            f.write(b"\0" * 64)
+        self.write(self.BETA[:-4] + ".txt", "Arranque del proyecto Beta.\nEl presupuesto queda aprobado.\n")
+        self.write(self.BETA[:-4] + ".md", "---\nproyecto: Beta\nparticipantes: Elena, Jorge\n---\n")
+        self.wav(self.PRIVADA, seconds=0.2)
+        self.wav("Privada/Sub/2026-11-26 12-00 Otra secreta.wav", seconds=0.2)  # las de dentro, también fuera
+        self.write(self.PRIVADA[:-4] + ".srt", srt_text([(0, 3, "El presupuesto secreto de la fusión.")]))
+        self.ajustes({"mcp_activado": True, "mcp_excluidas": ["Privada"]})
+        self.s = mcp_tenca.Servidor(version="prueba")
+        self.s.manejar(peticion(0, "initialize", {"protocolVersion": "2025-11-25",
+                                                  "clientInfo": {"name": "Claude Desktop"}}))
+
+    def ajustes(self, d):
+        with open(os.path.join(self.data_dir, "settings.json"), "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        self.s = getattr(self, "s", None)
+        if self.s:
+            self.s.lib.at = 0  # sin esperar a que caduque el escaneo
+
+    def usar(self, herramienta, args=None, moderna=False):
+        return texto(self.s.manejar(llamada(1, herramienta, args, moderna)))
+
+
+class HerramientasTests(_Reuniones):
+    def test_list_meetings_y_filtros(self):
+        err, r = self.usar("list_meetings")
+        self.assertFalse(err)
+        self.assertEqual([m["id"] for m in r["meetings"]], [self.ALFA, self.BETA])  # la más nueva primero
+        self.assertEqual(r["total"], 2)  # Privada no: está excluida
+        alfa = r["meetings"][0]
+        self.assertEqual((alfa["title"], alfa["date"], alfa["project"], alfa["workstream"], alfa["folder"]),
+                         ("Comité de ventas", "2026-12-01T10:00:00", "Alfa", "Ventas", "Alfa"))
+        self.assertEqual(alfa["tags"], ["presupuesto", "q3"])
+        self.assertEqual(alfa["duration"], "0:00:02")  # de la cabecera del WAV, sin leer el audio
+        self.assertIsNone(r["meetings"][1]["duration"])  # un .m4a sin la caché de la app: no se decodifica
+        self.assertIsNone(alfa["participants"])  # sugeridos por Outlook sin confirmar: no salen
+        self.assertTrue(alfa["has_transcript"] and alfa["has_summary"] and alfa["has_notes"])
+        self.assertFalse([k for m in r["meetings"] for k in m if k.startswith("_")])  # nada interno
+        self.assertEqual(r["meetings"][1]["participants"], "Elena, Jorge")
+        ids = lambda a: [m["id"] for m in self.usar("list_meetings", a)[1]["meetings"]]  # noqa: E731
+        self.assertEqual(ids({"project": "alfa"}), [self.ALFA])  # sin mayúsculas ni tildes
+        self.assertEqual(ids({"project": "Alfa", "workstream": "ventas"}), [self.ALFA])
+        self.assertEqual(ids({"workstream": "Otra"}), [])
+        self.assertEqual(ids({"date_from": "2026-11-21"}), [self.ALFA])
+        self.assertEqual(ids({"date_to": "2026-11-30"}), [self.BETA])
+        self.assertEqual(ids({"folder": "Beta"}), [self.BETA])
+        self.assertEqual(ids({"text": "comite ventas"}), [self.ALFA])
+        self.assertEqual(ids({"text": "jorge"}), [self.BETA])
+        self.assertEqual(ids({"text": "Luis"}), [])  # un participante sin confirmar tampoco se busca
+        r = self.usar("list_meetings", {"limit": 1})[1]
+        self.assertEqual((len(r["meetings"]), r["next_offset"]), (1, 1))
+        r = self.usar("list_meetings", {"limit": 1, "offset": 1})[1]
+        self.assertEqual(([m["id"] for m in r["meetings"]], r["next_offset"]), ([self.BETA], None))
+        err, msg = self.usar("list_meetings", {"date_from": "1 de diciembre"})
+        self.assertTrue(err)
+        self.assertIn("2026-12-31", msg)  # dice cómo tiene que ser: el modelo puede corregirlo
+        err, msg = self.usar("list_meetings", {"limit": "muchas"})
+        self.assertTrue(err)
+
+    def test_excluida_sin_mayusculas_y_con_subcarpetas(self):
+        for folder, excl, sale in (("Privada", ["Privada"], True), ("Privada/Sub", ["Privada"], True),
+                                   ("privada/sub/x", ["Privada/"], True), ("Privadas", ["Privada"], False),
+                                   ("Otra/Privada", ["Privada"], False), (":ab12cd/Clientes", [":ab12cd"], True),
+                                   ("Alfa", [], False), ("", ["Alfa"], False)):
+            self.assertEqual(mcp_tenca.excluida(folder, excl), sale, (folder, excl))
+
+    def test_list_projects(self):
+        err, r = self.usar("list_projects")
+        self.assertFalse(err)
+        self.assertEqual([p["name"] for p in r["projects"]], ["Alfa", "Beta"])
+        self.assertEqual(r["projects"][0]["workstreams"], [{"name": "Ventas", "meetings": 1}])
+        self.assertEqual([c["folder"] for c in r["folders"]], ["Alfa", "Beta"])
+        self.assertEqual(r["meetings_total"], 2)
+
+    def test_get_meeting(self):
+        err, r = self.usar("get_meeting", {"meeting_id": self.ALFA})
+        self.assertFalse(err)
+        self.assertTrue(r["summary"].startswith("## Resumen\nSe revisa el presupuesto"))
+        self.assertNotIn("modelo:", r["summary"])  # sin la cabecera técnica
+        self.assertEqual(r["decisions"], ["Subir el precio un 5 %"])
+        self.assertEqual(r["next_steps"], ["Ana: propuesta a dirección el lunes", "Revisar el margen"])
+        self.assertEqual(r["notes"], "Mis notas: revisar el margen bruto.")
+        self.assertIsNone(r["participants"])
+        self.assertNotIn("Luis", json.dumps(r, ensure_ascii=False))
+        self.assertGreater(r["transcript_chars"], 100)
+        self.assertNotIn("huellas", json.dumps(r))
+        err, r = self.usar("get_meeting", {"meeting_id": self.BETA}, moderna=True)
+        self.assertFalse(err)
+        self.assertIsNone(r["summary"])
+        self.assertEqual(r["participants"], "Elena, Jorge")
+
+    def test_get_transcript_con_quien_habla_y_por_paginas(self):
+        err, r = self.usar("get_transcript", {"meeting_id": self.ALFA})
+        self.assertFalse(err)
+        lineas = r["text"].strip().split("\n")
+        self.assertEqual(lineas[0], "[0:00:01] Ana Pérez: Hola, empezamos con el presupuesto del tercer trimestre. "
+                                    "Ana lleva la propuesta a dirección el lunes.")  # un párrafo por turno
+        self.assertEqual(lineas[1], "[0:00:10] Laura: Perfecto, yo reviso el margen.")  # el usuario, con su nombre
+        self.assertEqual(lineas[2], "[0:00:15] Persona 3: Y el presupuesto de marketing lo vemos el jueves.")
+        self.assertIsNone(r["next_offset"])
+        err, r = self.usar("get_transcript", {"meeting_id": self.BETA})
+        # el .txt: sin tiempos
+        self.assertEqual(r["text"], "Arranque del proyecto Beta.\nEl presupuesto queda aprobado.\n")
+        # una larga, por páginas: juntas dan el texto entero y ninguna corta un párrafo
+        segs = [(i * 10, i * 10 + 9, f"Frase número {i} " + "con bastante texto " * 6) for i in range(200)]
+        self.write(self.BETA[:-4] + ".srt", srt_text(segs))
+        entero = self.usar("get_transcript", {"meeting_id": self.BETA, "max_chars": 60000})[1]
+        self.assertGreater(entero["total_chars"], 20000)
+        trozos, off = [], 0
+        while off is not None:
+            p = self.usar("get_transcript", {"meeting_id": self.BETA, "offset": off, "max_chars": 5000})[1]
+            self.assertLessEqual(len(p["text"]), 5000)
+            self.assertTrue(p["text"].endswith("\n"))
+            trozos.append(p["text"])
+            off = p["next_offset"]
+        self.assertEqual("".join(trozos), entero["text"])
+        self.assertGreater(len(trozos), 4)
+
+    def test_voces_ilegibles_sin_nombres_y_se_reintenta(self):
+        """voces.json cifrado en otro equipo (o el Llavero que no contesta): «Persona N» y «Yo», sin fallar; cuando se
+        puede leer, los nombres, sin esperar a que cambie el fichero."""
+        mcp_tenca._VOCES.update(clave=None)
+        with mock.patch("common.unprotect", side_effect=OSError("no se puede descifrar")):
+            with open(os.path.join(self.data_dir, "voces.json"), "w", encoding="utf-8") as f:
+                f.write("dpapi:AAAA")
+            t = self.usar("get_transcript", {"meeting_id": self.ALFA})[1]["text"]
+            self.assertTrue(t.startswith("[0:00:01] Persona 1: Hola"), t)
+            self.assertNotIn("Ana Pérez:", t)
+        with mock.patch("common.unprotect", return_value=json.dumps(
+                {"personas": [{"id": "p-ana", "nombre": "Ana Pérez"}]}).encode("utf-8")):
+            t = self.usar("get_transcript", {"meeting_id": self.ALFA})[1]["text"]
+            self.assertTrue(t.startswith("[0:00:01] Ana Pérez: Hola"), t)
+        mcp_tenca._VOCES.update(clave=None)
+
+    def test_search_meetings(self):
+        err, r = self.usar("search_meetings", {"query": "presupuesto"})
+        self.assertFalse(err)
+        self.assertEqual([x["id"] for x in r["results"]], [self.ALFA, self.BETA])  # Privada no, aunque lo diga
+        alfa = r["results"][0]
+        donde = {(h["where"], h["time"]) for h in alfa["hits"]}
+        self.assertIn(("transcript", "0:00:01"), donde)
+        self.assertIn(("summary", None), donde)
+        self.assertNotIn("secreto", json.dumps(r, ensure_ascii=False))
+        r = self.usar("search_meetings", {"query": "margen bruto"})[1]
+        self.assertEqual([(x["id"], x["hits"][0]["where"]) for x in r["results"]], [(self.ALFA, "notes")])
+        self.assertEqual(self.usar("search_meetings", {"query": "Luis Gómez"})[1]["results"], [])  # sin confirmar
+        self.assertEqual(self.usar("search_meetings", {"query": "fusión"})[1]["results"], [])  # excluida
+        r = self.usar("search_meetings", {"query": "presupuesto", "project": "Beta"})[1]
+        self.assertEqual([x["id"] for x in r["results"]], [self.BETA])
+        self.assertTrue(self.usar("search_meetings", {"query": "a"})[0])
+
+    def test_secciones_del_resumen(self):
+        """El formato del resumen de la app (engines): casillas en los próximos pasos y «Ninguna clara»."""
+        r = mcp_tenca.secciones("## Resumen\nAlgo.\n\n## Decisiones\nNinguna clara\n\n## Próximos pasos\n"
+                                "- [ ] Ana: propuesta — lunes [00:05]\n- [x] Luis: margen [01:10]\n\n"
+                                "## Participantes\n- Ana (ventas)\n")
+        self.assertEqual(r, {"decisions": [], "next_steps": ["Ana: propuesta — lunes [00:05]", "Luis: margen [01:10]"]})
+        r = mcp_tenca.secciones("**Decisions:**\n1. Ship it\n\n### Next steps\n* None\n")
+        self.assertEqual(r, {"decisions": ["Ship it"], "next_steps": []})
+        self.assertEqual(mcp_tenca.secciones(None), {})
+
+    def test_audio_en_la_papelera_sigue_siendo_reunion(self):
+        """Una reunión cuyo audio ya se mandó a la papelera (conservar.py) conserva sus textos: se lee igual."""
+        os.remove(os.path.join(self.root, self.ALFA))
+        self.write(self.ALFA[:-4] + ".audio.json", json.dumps({"fase": "borrado", "ext": ".wav",
+                                                               "duracion_s": 1800, "borrado": "2026-12-04T10:00"}))
+        self.s.lib.at = 0
+        r = self.usar("get_meeting", {"meeting_id": self.ALFA})[1]
+        self.assertTrue(r["audio_deleted"])
+        self.assertEqual(r["duration"], "0:30:00")
+        self.assertEqual(r["decisions"], ["Subir el precio un 5 %"])
+
+
+class SeguridadTests(_Reuniones):
+    def test_apagado_de_serie(self):
+        self.assertIs(server.DEFAULT_SETTINGS["mcp_activado"], False)
+        self.assertEqual(server.DEFAULT_SETTINGS["mcp_excluidas"], [])
+        self.ajustes({})  # una instalación sin tocar nada
+        with mock.patch.object(mcp_tenca.biblioteca, "scan", side_effect=AssertionError("ha mirado el disco")):
+            for h, a in (("list_meetings", {}), ("get_meeting", {"meeting_id": self.ALFA}),
+                         ("search_meetings", {"query": "presupuesto"}), ("list_projects", {})):
+                err, msg = self.usar(h, a)
+                self.assertTrue(err, h)
+                self.assertIn("turned off", msg)
+        self.assertFalse(os.path.exists(os.path.join(self.data_dir, mcp_tenca.REGISTRO)))  # ni un acceso
+        # tools/list sí: la app de IA enseña qué podría hacer, y la llamada dice cómo encenderlo
+        self.assertEqual(len(self.s.manejar(peticion(5, "tools/list"))["result"]["tools"]), 5)
+        self.ajustes({"mcp_activado": "true"})  # solo True de verdad enciende
+        self.assertTrue(self.usar("list_meetings")[0])
+
+    def test_apagarlo_corta_al_momento(self):
+        self.assertFalse(self.usar("list_meetings")[0])
+        self.ajustes({"mcp_activado": False})  # sin reiniciar el proceso ni esperar a la caché
+        err, msg = self.usar("get_transcript", {"meeting_id": self.ALFA})
+        self.assertTrue(err)
+        self.assertIn("turned off", msg)
+
+    def test_solo_ids_de_la_biblioteca(self):
+        fuera = os.path.join(self.tmp, "fuera.srt")
+        with open(fuera, "w", encoding="utf-8") as f:
+            f.write("1\n00:00:00,000 --> 00:00:01,000\nCONTRASEÑA DEL BANCO\n")
+        for mid in ("../fuera.wav", "Alfa/../../fuera.wav", fuera[:-4] + ".wav", "/etc/passwd", "C:\\Windows\\win.ini",
+                    ":zzzzzz/a.wav", self.PRIVADA, "Privada", "Alfa", self.ALFA[:-4] + ".srt", "", "   "):
+            for h in ("get_meeting", "get_transcript"):
+                err, msg = self.usar(h, {"meeting_id": mid})
+                self.assertTrue(err, (h, mid))
+                self.assertNotIn("CONTRASEÑA", msg)
+        self.assertTrue(self.usar("get_meeting", {"meeting_id": 42})[0])
+        self.assertTrue(self.usar("get_meeting", {})[0])
+
+    def _enlace(self, destino, enlace):
+        try:
+            os.symlink(destino, enlace, target_is_directory=os.path.isdir(destino))
+        except (OSError, NotImplementedError) as e:  # Windows sin el modo de desarrollador
+            self.skipTest(f"sin enlaces simbólicos aquí ({e.__class__.__name__})")
+
+    def test_enlaces_que_salen_de_la_carpeta(self):
+        secreto = os.path.join(self.tmp, "secreto")
+        os.makedirs(secreto)
+        with open(os.path.join(secreto, "notas.srt"), "w", encoding="utf-8") as f:
+            f.write("1\n00:00:00,000 --> 00:00:01,000\nCONTRASEÑA DEL BANCO\n")
+        with open(os.path.join(secreto, "2026-12-03 10-00 Otra.wav"), "wb") as f:
+            f.write(wav_bytes(0.1))
+        with open(os.path.join(secreto, "2026-12-03 10-00 Otra.srt"), "w", encoding="utf-8") as f:
+            f.write("1\n00:00:00,000 --> 00:00:01,000\nCONTRASEÑA DEL BANCO\n")
+        # la transcripción de una reunión de verdad, cambiada por un enlace a un fichero de fuera
+        srt = os.path.join(self.root, self.ALFA[:-4] + ".srt")
+        os.remove(srt)
+        self._enlace(os.path.join(secreto, "notas.srt"), srt)
+        # y una carpeta entera enlazada desde dentro
+        self._enlace(secreto, os.path.join(self.root, "Atajo"))
+        self.s.lib.at = 0
+        ids = [m["id"] for m in self.usar("list_meetings")[1]["meetings"]]
+        self.assertNotIn("Atajo/2026-12-03 10-00 Otra.wav", ids)  # el escaneo no entra en carpetas enlazadas
+        err, msg = self.usar("get_transcript", {"meeting_id": self.ALFA})
+        self.assertTrue(err)
+        self.assertIn("outside", msg)
+        self.assertNotIn("CONTRASEÑA", msg)
+        r = self.usar("search_meetings", {"query": "contraseña"})[1]
+        self.assertEqual(r["results"], [])
+        self.assertNotIn("CONTRASEÑA", json.dumps(self.usar("get_meeting", {"meeting_id": self.ALFA})))
+
+    def test_carpeta_vinculada(self):
+        fuera = os.path.join(self.tmp, "OneDrive Proyecto")
+        os.makedirs(fuera)
+        with open(os.path.join(fuera, "2026-12-05 16-00 Cliente.wav"), "wb") as f:
+            f.write(wav_bytes(0.1))
+        with open(os.path.join(fuera, "2026-12-05 16-00 Cliente.txt"), "w", encoding="utf-8") as f:
+            f.write("Reunión con el cliente.\n")
+        self.ajustes({"mcp_activado": True, "links": [{"path": fuera, "name": "Proyecto Gamma"}]})
+        m = self.usar("list_meetings", {"folder": "Proyecto Gamma"})[1]["meetings"]
+        self.assertEqual(len(m), 1)
+        self.assertTrue(m[0]["id"].startswith(":"))
+        self.assertEqual(m[0]["folder"], "Proyecto Gamma")
+        self.assertEqual(self.usar("get_transcript", {"meeting_id": m[0]["id"]})[1]["text"],
+                         "Reunión con el cliente.\n")
+        self.ajustes({"mcp_activado": True, "links": [{"path": fuera, "name": "Proyecto Gamma"}],
+                      "mcp_excluidas": [m[0]["folder_id"]]})
+        self.assertEqual(self.usar("list_meetings", {"folder": "Proyecto Gamma"})[1]["meetings"], [])
+
+    def test_no_escribe_nada_en_las_reuniones(self):
+        def foto(base):
+            out = {}
+            for d, _, fs in os.walk(base):
+                for n in fs:
+                    p = os.path.join(d, n)
+                    with open(p, "rb") as f:
+                        out[os.path.relpath(p, base)] = (os.stat(p).st_mtime_ns, hashlib.sha256(f.read()).hexdigest())
+            return out
+        antes, datos = foto(self.root), foto(self.data_dir)
+        for h, a in (("list_projects", {}), ("list_meetings", {}), ("search_meetings", {"query": "presupuesto"}),
+                     ("get_meeting", {"meeting_id": self.ALFA}), ("get_transcript", {"meeting_id": self.ALFA}),
+                     ("get_meeting", {"meeting_id": self.BETA})):
+            self.assertFalse(self.usar(h, a)[0], h)
+        self.assertEqual(foto(self.root), antes)
+        despues = foto(self.data_dir)
+        self.assertEqual(set(despues) - set(datos), {mcp_tenca.REGISTRO})  # solo su registro de accesos
+        self.assertEqual({k: v for k, v in despues.items() if k in datos}, datos)
+
+    def test_registro_de_accesos(self):
+        self.usar("get_meeting", {"meeting_id": self.ALFA})
+        self.usar("search_meetings", {"query": "presupuesto"})
+        self.usar("get_meeting", {"meeting_id": "../x.wav"})
+        ult = mcp_tenca.ultimos_accesos(self.data_dir)
+        self.assertEqual([(a["herramienta"], a["ok"]) for a in ult],
+                         [("get_meeting", False), ("search_meetings", True), ("get_meeting", True)])
+        self.assertEqual(ult[2]["reunion"], self.ALFA)
+        self.assertEqual(ult[2]["cliente"], "Claude Desktop")
+        self.assertEqual(ult[1]["busqueda"], "presupuesto")
+        with open(os.path.join(self.data_dir, mcp_tenca.REGISTRO), encoding="utf-8") as f:
+            crudo = f.read()
+        self.assertNotIn("dirección", crudo)  # qué se leyó, nunca el texto leído
+        with mock.patch.object(mcp_tenca, "REGISTRO_MAX", 600):  # crece hasta el tope y se queda con lo último
+            for _ in range(30):
+                self.usar("list_projects")
+        tam = os.path.getsize(os.path.join(self.data_dir, mcp_tenca.REGISTRO))
+        self.assertLess(tam, 800)
+        self.assertEqual(mcp_tenca.ultimos_accesos(self.data_dir, 1)[0]["herramienta"], "list_projects")
+
+
+class AjusteEnLaAppTests(_Reuniones):
+    def setUp(self):
+        super().setUp()
+        self.app = server.App.__new__(server.App)
+        self.app.settings = server.Store(os.path.join(self.data_dir, "settings.json"), server.DEFAULT_SETTINGS)
+
+    def test_post_enciende_apaga_y_excluye(self):
+        with mock.patch.object(server, "log"):
+            st = self.app.mcp_ajuste({"activado": False})
+            self.assertIs(self.app.settings.get()["mcp_activado"], False)
+            self.assertFalse(st["activado"])
+            self.assertTrue(self.usar("list_meetings")[0])  # el servidor MCP lo ve al momento
+            self.app.mcp_ajuste({"activado": "sí"})  # solo True de verdad enciende
+            self.assertIs(self.app.settings.get()["mcp_activado"], False)
+            st = self.app.mcp_ajuste({"activado": True, "excluidas": ["Beta/", "Beta", "Privada"]})
+            self.assertEqual(st["excluidas"], ["Beta", "Privada"])
+            self.assertEqual([m["id"] for m in self.usar("list_meetings")[1]["meetings"]], [self.ALFA])
+            for malo in (["../fuera"], "Beta", [3]):
+                with self.assertRaises(server.ApiError):
+                    self.app.mcp_ajuste({"excluidas": malo})
+            self.assertEqual(self.app.settings.get()["mcp_excluidas"], ["Beta", "Privada"])
+            antes = dict(self.app.settings.get())
+            self.app.mcp_ajuste(None)  # el GET: solo lee
+            self.app.mcp_ajuste({"cualquier": 1})
+            self.assertEqual(self.app.settings.get(), antes)
+
+    def test_renombrar_una_carpeta_excluida_la_mantiene_excluida(self):
+        self.app.settings.update(lambda d: d.update(mcp_excluidas=["Privada", "Alfa/Sub"]))
+        self.app._rename_refs("Privada", "Confidencial", folder=True)
+        self.app._rename_refs("Alfa", "Alfa 2026", folder=True)
+        self.assertEqual(self.app.settings.get()["mcp_excluidas"], ["Confidencial", "Alfa 2026/Sub"])
+
+    def test_bloques_para_copiar(self):
+        st = mcp_tenca.estado({"mcp_activado": True}, mcp_tenca.datos_base(), exe="/opt/py/bin/python3")
+        d = json.loads(st["claude_desktop"])
+        self.assertEqual(d["mcpServers"]["tenca"]["command"], "/opt/py/bin/python3")
+        self.assertEqual(d["mcpServers"]["tenca"]["args"], [os.path.join(mcp_tenca.APP_DIR, "mcp_tenca.py")])
+        self.assertTrue(st["claude_code"].startswith('claude mcp add --scope user tenca -- "/opt/py/bin/python3" "'))
+        self.assertTrue(st["activado"])
+        otra = os.path.join(self.tmp, "otros datos")
+        args = json.loads(mcp_tenca.estado({}, otra, exe="py")["claude_desktop"])["mcpServers"]["tenca"]["args"]
+        self.assertEqual(args[1:], ["--datos", os.path.abspath(otra)])  # la app arrancada con --data
+        self.assertIn(f'"--datos" "{os.path.abspath(otra)}"', mcp_tenca.estado({}, otra, exe="py")["claude_code"])
+
+    def test_pythonw_pasa_a_python(self):
+        """La app va con pythonw.exe (sin consola: sin entrada ni salida estándar). La app de IA, con python.exe."""
+        d = os.path.join(self.tmp, "Python312")
+        os.makedirs(d)
+        for n in ("python.exe", "pythonw.exe"):
+            open(os.path.join(d, n), "wb").close()
+        with mock.patch.object(mcp_tenca, "WINDOWS", True):
+            self.assertEqual(mcp_tenca.comando(None, os.path.join(d, "pythonw.exe"))[0], os.path.join(d, "python.exe"))
+            self.assertEqual(mcp_tenca.comando(None, os.path.join(d, "python.exe"))[0], os.path.join(d, "python.exe"))
+        os.remove(os.path.join(d, "python.exe"))
+        with mock.patch.object(mcp_tenca, "WINDOWS", True):  # sin python.exe al lado: el que hay
+            self.assertEqual(mcp_tenca.comando(None, os.path.join(d, "pythonw.exe"))[0], os.path.join(d, "pythonw.exe"))
+
+    def test_rutas_y_config(self):
+        from support import codigo_del_servidor
+        src = codigo_del_servidor()
+        self.assertIn('"/api/mcp": lambda q: a.mcp_ajuste(None),', src)  # GET: solo lee
+        self.assertIn('"/api/mcp": a.mcp_ajuste,', src)
+        self.assertIn('"mcp": mcp_tenca.estado(st, DATA_DIR),', src)
+        with open(os.path.join(APP, "static", "app.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn("${ajMcpHtml()}", js)
+        self.assertIn("bindAjMcp(d);", js)
+
+
+class ProcesoDeVerdadTests(unittest.TestCase):
+    """El servidor como lo lanza una app de IA: `python _app/mcp_tenca.py --datos …`, con una copia de _app en una
+    carpeta «Tenca» con reuniones. Por stdout solo sale el protocolo; al cerrar la entrada, termina."""
+
+    def test_por_stdio(self):
+        tmp = tempfile.mkdtemp(prefix="tenca-mcp-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        root, datos = os.path.join(tmp, "Tenca"), os.path.join(tmp, "datos")
+        shutil.copytree(APP, os.path.join(root, "_app"), ignore=shutil.ignore_patterns("__pycache__"))
+        os.makedirs(os.path.join(root, "Alfa"))
+        os.makedirs(datos)
+        with open(os.path.join(root, "Alfa", "2026-12-01 10-00 Comité.wav"), "wb") as f:
+            f.write(wav_bytes(0.1))
+        with open(os.path.join(root, "Alfa", "2026-12-01 10-00 Comité.srt"), "w", encoding="utf-8") as f:
+            f.write(srt_text([(1, 3, "Cerramos el presupuesto.")]))
+        with open(os.path.join(datos, "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"mcp_activado": True}, f)
+        mensajes = [peticion(1, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
+                                               "clientInfo": {"name": "prueba", "version": "1"}}),
+                    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                    peticion(2, "tools/list"),
+                    llamada(3, "search_meetings", {"query": "presupuesto"}),
+                    peticion(4, "server/discover", moderna=True),
+                    llamada(5, "get_transcript", {"meeting_id": "Alfa/2026-12-01 10-00 Comité.wav"}, moderna=True)]
+        entrada = "".join(json.dumps(m, ensure_ascii=False) + "\n" for m in mensajes).encode("utf-8")
+        env = {k: v for k, v in os.environ.items() if k not in ("CHULETA_DATOS", "PYTHONPATH")}
+        p = subprocess.run([sys.executable, os.path.join(root, "_app", "mcp_tenca.py"), "--datos", datos],
+                           input=entrada, capture_output=True, timeout=120, env=env, cwd=tmp)
+        self.assertEqual(p.returncode, 0, p.stderr.decode("utf-8", "replace")[-2000:])
+        lineas = p.stdout.decode("utf-8").splitlines()
+        resp = [json.loads(l) for l in lineas]  # todo lo de stdout es JSON-RPC
+        self.assertEqual([r["id"] for r in resp], [1, 2, 3, 4, 5])
+        self.assertEqual(resp[0]["result"]["protocolVersion"], "2025-11-25")
+        self.assertEqual(len(resp[1]["result"]["tools"]), 5)
+        err, r = texto(resp[2])
+        self.assertFalse(err, r)
+        self.assertEqual(r["results"][0]["hits"][0]["text"], "Cerramos el presupuesto.")
+        self.assertEqual(resp[3]["result"]["supportedVersions"][0], MODERNA)
+        err, r = texto(resp[4])
+        self.assertEqual(r["text"], "[0:00:01] Cerramos el presupuesto.\n")
+        self.assertIn("mcp_tenca:", p.stderr.decode("utf-8", "replace"))  # lo suyo va a stderr
+        with open(os.path.join(datos, mcp_tenca.REGISTRO), encoding="utf-8") as f:
+            self.assertEqual(len(f.readlines()), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

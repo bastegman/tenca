@@ -201,6 +201,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/aprender": a.aprender_get, "/api/aprender/reglas": a.aprender_reglas,
                   "/api/movil/red": a.movil_red, "/api/movil/estado": a.movil_estado,
                   "/api/inicio-windows": lambda q: {"activado": inicio_windows_leer()},
+                  "/api/mcp": lambda q: a.mcp_ajuste(None),  # el GET solo lee (nada de ?activado=…)
                   "/api/ocultar-captura": lambda q: captura_estado(a.settings.get())}
         try:
             if u.path in routes:
@@ -275,6 +276,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/movil/cerrar": a.movil_cerrar,
                   "/api/version/buscar": a.version_buscar,  # Acerca de: una consulta a GitHub, solo al pulsar
                   "/api/inicio-windows": lambda b: {"activado": inicio_windows_poner(b.get("activado") is True)},
+                  "/api/mcp": a.mcp_ajuste,
                   "/api/ocultar-captura": a.ocultar_captura}
         try:
             u = urlparse(self.path)
