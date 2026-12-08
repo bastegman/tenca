@@ -23,7 +23,7 @@ from listas import (AJUSTES_CAMBIADOS, LIVE_PRESETS, SIN_AUDIO, _decode_list, ch
                     update_perfil)
 from paquete import PKG_ROOT, build_package, desktop_dir
 from recording import RecorderProcess
-from rutas import APP_DIR, DATA_DIR, LINK, safe
+from rutas import APP_DIR, DATA_DIR, LINK, rel_of, safe
 
 
 class Ajustes:
@@ -36,9 +36,19 @@ class Ajustes:
             if excl is not None:
                 if not isinstance(excl, list) or not all(isinstance(x, str) for x in excl):
                     raise ApiError("excluidas: una lista de carpetas")
-                excl = list(dict.fromkeys(x.replace("\\", "/").strip("/") for x in excl if x.strip("/\\")))
+                limpias = []
                 for x in excl:
-                    safe(x)  # una ruta interna de verdad (no sale de las carpetas de la app)
+                    if not x.strip("/\\"):
+                        continue
+                    try:  # la ruta interna de siempre («./Privada» o «A/../Privada» son «Privada»), sin salir de la app
+                        rel = rel_of(safe(x))
+                    except ApiError as e:
+                        if e.code == 404:  # una carpeta que ya no está vinculada: se olvida, no bloquea lo demás
+                            continue
+                        raise
+                    if rel and rel not in limpias:
+                        limpias.append(rel)
+                excl = limpias
 
             def upd(d):
                 if "activado" in b:

@@ -543,7 +543,10 @@ function ajMcpHtml() {
 function ajMcpDetalleHtml(m) {
   const excl = new Set(m.excluidas || []);
   const tops = (S.tree?.folders || []).map(f => ({ path: f.path, name: (f.linked ? '🔗 ' : '') + nfc(f.name) }));
-  const sueltas = [...excl].filter(p => !tops.some(t => t.path === p)).map(p => ({ path: p, name: nfc(p) }));
+  // las excluidas que no son de primer nivel; si ya no están (renombrada o borrada fuera de Tenca), se dice
+  const hay = new Set(flatFolders().map(f => f.path));
+  const sueltas = [...excl].filter(p => !tops.some(t => t.path === p))
+    .map(p => ({ path: p, name: nfc(p) + (S.tree && !hay.has(p) ? ' (ya no está: si la renombraste fuera de Tenca, marca la nueva)' : '') }));
   const carpetas = [...tops, ...sueltas];
   return `<div class="mcp-t">Claude Desktop</div>
       <div class="help" style="margin-top:2px">En los ajustes de Claude Desktop (los de la app, no los de tu cuenta): Settings… › Developer › Edit Config, que abre <code>claude_desktop_config.json</code> (suele estar en <code>${esc(m.config_desktop)}</code>). Pega esto; si ya tienes otros servidores, añade solo «${esc(APP_NAME.toLowerCase())}» dentro de «mcpServers». Después, cierra Claude Desktop del todo y vuelve a abrirlo.</div>

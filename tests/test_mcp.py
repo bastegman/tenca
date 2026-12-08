@@ -7,10 +7,12 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 from unittest import mock
 
@@ -117,6 +119,30 @@ class ProtocoloTests(unittest.TestCase):
         self.assertEqual(r["error"]["code"], -32602)  # error de protocolo (especificación de tools)
         r = self.s.manejar(peticion(2, "tools/call", {"name": "list_meetings", "arguments": [1]}))
         self.assertEqual(r["error"]["code"], -32602)
+
+    def test_entradas_que_no_tumban_el_servidor(self):
+        """Un sustituto suelto en el id o en el nombre, NaN o Infinity, un anidamiento de miles de niveles y un entero
+        infinito: el servidor contesta (con un error si toca), sigue vivo y por stdout solo sale JSON estricto."""
+        lineas = [b'{"jsonrpc":"2.0","id":"\\ud800","method":"ping"}',
+                  b'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"\\ud800x","arguments":{}}}',
+                  b'{"jsonrpc":"2.0","id":NaN,"method":"ping"}',
+                  b'{"jsonrpc":"2.0","id":3,"method":"ping","params":{"x":Infinity}}',
+                  b"[" * 100000 + b"]" * 100000,
+                  b'{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_meetings",'
+                  b'"arguments":{"offset":1e400}}}',
+                  json.dumps(peticion(5, "ping")).encode("utf-8")]
+        salida = io.BytesIO()
+        mcp_tenca.servir(io.BytesIO(b"\n".join(lineas) + b"\n"), salida, self.s)
+
+        def estricto(nombre):
+            raise ValueError(nombre)
+        msgs = [json.loads(l, parse_constant=estricto) for l in salida.getvalue().decode("utf-8").splitlines()]
+        self.assertEqual(msgs[-1], {"jsonrpc": "2.0", "id": 5, "result": {}})  # sigue vivo
+        self.assertEqual(msgs[0]["id"], "\ud800")
+        self.assertEqual(msgs[1]["error"]["code"], -32602)
+        self.assertEqual([m["error"]["code"] for m in msgs[2:5]], [-32700, -32700, -32700])
+        r = msgs[5]["result"]  # apagado o no, nunca un error interno
+        self.assertTrue(r["isError"])
 
     def test_servir_una_linea_por_mensaje(self):
         entrada = io.BytesIO(b"\n".join([
@@ -229,6 +255,8 @@ class HerramientasTests(_Reuniones):
         self.assertIn("2026-12-31", msg)  # dice cómo tiene que ser: el modelo puede corregirlo
         err, msg = self.usar("list_meetings", {"limit": "muchas"})
         self.assertTrue(err)
+        for raro in (float("inf"), float("nan"), 1e400, True, 2.5):  # un error para el modelo, no uno interno
+            self.assertTrue(self.usar("list_meetings", {"offset": raro})[0], raro)
 
     def test_excluida_sin_mayusculas_y_con_subcarpetas(self):
         for folder, excl, sale in (("Privada", ["Privada"], True), ("Privada/Sub", ["Privada"], True),
@@ -450,6 +478,81 @@ class SeguridadTests(_Reuniones):
         self.assertEqual(set(despues) - set(datos), {mcp_tenca.REGISTRO})  # solo su registro de accesos
         self.assertEqual({k: v for k, v in despues.items() if k in datos}, datos)
 
+    def test_excluida_tampoco_por_un_enlace_ni_vinculada_por_otro_camino(self):
+        """La exclusión es de la carpeta de verdad. Un enlace a una reunión de una excluida, o la excluida
+        vinculada con otra ruta (un enlace o con otras mayúsculas), no la enseñan."""
+        privada = os.path.join(self.root, "Privada")
+        base_secreta = os.path.join(privada, os.path.basename(self.PRIVADA)[:-4])
+        os.makedirs(os.path.join(self.root, "Publica"))
+        alias = os.path.join(self.root, "Publica", "2026-11-29 10-00 Alias")
+        self._enlace(base_secreta + ".wav", alias + ".wav")
+        self._enlace(base_secreta + ".srt", alias + ".srt")
+        atajo = os.path.join(self.tmp, "AtajoPrivada")
+        self._enlace(privada, atajo)
+        # una reunión de verdad en una carpeta visible, con la transcripción enlazada a la de una excluida
+        mixta = os.path.join(self.root, "Publica", "2026-11-30 10-00 Mixta")
+        with open(mixta + ".wav", "wb") as f:
+            f.write(wav_bytes(0.1))
+        self._enlace(base_secreta + ".srt", mixta + ".srt")
+        self.ajustes({"mcp_activado": True, "mcp_excluidas": ["privada"],
+                      "links": [{"path": atajo, "name": "Atajo"}]})
+        ids = [m["id"] for m in self.usar("list_meetings")[1]["meetings"]]
+        self.assertEqual(ids, [self.ALFA, "Publica/2026-11-30 10-00 Mixta.wav", self.BETA])  # la más nueva primero
+        self.assertEqual(self.usar("search_meetings", {"query": "fusión"})[1]["results"], [])
+        for mid in ("Publica/2026-11-29 10-00 Alias.wav", "Publica/2026-11-30 10-00 Mixta.wav"):
+            err, msg = self.usar("get_transcript", {"meeting_id": mid})
+            self.assertTrue(err)
+            self.assertNotIn("fusión", msg)
+        self.assertEqual([c["folder"] for c in self.usar("list_projects")[1]["folders"]], ["Alfa", "Beta", "Publica"])
+
+    def test_sugeridos_escritos_de_otra_forma_tampoco(self):
+        """«Participantes:», «participantes :» o una cabecera que no se reconoce (otro programa, a mano): los
+        sugeridos sin confirmar no salen en la búsqueda ni en las notas."""
+        self.write(self.BETA[:-4] + ".md", "---\nParticipantes: Ana Sugerida2 (sugeridos por Outlook, sin confirmar)\n"
+                                           "---\n\nNotas de Beta.\n")
+        self.write(self.ALFA[:-4] + ".md", "---\ntitulo: P4\nparticipantes : Ana Sugerida3 (sugeridos por Teams, sin "
+                                           "confirmar)\nUna línea sin dos puntos\n---\nnotas sugerida\n")
+        self.s.lib.at = 0
+        r = self.usar("search_meetings", {"query": "sugerida"})[1]
+        self.assertNotIn("Ana Sugerida", json.dumps(r, ensure_ascii=False))
+        self.assertEqual([h["text"] for x in r["results"] for h in x["hits"]], ["notas sugerida"])
+        for mid in (self.ALFA, self.BETA):
+            g = self.usar("get_meeting", {"meeting_id": mid})[1]
+            self.assertNotIn("Ana Sugerida", json.dumps(g, ensure_ascii=False))
+        self.assertIn("Notas de Beta.", self.usar("get_meeting", {"meeting_id": self.BETA})[1]["notes"])
+
+    def test_excluida_en_otra_forma_unicode(self):
+        """La carpeta en NFD en el disco (Mac) y la exclusión en NFC (o al revés)."""
+        nfd = unicodedata.normalize("NFD", "Reunión")
+        self.wav(f"{nfd}/2026-11-21 10-00 Acentos.wav", seconds=0.2)
+        self.write(f"{nfd}/2026-11-21 10-00 Acentos.srt", srt_text([(0, 2, "texto acentos")]))
+        self.ajustes({"mcp_activado": True, "mcp_excluidas": [unicodedata.normalize("NFC", "Reunión")]})
+        self.assertEqual(self.usar("search_meetings", {"query": "acentos"})[1]["results"], [])
+
+    def test_hablantes_raros_no_dejan_la_reunion_ilegible(self):
+        """Un .hablantes.json editado a mano o de otra versión: la transcripción sale sin quién habla."""
+        base = os.path.join(self.root, self.ALFA[:-4])
+        for raro in ({"tramos": [{"inicio": "x", "fin": 2, "h": "h1"}]}, {"tramos": [{"inicio": 0, "h": "h1"}]},
+                     {"tramos": [{"inicio": 0, "fin": 2, "h": "h1"}], "hablantes": [1]},
+                     {"tramos": [{"inicio": 0, "fin": 9, "h": ["x"]}]}):
+            with open(base + ".hablantes.json", "w", encoding="utf-8") as f:
+                json.dump(raro, f)
+            err, r = self.usar("get_transcript", {"meeting_id": self.ALFA})
+            self.assertFalse(err, (raro, r))
+            self.assertTrue(r["text"].startswith("[0:00:01] Hola"), r["text"][:80])
+            self.assertFalse(self.usar("get_meeting", {"meeting_id": self.ALFA})[0])
+
+    def test_resumen_y_notas_enormes_con_tope(self):
+        """get_meeting no devuelve megas de una vez: el resumen y las notas, con tope y la marca de que sigue."""
+        self.write(self.ALFA[:-4] + ".resumen.md", "## Resumen\n" + "palabra " * 400000)
+        self.write(self.ALFA[:-4] + ".md", "---\ntitulo: X\n---\n" + "nota " * 400000)
+        self.s.lib.at = 0
+        err, r = self.usar("get_meeting", {"meeting_id": self.ALFA})
+        self.assertFalse(err)
+        for k in ("summary", "notes"):
+            self.assertLess(len(r[k]), mcp_tenca.MAX_CHARS + 100)
+            self.assertIn("truncated", r[k][-60:])
+
     def test_registro_de_accesos(self):
         self.usar("get_meeting", {"meeting_id": self.ALFA})
         self.usar("search_meetings", {"query": "presupuesto"})
@@ -502,18 +605,47 @@ class AjusteEnLaAppTests(_Reuniones):
         self.app._rename_refs("Privada", "Confidencial", folder=True)
         self.app._rename_refs("Alfa", "Alfa 2026", folder=True)
         self.assertEqual(self.app.settings.get()["mcp_excluidas"], ["Confidencial", "Alfa 2026/Sub"])
+        # guardada con otras mayúsculas (el servidor MCP no las distingue): también sigue al renombrado
+        self.app.settings.update(lambda d: d.update(mcp_excluidas=["confidencial", "CONFIDENCIAL/Sub"]))
+        self.app._rename_refs("Confidencial", "Secreta", folder=True)
+        self.assertEqual(self.app.settings.get()["mcp_excluidas"], ["Secreta", "Secreta/Sub"])
+
+    def test_excluidas_se_guardan_normalizadas(self):
+        """«./Privada» o «Alfa/../Beta» se guardan como la ruta interna de siempre; una carpeta que ya no está
+        vinculada se olvida sin bloquear el cambio; una ruta que sale de la app, no."""
+        with mock.patch.object(server, "log"):
+            st = self.app.mcp_ajuste({"excluidas": ["./Privada", "Alfa/../Beta", ":zz99zz", ":zz99zz/Sub", "Beta"]})
+        self.assertEqual(st["excluidas"], ["Privada", "Beta"])
+        self.assertEqual([m["id"] for m in self.usar("list_meetings")[1]["meetings"]], [self.ALFA])
+        with self.assertRaises(server.ApiError):
+            self.app.mcp_ajuste({"excluidas": ["Privada", "../../fuera"]})
 
     def test_bloques_para_copiar(self):
         st = mcp_tenca.estado({"mcp_activado": True}, mcp_tenca.datos_base(), exe="/opt/py/bin/python3")
         d = json.loads(st["claude_desktop"])
         self.assertEqual(d["mcpServers"]["tenca"]["command"], "/opt/py/bin/python3")
         self.assertEqual(d["mcpServers"]["tenca"]["args"], [os.path.join(mcp_tenca.APP_DIR, "mcp_tenca.py")])
-        self.assertTrue(st["claude_code"].startswith('claude mcp add --scope user tenca -- "/opt/py/bin/python3" "'))
         self.assertTrue(st["activado"])
         otra = os.path.join(self.tmp, "otros datos")
         args = json.loads(mcp_tenca.estado({}, otra, exe="py")["claude_desktop"])["mcpServers"]["tenca"]["args"]
         self.assertEqual(args[1:], ["--datos", os.path.abspath(otra)])  # la app arrancada con --data
-        self.assertIn(f'"--datos" "{os.path.abspath(otra)}"', mcp_tenca.estado({}, otra, exe="py")["claude_code"])
+        # al pegarlo en una terminal de Mac o Linux, sale lo mismo, también con $( ), $VAR, ` o comillas en la ruta
+        raro = "/Apps/Tenca $(echo EXPANDIDO) `id` $HOME 'x\" y/bin/python3"
+        with mock.patch.object(mcp_tenca, "WINDOWS", False):
+            for exe in ("/opt/py/bin/python3", raro):
+                st = mcp_tenca.estado({}, otra, exe=exe)
+                self.assertEqual(shlex.split(st["claude_code"]),
+                                 ["claude", "mcp", "add", "--scope", "user", "tenca", "--", exe,
+                                  os.path.join(mcp_tenca.APP_DIR, "mcp_tenca.py"), "--datos", os.path.abspath(otra)])
+                if sys.platform != "win32":  # y una shell de verdad no ejecuta nada
+                    sh = subprocess.run(["sh", "-c", 'printf "%s\\n" ' + st["claude_code"][len("claude mcp add "):]],
+                                        capture_output=True, text=True, timeout=30)
+                    self.assertIn(exe, sh.stdout.splitlines())
+                    self.assertNotIn("EXPANDIDO\n", sh.stdout.replace(exe, ""))
+        with mock.patch.object(mcp_tenca, "WINDOWS", True):
+            st = mcp_tenca.estado({}, mcp_tenca.datos_base(), exe="C:\\Program Files\\Python312\\python.exe")
+            self.assertTrue(st["claude_code"].startswith(
+                'claude mcp add --scope user tenca -- "C:\\Program Files\\Python312\\python.exe" '))
 
     def test_pythonw_pasa_a_python(self):
         """La app va con pythonw.exe (sin consola: sin entrada ni salida estándar). La app de IA, con python.exe."""

@@ -590,8 +590,10 @@ Cómo protege tus reuniones:
 - **Solo lectura.** No puede cambiar, mover ni borrar nada, ni darle a la app de IA el audio, tus claves o las huellas
   de voz. Lo único que escribe es su registro de accesos.
 - **Lee lo mismo que ves.** Lo que mandaste a la papelera ya no está. Las carpetas que marques en «Carpetas que no
-  ven» no salen en ninguna lista ni búsqueda, tampoco las de dentro (y siguen excluidas si las renombras o mueves). Los
-  participantes que sugirieron Outlook o Teams y no has confirmado no salen, como en el resumen con IA.
+  ven» no salen en ninguna lista ni búsqueda, tampoco las de dentro, ni a través de un enlace o de otra carpeta
+  vinculada que lleve a ellas. Siguen excluidas si las renombras o mueves desde Tenca; si lo haces fuera (en el
+  Explorador o el Finder), Ajustes lo dice y hay que marcar la nueva. Los participantes que sugirieron Outlook o Teams
+  y no has confirmado no salen, como en el resumen con IA.
 - **No sale de tus carpetas.** Solo lee dentro de la carpeta de Tenca y de las vinculadas: una reunión se pide por el
   identificador que dio una lista o una búsqueda, y un enlace que apunte fuera no se sigue.
 - **Sabes quién leyó qué.** «Últimos accesos» dice qué app, cuándo, con qué herramienta y qué reunión (nunca el texto

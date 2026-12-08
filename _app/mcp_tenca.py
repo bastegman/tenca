@@ -23,11 +23,15 @@ Protocolo: JSON-RPC 2.0, un mensaje por línea. Habla las dos épocas de MCP: la
 2025-11-25). Sin dependencias fuera de la biblioteca estándar y del código de la app: el instalador no cambia.
 """
 import json
+import math
 import os
 import re
+import shlex
+import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from datetime import datetime
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -93,8 +97,10 @@ HERRAMIENTAS = [
      "annotations": dict(_SOLO_LECTURA, title="Read a meeting")},
     {"name": "get_transcript", "title": "Read a transcript",
      "description": "The transcript of a meeting, one paragraph per speaker turn: «[h:mm:ss] Speaker: text». Speaker "
-                    "names appear only if the user identified them in the app («Person 2» otherwise). Long "
-                    "transcripts come in pages: call again with `offset` = `next_offset` until it is null.",
+                    "names come from the app's speaker detection: a name the user gave or confirmed, «¿Name?» when "
+                    "the app matched the voice but nobody confirmed it, «Persona N» when unknown, and the user's own "
+                    "name (or «Yo») for the user. Long transcripts come in pages: call again with `offset` = "
+                    "`next_offset` until it is null.",
      "inputSchema": _esquema({"meeting_id": {"type": "string", "description": "The `id` of the meeting."},
                               "offset": {"type": "integer", "minimum": 0, "default": 0,
                                          "description": "Character where this page starts (0 = the beginning)."},
@@ -174,7 +180,7 @@ def excluida(folder, excl):
     Windows y en Mac «Privada» y «privada» son la misma carpeta. Sin os.path.normcase, que en Windows cambia «/» por
     «\\» y dejaba fuera las subcarpetas."""
     def clave(p):
-        return (p or "").replace("\\", "/").strip("/").casefold()
+        return unicodedata.normalize("NFC", (p or "").replace("\\", "/").strip("/")).casefold()
     f = clave(folder)
     return any(clave(x) and (f == clave(x) or f.startswith(clave(x) + "/")) for x in excl)
 
@@ -199,6 +205,34 @@ def _base_de(rel):
     return rutas.ROOT
 
 
+# las carpetas excluidas, por su ruta real (enlaces resueltos): las fija Biblioteca.reuniones en cada escaneo y las
+# mira leer(). Así una carpeta excluida no se ve por un enlace a ella ni vinculada por otro camino
+_EXCL_REALES = []
+
+
+def clave_real(p):
+    """La ruta real de `p` para compararla: enlaces resueltos, NFC y sin mayúsculas (en Windows y en Mac son la misma
+    carpeta; en Linux, excluir de más es el lado seguro)."""
+    return unicodedata.normalize("NFC", os.path.normcase(os.path.realpath(p))).casefold()
+
+
+def bajo(clave, claves):
+    """La ruta (ya con clave_real) es una de `claves` o está dentro de una."""
+    return any(clave == c or clave.startswith(c.rstrip(os.sep) + os.sep) for c in claves)
+
+
+def excluidas_reales(excl):
+    """Las rutas reales de las carpetas excluidas que existen o se pueden resolver (las de una carpeta desvinculada,
+    no)."""
+    out = []
+    for x in excl:
+        try:
+            out.append(clave_real(rutas.safe(x)))
+        except (ApiError, OSError, ValueError):
+            continue
+    return out
+
+
 def dentro(path, base):
     """`path`, con los enlaces simbólicos resueltos, está dentro de `base` (también resuelta)."""
     p, b = os.path.normcase(os.path.realpath(path)), os.path.normcase(os.path.realpath(base))
@@ -212,6 +246,8 @@ def leer(path, base):
         return None
     if not dentro(path, base):
         raise ErrorHerramienta("That file is outside the app's folders.")
+    if _EXCL_REALES and bajo(clave_real(path), _EXCL_REALES):
+        raise ErrorHerramienta("That file is in a folder the user excluded from assistants.")
     if os.path.getsize(path) > MAX_FICHERO:
         return None
     return read_text(path)
@@ -247,11 +283,28 @@ class Biblioteca:
             biblioteca._CARPETAS.clear()  # las carpetas por reunión que la app haya creado desde la última vez
             _, flat = biblioteca.scan()
             excl = excluidas(st)
+            _EXCL_REALES[:] = excluidas_reales(excl)
             durs = _duraciones()
-            items = []
+            items, reales, bases = [], {}, {}
             for a in flat:
                 if excluida(a["folder"], excl):
                     continue
+                # la carpeta de verdad de la reunión: dentro de la suya (una unión o un enlace de Windows que lleva
+                # fuera, no) y fuera de las excluidas (tampoco a través de un enlace o de otra carpeta vinculada)
+                d = os.path.dirname(a["_abs"])
+                if d not in reales:
+                    try:
+                        b = _base_de(a["path"])
+                        if b not in bases:
+                            bases[b] = clave_real(b)
+                        r = clave_real(d)
+                        reales[d] = bajo(r, [bases[b]]) and not bajo(r, _EXCL_REALES)
+                    except (ErrorHerramienta, OSError, ValueError):
+                        reales[d] = False
+                if not reales[d]:
+                    continue
+                if _EXCL_REALES and os.path.islink(a["_abs"]) and bajo(clave_real(a["_abs"]), _EXCL_REALES):
+                    continue  # un enlace a la reunión de una carpeta excluida
                 items.append(_reunion(a, durs))
             items.sort(key=lambda r: (r["date"] or "", r["id"]), reverse=True)
             self.items, self.at, self.clave = items, time.time(), clave
@@ -280,7 +333,7 @@ def _duraciones():
 
 
 def _props(a):
-    if not a.get("_md"):
+    if not a.get("_md") or _solo_en_linea(a["_md"]):  # leerlo lo bajaría de OneDrive: al listar, no
         return {}
     try:
         return biblioteca.parse_notes(leer(a["_md"], _base_de(a["path"])) or "")[0]
@@ -351,7 +404,8 @@ def _entero(args, k, defecto, lo, hi):
     v = args.get(k, defecto)
     if v is None:
         v = defecto
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or (isinstance(v, float) and not math.isfinite(v)) \
+            or v != int(v):
         raise ErrorHerramienta(f"{k} must be an integer.")
     return max(lo, min(hi, int(v)))
 
@@ -370,7 +424,16 @@ def _resumen(r):
         fin = next((i for i in range(1, len(lineas)) if lineas[i].strip() == "---"), None)
         if fin is not None:
             lineas = lineas[fin + 1:]
-    return "\n".join(lineas).strip() or None
+    return _tope("\n".join(lineas).strip()) or None
+
+
+# una línea con participantes sugeridos por Outlook o Teams sin confirmar (biblioteca.PARTICIPANTES_NOTA), con la clave
+# escrita como sea; también si la cabecera no se reconoce y queda en las notas
+_SUGERIDOS = re.compile(r"\(sugeridos por (outlook|teams),? sin confirmar\)|^\s*participantes_origen\s*:", re.I)
+
+
+def _sin_sugeridos(lineas):
+    return [l for l in lineas if not _SUGERIDOS.search(l)]
 
 
 def _notas(r):
@@ -378,7 +441,29 @@ def _notas(r):
     if not a.get("_md"):
         return None
     t = leer(a["_md"], _base_de(r["id"])) or ""
-    return biblioteca.parse_notes(t)[1].strip() or None
+    return _tope("\n".join(_sin_sugeridos(biblioteca.parse_notes(t)[1].split("\n"))).strip()) or None
+
+
+def _lineas_notas(r):
+    """Lo que se busca de las notas: sus propiedades (los participantes, solo los confirmados) y el cuerpo."""
+    a = r["_a"]
+    t = leer(a.get("_md"), _base_de(r["id"])) if a.get("_md") else None
+    if not t:
+        return []
+    props, cuerpo = biblioteca.parse_notes(t)
+    lineas = [f"{k}: {', '.join(v) if isinstance(v, list) else v}" for k, v in props.items()
+              if k not in ("participantes", "participantes_origen")]
+    if biblioteca.participantes_confirmados(props):
+        lineas.append("participantes: " + biblioteca.participantes_confirmados(props))
+    lineas += [l.strip() for l in cuerpo.splitlines() if l.strip() and l.strip() != "---"]
+    return _sin_sugeridos(lineas)
+
+
+def _tope(texto):
+    """Un texto largo (un resumen o unas notas de varios MB) cortado en MAX_CHARS, con la marca de que sigue."""
+    if texto and len(texto) > MAX_CHARS:
+        return texto[:MAX_CHARS] + f"\n[… truncated: {len(texto) - MAX_CHARS} more characters]"
+    return texto
 
 
 # cabeceras de «Decisiones» y «Próximos pasos» del resumen (engines.SUMMARY_HEADINGS y, con «el idioma de la
@@ -471,12 +556,16 @@ def _hablantes(r, segs):
         return None
     if not isinstance(data, dict) or not data.get("tramos"):
         return None
-    who = voices.refresh_frases(data, segs)
-    if not any(w for w in who):
+    try:
+        who = voices.refresh_frases(data, segs)
+        if not any(w for w in who):
+            return None
+        hay_personas = any(isinstance(i, dict) and i.get("persona") for i in (data.get("hablantes") or {}).values())
+        nombres, usuario = _nombres_voces() if hay_personas else ({}, None)
+        return [voices.label(w, data, nombres, for_llm=True, usuario=usuario) for w in who]
+    except Exception as e:  # noqa: BLE001  editado a mano o de otra versión: sin «Quién habla», no sin reunión
+        print(f"mcp_tenca: {r['id']}: .hablantes.json no se entiende ({e.__class__.__name__})", file=sys.stderr)
         return None
-    hay_personas = any(isinstance(i, dict) and i.get("persona") for i in (data.get("hablantes") or {}).values())
-    nombres, usuario = _nombres_voces() if hay_personas else ({}, None)
-    return [voices.label(w, data, nombres, for_llm=True, usuario=usuario) for w in who]
 
 
 def _hms(t):
@@ -611,8 +700,8 @@ def h_search_meetings(st, lib, args):
                 if all(t in fold(l) for t in terms) and not l.startswith(("---", "modelo:", "proveedor:",
                                                                          "generado:", "voces")):
                     hits.append({"where": "summary", "time": None, "text": l[:400]})
-            for l in _lineas_doc(a.get("_md"), base):
-                if all(t in fold(l) for t in terms) and l != "---" and not l.startswith("participantes:"):
+            for l in _lineas_notas(r):
+                if all(t in fold(l) for t in terms):
                     hits.append({"where": "notes", "time": None, "text": l[:400]})
             if r["has_transcript"]:
                 segs, _ = _segmentos(r)
@@ -659,8 +748,8 @@ def registrar(cliente, herramienta, args, ok):
             with open(path, "wb") as f:
                 f.write(resto)
         with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(linea, ensure_ascii=False) + "\n")
-    except OSError:
+            f.write(json.dumps(linea, ensure_ascii=True) + "\n")
+    except (OSError, ValueError):
         pass
 
 
@@ -700,8 +789,10 @@ def comando(data_dir=None, exe=None):
     return exe, args
 
 
-def _comillas(x):
-    return '"' + x.replace('"', '\\"') + '"'
+def _linea_de_comandos(partes):
+    """Para pegar en una terminal sin que expanda nada: comillas simples en Mac y Linux ($( ), $VAR y ` no se
+    ejecutan); en Windows, las de cmd y PowerShell (list2cmdline: comillas dobles donde hacen falta)."""
+    return subprocess.list2cmdline(partes) if WINDOWS else " ".join(shlex.quote(x) for x in partes)
 
 
 def estado(st, data_dir, exe=None):
@@ -709,7 +800,7 @@ def estado(st, data_dir, exe=None):
     copiar en Claude Desktop y en Claude Code y los últimos accesos."""
     exe, args = comando(data_dir, exe)
     desktop = json.dumps({"mcpServers": {NOMBRE: {"command": exe, "args": args}}}, ensure_ascii=False, indent=2)
-    code = f"claude mcp add --scope user {NOMBRE} -- " + " ".join(_comillas(x) for x in [exe] + args)
+    code = _linea_de_comandos(["claude", "mcp", "add", "--scope", "user", NOMBRE, "--", exe] + args)
     return {"activado": activado(st), "excluidas": excluidas(st), "claude_desktop": desktop, "claude_code": code,
             "config_desktop": (r"%APPDATA%\Claude\claude_desktop_config.json" if WINDOWS
                                else "~/Library/Application Support/Claude/claude_desktop_config.json"),
@@ -836,8 +927,20 @@ class Servidor:
 
 
 def _escribir(salida, respuesta):
-    salida.write(json.dumps(respuesta, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n")
+    """Una línea de JSON estricto en UTF-8. Con un carácter que no se puede codificar (un sustituto suelto que vino en
+    la petición), la misma respuesta con todo escapado (\\uXXXX), que es JSON válido igual."""
+    try:
+        linea = json.dumps(respuesta, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+    except (UnicodeEncodeError, ValueError):
+        linea = json.dumps(respuesta, ensure_ascii=True, allow_nan=False, separators=(",", ":"),
+                           default=str).encode("ascii")
+    salida.write(linea + b"\n")
     salida.flush()
+
+
+def _sin_constantes(nombre):
+    """NaN e Infinity no son JSON: una petición que los lleva es un error de formato (y no vuelven en la respuesta)."""
+    raise ValueError(f"{nombre} no es JSON válido")
 
 
 def servir(entrada, salida, servidor=None):
@@ -848,19 +951,20 @@ def servir(entrada, salida, servidor=None):
         if not linea:
             continue
         try:
-            msg = json.loads(linea.decode("utf-8-sig") if isinstance(linea, bytes) else linea)
-        except ValueError:
+            msg = json.loads(linea.decode("utf-8-sig") if isinstance(linea, bytes) else linea,
+                             parse_constant=_sin_constantes)
+        except (ValueError, RecursionError):  # también un anidamiento de miles de niveles
             _escribir(salida, servidor._error(None, -32700, "Parse error"))
             continue
-        if isinstance(msg, list):  # lotes: ya no están en la especificación (2025-06-18); se contesta uno a uno
-            for m in msg:
+        # lotes: ya no están en la especificación (2025-06-18); se contesta uno a uno
+        for m in (msg if isinstance(msg, list) else [msg]):
+            try:
                 r = servidor.manejar(m)
                 if r is not None:
                     _escribir(salida, r)
-            continue
-        r = servidor.manejar(msg)
-        if r is not None:
-            _escribir(salida, r)
+            except Exception as e:  # noqa: BLE001  nada de lo que llegue tumba el servidor
+                print(f"mcp_tenca: {e.__class__.__name__}: {e}", file=sys.stderr)
+                _escribir(salida, servidor._error(None, -32603, f"Internal error ({e.__class__.__name__})"))
 
 
 def fijar_datos(path):
