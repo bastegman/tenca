@@ -3,6 +3,7 @@
 qué cuenta como llamada en cada sistema, el título del aviso sin reunión («Llamada de Zoom»), su sitio (arriba a la
 derecha) y qué script lanza el vigilante en cada sistema. Nunca graba solo: solo abre el aviso. Con dobles; el aviso
 nativo de Mac de verdad está en test_mac_aviso.py."""
+import os
 import sys
 import types
 import unittest
@@ -164,7 +165,7 @@ class VigiaTests(unittest.TestCase):
         self.assertEqual(calendario.AVISO_SCRIPT, "mac_aviso.py" if sys.platform == "darwin" else "aviso.py")
         with mock.patch.object(calendario, "AVISO_SCRIPT", "mac_aviso.py"):
             calendario.Vigia().tic("Zoom", False, {}, lambda: {}, 8765, "/app")
-        self.assertTrue(FakeProc.spawned[-1].cmd[1].endswith("/app/mac_aviso.py"), FakeProc.spawned[-1].cmd)
+        self.assertEqual(FakeProc.spawned[-1].cmd[1], os.path.join("/app", "mac_aviso.py"))  # \\ en Windows
 
     def test_mac_aviso_entiende_los_argumentos_que_le_pasa_el_vigilante(self):
         v = calendario.Vigia()
