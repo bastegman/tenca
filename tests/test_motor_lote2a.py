@@ -106,8 +106,9 @@ class AjustesRarosTests(unittest.TestCase):
         """El fuzz (583 casos): antes, 21 sin arrancar y 58 con alguna lectura rota."""
         casos = list(casos_de_tipo())
         # si cambia DEFAULT_SETTINGS, el fuzz crece con él (+9 de parar_al_colgar, +9 de audio_defecto, +18 de
-        # outlook_de_serie y aviso_outlook, +9 de tema y +20 de carpetas_orden y carpetas_ocultas, 29/11/2026)
-        self.assertEqual(len(casos), 648)
+        # outlook_de_serie y aviso_outlook, +9 de tema y +20 de carpetas_orden y carpetas_ocultas, 29/11/2026; +9 de
+        # mostrar_proyectos, «Mostrar proyectos y destinos», 08/12/2026)
+        self.assertEqual(len(casos), 657)
         malos = []
         for keys, malo in casos:
             fallos, _ = self.probar(keys, malo)

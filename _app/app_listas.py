@@ -165,6 +165,10 @@ class Listas:
                 items.append(vocab_info(v, lang))
             except OSError:
                 pass  # archivo a medio guardar o solo en OneDrive sin conexion
+        if st.get("mostrar_proyectos") is None and (items or (perfil_de(st).get("outputs") or [])):
+            # el primer proyecto (o una copia en otra carpeta): desde ahora se ven, también si luego se borran
+            self.settings.update(lambda d: d.update(mostrar_proyectos=True) if d.get("mostrar_proyectos") is None
+                                 else None)
         return {"items": items, "last": st.get("rec_vocab") or "", "general": bool(st.get("prompt")),
                 "carpetas": vocab_links_estado(vs, avisos)}  # las carpetas de listas conectadas
 

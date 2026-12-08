@@ -205,9 +205,9 @@ function perfilListaTxt(id) {
 function perfilReglasHtml() {
   const c = S.config || {}, p = c.perfil || {};
   const folderSel = p.folder == null ? PERFIL_AUTO : p.folder, vocabSel = p.vocab == null ? PERFIL_AUTO : p.vocab;
-  return `<div class="ag-regla"><label for="pfFolder">Reuniones sin proyecto<small class="ag-sub">y de proyectos sin carpeta propia</small></label><div><select id="pfFolder">${perfilFolderOpts(folderSel)}</select></div></div>
-    <div class="ag-regla"><label for="sLang">Idioma por defecto<small class="ag-sub">si el proyecto no tiene el suyo</small></label><div>${langSelect('sLang', c.language ?? 'es-en')}</div></div>
-    <div class="ag-regla"><label for="pfVocab">Proyecto al grabar<small class="ag-sub">la reunión, su título o la última</small></label><div><select id="pfVocab">${perfilVocabOpts(vocabSel)}</select></div></div>
+  return `<div class="ag-regla"><label for="pfFolder"><span class="solo-proy">Reuniones sin proyecto<small class="ag-sub">y de proyectos sin carpeta propia</small></span><span class="solo-sin-proy">Dónde se guardan<small class="ag-sub">las reuniones nuevas</small></span></label><div><select id="pfFolder">${perfilFolderOpts(folderSel)}</select></div></div>
+    <div class="ag-regla"><label for="sLang">Idioma por defecto<small class="ag-sub solo-proy">si el proyecto no tiene el suyo</small></label><div>${langSelect('sLang', c.language ?? 'es-en')}</div></div>
+    <div class="ag-regla solo-proy"><label for="pfVocab">Proyecto al grabar<small class="ag-sub">la reunión, su título o la última</small></label><div><select id="pfVocab">${perfilVocabOpts(vocabSel)}</select></div></div>
     <div class="ag-regla"><label for="pfContext">Contexto</label><div><input class="input" id="pfContext" maxlength="500" value="${esc(p.context || '')}" placeholder="Opcional: de qué van tus reuniones y quién participa" autocomplete="off"></div></div>`;
 }
 /* Procesado: con qué motor empieza el directo y con cuál se transcribe después. */
@@ -234,7 +234,7 @@ function perfilResumenHtml() {
 /* Proyectos: copias de cada reunión, como documento, en otras carpetas (los «destinos de salida»). */
 function perfilSalidasHtml() {
   const p = (S.config || {}).perfil || {};
-  return `<fieldset><legend>${I.copy}Copias en otras carpetas</legend>
+  return `<fieldset class="solo-proy"><legend>${I.copy}Copias en otras carpetas</legend>
       <div class="help" style="margin-top:4px">Opcional: cada reunión, como documento, en un vault de Obsidian, una biblioteca de SharePoint sincronizada o la carpeta de documentos del proyecto.</div>
       <div id="pfOuts">${perfilOutsHtml(p.outputs || [])}</div>
       <div class="row" style="margin-top:8px"><button class="btn sm" type="button" id="pfOutAdd">${I.plus}Añadir carpeta…</button></div>

@@ -334,6 +334,10 @@ DEFAULT_SETTINGS = {
     # qué pasa con el audio de las reuniones nuevas (conservar.py; se elige una vez, no en cada reunión): «borrar» (al
     # terminar), «3-dias», «15-dias», «60-dias» o «guardar» (no borrar). Se sella en cada reunión al crearla
     "audio_defecto": "3-dias",
+    # proyectos, workstreams y copias en otras carpetas en la interfaz: True o False, lo elegido en Ajustes ›
+    # Proyectos; None = automático (se ven en cuanto hay un proyecto o una copia, y desde entonces queda en True:
+    # una instalación nueva empieza sin ellos y quien ya los usa los sigue viendo)
+    "mostrar_proyectos": None,
     "summary_auto": True,     # resumen con IA al terminar de transcribir una reunion reciente
     # ...tambien si se transcribio en local (consentimiento: el resumen manda el texto al proveedor de la nube). Sin
     # el, lo transcrito en local no sale del PC por el resumen automatico (Jobs.auto_summary)
@@ -490,6 +494,7 @@ VALIDOS = {
     ("speed",): _mapa_de(_velocidad),
     ("audio_defecto",): lambda v: v if v in ("guardar", "3-dias", "15-dias", "60-dias", "borrar") else _MAL,
     ("tema",): lambda v: v if v in TEMAS else _MAL,
+    ("mostrar_proyectos",): _o_nada(lambda v: v if isinstance(v, bool) else _MAL),
 }
 
 

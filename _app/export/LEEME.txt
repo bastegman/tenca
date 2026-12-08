@@ -12,9 +12,10 @@ INSTALAR (una vez, unos 5 minutos, sin permisos de administrador)
   anterior), también.
 
 ABRIR
-  Con el acceso directo "Tenca" del escritorio o del menú Inicio. La primera vez, "Configurar
-  Tenca" te pregunta dónde se procesan las reuniones: solo en este PC (lo que viene), con tu
-  cuenta de Claude o con una API. Con las dos últimas, la reunión sale del PC: compruébalo antes.
+  Con el acceso directo "Tenca" del escritorio o del menú Inicio. Ya se puede grabar: empieza
+  "solo en este PC" y descarga sola el modelo la primera vez. Tras la primera reunión te propone
+  resumir con tu cuenta de Claude o con una API (Ajustes > Procesado). Con esas dos, la reunión
+  sale del PC: compruébalo antes.
   Si cierras la ventana, Tenca sigue en su icono junto al reloj. Para salir: clic derecho > Salir.
 
 GRABAR

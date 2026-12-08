@@ -582,6 +582,73 @@ function avisoProbarHtml() {
     <button class="btn sm primary" type="button" data-act="cfg-probar">Probar ahora</button><button class="btn sm ghost" type="button" data-act="cfg-aviso-no">Ahora no</button></div>`;
 }
 
+/* Instalación nueva: se empieza en «Solo en este PC» sin elegir nada. Inicio dice que ya se puede grabar y descarga
+   solo el modelo de este PC (con su %); la nube y Claude se proponen después de la primera reunión, en una tarjeta que
+   no bloquea y dice qué sale del PC. «Nadie ha elegido» es lo mismo que en la tarjeta de bienvenida (notas.js): sin
+   procElegido y en «local». A quien ya eligió, o tiene otra opción guardada, no le sale nada de esto. */
+let arrPedida = false;  // la descarga de serie se pide una vez por carga de la página (y el estado, para enseñarlo)
+function arranqueNueva() { return !!S.config && S.config.procesado === 'local' && !localStorage.getItem('procElegido'); }
+function arranqueHtml(all) {
+  if (!arranqueNueva()) return '';
+  if ((all || allAudios()).length) {
+    return `<div class="card welcome arranque" data-arranque="despues"><div class="wi">${I.spark}</div><div>
+      <b>¿Quieres resúmenes con IA?</b>
+      <div class="arr-txt">Hasta ahora todo se ha quedado en este PC: ${esc(APP_NAME)} transcribe aquí y no resume. Para resumir tus reuniones (decisiones, próximos pasos y tareas), el texto tiene que salir del PC:</div>
+      <ul class="arr-opc"><li><b>Con tu cuenta de Claude:</b> se sigue transcribiendo aquí y a Claude solo le llega el texto.</li>
+        <li><b>Con una API externa:</b> el audio y el texto van al servicio que elijas, que transcribe y resume.</li></ul>
+      <div class="arr-acts"><button class="btn sm" type="button" data-act="cfg-abrir">Ver las opciones</button>
+        <button class="btn sm ghost" type="button" data-arr="seguir">Seguir solo en este PC</button>
+        <span class="muted" style="font-size:12.5px">Lo puedes cambiar cuando quieras en Ajustes › Procesado.</span></div></div></div>`;
+  }
+  if (!arrPedida) {  // el estado de los modelos y, salvo en las pruebas, la descarga
+    arrPedida = true;
+    setTimeout(() => (S.config.descarga_auto !== false ? arranqueBajar() : modelosRefrescar()), 0);
+  }
+  return `<div class="card welcome arranque" data-arranque="nueva"><div class="wi">${I.spark}</div><div>
+    <b>Bienvenido a ${esc(APP_NAME)}</b>
+    <div class="arr-txt">Ya puedes grabar: ${esc(APP_NAME)} transcribe en este PC y no sale nada de él. Después de tu primera reunión te contará cómo resumirlas con IA, por si te interesa.</div>
+    ${arranqueDescHtml()}
+    <div class="arr-acts"><button class="btn sm ghost" type="button" data-act="cfg-abrir">${I.gear}Elegir ya dónde se procesa</button></div></div></div>`;
+}
+/* la línea del modelo de este PC: descargando (con %), listo, el fallo con «Reintentar», o sin descargar */
+function arranqueDescHtml() {
+  const t = cfgDescargaTotal(cfgModelosNecesarios());
+  if (!t) return '<div class="arr-desc" data-arr-desc>Preparando la transcripción en este PC…</div>';
+  if (t.listo) return '<div class="arr-desc ok" data-arr-desc>Listo para transcribir en este PC.</div>';
+  if (t.error && !t.bajando) {
+    return `<div class="arr-desc" data-arr-desc><span class="warn-txt">${esc(t.error)}</span> <button class="btn sm" type="button" data-arr="bajar">Reintentar</button></div>`;
+  }
+  if (!t.bajando) {
+    return `<div class="arr-desc" data-arr-desc>Para transcribir en este PC hace falta el modelo (${esc(cfgFmtGb(t.total))}, se descarga una sola vez). <button class="btn sm" type="button" data-arr="bajar">Descargarlo ahora</button></div>`;
+  }
+  return `<div class="arr-desc" data-arr-desc>Preparando la transcripción en este PC: descargando el modelo (${esc(cfgFmtGb(t.total))}, solo la primera vez) · ${t.pct} %${t.eta ? ` · quedan unos ${esc(cfgFmtQueda(t.eta))}` : ''}. Puedes grabar ya: no se pierde nada y el texto llega en cuanto termine.
+    <div class="pbar" role="progressbar" aria-label="Descarga del modelo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${t.pct}"><i style="width:${t.pct}%"></i></div></div>`;
+}
+async function arranqueBajar() {
+  await modelosRefrescar();
+  for (const m of cfgModelosNecesarios()) {
+    const st = S.modelos?.[m];
+    if (st && (st.ready || st.downloading)) continue;
+    try { await api('/api/modelos/descargar', { model: m }); } catch (err) { toast(esc(err.message), 'err'); }
+  }
+  modelosRefrescar(4000);
+}
+document.addEventListener('modelos', () => {
+  const box = $('[data-arr-desc]');
+  if (box) box.outerHTML = arranqueDescHtml();
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-arr]');
+  if (!b) return;
+  e.preventDefault();
+  if (b.dataset.arr === 'bajar') { b.disabled = true; return arranqueBajar(); }
+  if (b.dataset.arr === 'seguir') {
+    localStorage.setItem('procElegido', '1');
+    toast('Sigues en «Solo en este PC». Lo puedes cambiar cuando quieras en Ajustes › Procesado.');
+    refreshView();
+  }
+});
+
 /* Ajustes › Procesado: la tarjeta con lo que hay ahora, la última prueba, «Probar» y «Cambiar…» (abren el asistente) */
 function cfgCuando(t) {
   if (!t) return '';
@@ -630,7 +697,7 @@ document.addEventListener('click', async e => {
 });
 
 export {
-  abrirConfigurar, avisoProbarHtml, cfgAccionHtml, cfgDescargaTotal, cfgEstadoHtml, cfgModelosNecesarios,
+  abrirConfigurar, arranqueHtml, avisoProbarHtml, cfgAccionHtml, cfgDescargaTotal, cfgEstadoHtml, cfgModelosNecesarios,
   faltaModeloHtml, modeloBajar, modeloNombre, modoLinea, modoLineaHtml, prepCola, prepEstado, prepHtml, prepHueco,
   prepVigilar, W, wzAccion, wzCandidata, wzProv,
 };

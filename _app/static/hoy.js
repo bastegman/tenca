@@ -22,9 +22,10 @@ import {
   $, $$, aDate, allAudios, api, APP_NAME, avisoOutlookHtml, avisoResumenLocalHtml, closeModal, detalleHtml, esc, estDuration,
   fmtClock, fmtDur, go, I, isLive, jobFor, LANGS, lastTxJobFor, liveAudios, liveBanner, main, MES, nfc, openModal,
   openRec, openSettings, pad, pollJobs, pollRec, refreshTree, refreshView, renderView, S, statusOf, submitTx, toast,
+  verProyectos,
 } from './app.js';
 import { iconOf, saveProps, titleOf, vocabOptions, welcomeCard, wsPatch } from './notas.js';
-import { avisoProbarHtml, cfgAccionHtml } from './configurar.js';
+import { arranqueHtml, avisoProbarHtml, cfgAccionHtml } from './configurar.js';
 
 const HOY_REVISAR_DIAS = 30;  // «Para revisar»: lo de los últimos 30 días (lo de antes, en Reuniones)
 const HOY_REVISAR_MAX = 8;
@@ -117,7 +118,7 @@ function hoyRevision(a) {
   const sinNombre = (a.speakers && a.speakers.sin_nombre) || 0;
   if (sinNombre) anota(`${sinNombre} ${sinNombre === 1 ? 'voz' : 'voces'} sin nombre`, true, 'voces', 'Ponles nombre');
   if (!a.has_summary && hoySumError(a.path)) { anota('No se pudo resumir', true, 'resumir', 'Reintentar el resumen'); fallo ||= hoySumJob(a.path); }
-  if ((S.vocab || []).length && !(a.props || {}).workstream && !hoySinProyecto(a)) anota('¿De qué proyecto es?', false, 'proyecto', 'Elegir proyecto');
+  if (verProyectos() && (S.vocab || []).length && !(a.props || {}).workstream && !hoySinProyecto(a)) anota('¿De qué proyecto es?', false, 'proyecto', 'Elegir proyecto');
   if (!motivos.length) return null;
   if (a.has_summary) motivos.unshift({ texto: 'Resumen listo', aviso: false });
   return { a, motivos, accion, fallo };
@@ -250,7 +251,7 @@ function hoyAhoraHtml() {
       <button class="btn ha-grabar" data-act="hoy-tarjeta" title="Abre la tarjeta de grabar para ponerle nombre y proyecto"><i class="recdot"></i>Grabar…</button></section>`;
   }
   const idi = hoyLinea(p, 'idioma'), proy = p.proyecto || {};
-  const vocab = (S.vocab || []).length ? `<label class="ha-chip" title="Proyecto › workstream: su carpeta, su idioma y su vocabulario">${I.folder}<select data-hoy="vocab" aria-label="Proyecto">${hoyProyOpciones(proy.vocab || '')}</select></label>` : '';
+  const vocab = verProyectos() && (S.vocab || []).length ? `<label class="ha-chip" title="Proyecto › workstream: su carpeta, su idioma y su vocabulario">${I.folder}<select data-hoy="vocab" aria-label="Proyecto">${hoyProyOpciones(proy.vocab || '')}</select></label>` : '';
   const lang = idi ? `<label class="ha-chip" title="Idioma de la reunión">${I.globe}<select data-hoy="idioma" aria-label="Idioma">${LANGS.map(([v, l]) => `<option value="${v}"${v === (idi.code || '') ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : '';
   const motivo = [proy.vocab ? proy.motivo : '', idi && idi.origen !== 'ajustes' ? `idioma ${idi.origen_txt}` : ''].filter(Boolean).join(' · ');
   const nombre = p.nombre?.valor || info.titulo;
@@ -396,7 +397,7 @@ function hoyRevisarHtml(lista, now) {
   const filas = lista.slice(0, HOY_REVISAR_MAX).map(r => {
     const a = r.a, proy = hoyProyTxt(a);
     return `<div class="hr-fila" data-go="a" data-path="${esc(a.path)}"><span class="hr-dia">${esc(hoyDiaTxt(hoyFechaDe(a), now))}</span>
-      <div class="hr-t"><div class="hr-n">${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(hoyTitulo(a))}${proy ? `<span class="hr-proy">${esc(proy)}</span>` : !(S.vocab || []).length ? '' : hoySinProyecto(a) ? '<span class="hr-proy">Ningún proyecto</span>' : '<span class="hr-proy sin">Sin proyecto</span>'}</div>
+      <div class="hr-t"><div class="hr-n">${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(hoyTitulo(a))}${!verProyectos() ? '' : proy ? `<span class="hr-proy">${esc(proy)}</span>` : !(S.vocab || []).length ? '' : hoySinProyecto(a) ? '<span class="hr-proy">Ningún proyecto</span>' : '<span class="hr-proy sin">Sin proyecto</span>'}</div>
       <div class="hr-sub">${r.motivos.map(m => m.aviso ? `<b class="aviso">${esc(m.texto)}</b>` : esc(m.texto)).join(' · ')}</div>${hoyFalloHtml(r.fallo)}</div>
       <div class="hr-acts">${r.fallo ? cfgAccionHtml(r.fallo) : ''}<button class="btn sm" data-act="hoy-accion" data-k="${r.accion.k}" data-path="${esc(a.path)}">${esc(r.accion.label)}</button></div></div>`;
   }).join('');
@@ -592,7 +593,7 @@ function viewHoy() {
     ${avisoOutlookHtml()}
     ${avisoResumenLocalHtml()}
     <h1>Hoy <span class="sub">· ${esc(hoyFechaLarga(now))}</span></h1>
-    ${welcomeCard(all)}
+    ${arranqueHtml(all) || welcomeCard(all)}
     <div id="hoySiguiente" class="hoy-siguiente-box"></div>
     <div class="hoy-grid">
       <div class="hoy-ahora-box" id="hoyAhora">${hoyAhoraHtml()}</div>
@@ -622,7 +623,7 @@ function hoyPreparar(c) {
     + LANGS.map(([v, l]) => `<option value="${v}"${'idioma' in p && p.idioma === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
   openModal(`<h3>Preparar «${esc(c.subject)}»</h3>
     <div class="help" style="margin:0 0 12px">${esc(hoyDiaTxt(ini, new Date(), true))} a las ${hoyHora(c.start)}. Al grabarla (con «Grabar», Ctrl+Alt+R o el aviso de Teams) se usará esto.</div>
-    <label class="hp-l">Proyecto<select id="hpVocab" class="input">${vocab}</select></label>
+    <label class="hp-l solo-proy">Proyecto<select id="hpVocab" class="input">${vocab}</select></label>
     <label class="hp-l">Idioma<select id="hpIdioma" class="input">${langs}</select></label>
     <label class="hp-l">Contexto <span class="muted">(opcional: de qué va y quién participa; ayuda a la transcripción y al resumen)</span>
       <textarea id="hpCtx" class="input" rows="3" maxlength="500">${esc(p.contexto || '')}</textarea></label>
