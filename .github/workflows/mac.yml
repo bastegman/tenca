@@ -70,6 +70,12 @@ jobs:
         run: |
           "$RUNNER_TEMP/venv-lock/bin/python" -m unittest discover -s tests -t tests -p test_mac_sistema.py -v
           "$RUNNER_TEMP/venv-lock/bin/python" -m unittest discover -s tests -t tests -p test_mac_secretos.py -v
+          # el aviso de llamada nativo (NSPanel) de verdad: arriba a la derecha, sin robar el foco, solo graba con el
+          # botón; falla si se salta (sin AppKit no probaría nada)
+          "$RUNNER_TEMP/venv-lock/bin/python" -m unittest discover -s tests -t tests -p test_mac_aviso.py -v 2>&1 \
+            | tee "$RUNNER_TEMP/salida-aviso.txt"
+          test ${PIPESTATUS[0]} -eq 0
+          if grep -q "skipped" "$RUNNER_TEMP/salida-aviso.txt"; then echo "::error::test_mac_aviso se ha saltado"; exit 1; fi
       - name: Ventana y barra de menus de verdad (interfaz, ocultar, SIGUSR1, Salir y muerte del lanzador)
         if: ${{ !cancelled() }}
         timeout-minutes: 10
@@ -78,6 +84,12 @@ jobs:
       - name: Salida de audio (BlackHole 2ch si el runner no tiene ninguna)
         if: ${{ !cancelled() }}
         run: bash mac/ci_salida_audio.sh "$RUNNER_TEMP/venv-lock/bin/python"
+      - name: Llamada detectada (quién tiene el micro, sin permisos; no rompe el job)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          "$RUNNER_TEMP/venv-lock/bin/python" mac/ci_llamada.py
       - name: Tap del audio del sistema sin permiso (sin datos o ceros y el estado lo dice, o audio si hay permiso)
         if: ${{ !cancelled() }}
         timeout-minutes: 8

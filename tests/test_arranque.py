@@ -98,7 +98,7 @@ class MicroEnUsoTests(unittest.TestCase):
         self.assertIsNone(recording.mic_scan(e, self.now, images={"chrome.exe"}))
 
     def test_fuera_de_windows_no_hay_nada(self):
-        if not recording.WINDOWS:
+        if not recording.WINDOWS and sys.platform != "darwin":  # en Mac se lee Core Audio: test_llamada_cualquier_app
             self.assertIsNone(recording.mic_meeting_app())
             self.assertIsNone(recording.running_images())
 

@@ -54,6 +54,7 @@ P_PROCESOS = 0x70727323          # 'prs#'  kAudioHardwarePropertyProcessObjectLi
 P_PID = 0x70706964               # 'ppid'  kAudioProcessPropertyPID
 P_BUNDLE = 0x70626964            # 'pbid'  kAudioProcessPropertyBundleID
 P_SALIDA_ACTIVA = 0x7069726f     # 'piro'  kAudioProcessPropertyIsRunningOutput
+P_ENTRADA_ACTIVA = 0x70697269    # 'piri'  kAudioProcessPropertyIsRunningInput (el micro u otra entrada)
 P_CONF = 0x736c6179              # 'slay'  kAudioDevicePropertyStreamConfiguration
 ENTRADA = 0x696e7074             # 'inpt'  kAudioObjectPropertyScopeInput
 MUTE_NO = 0                      # CATapUnmuted: lo que suena se sigue oyendo mientras se graba
@@ -182,6 +183,31 @@ def procesos_con_salida(excluir_pid=None):
         try:
             bid = _cfstring(get(p, P_BUNDLE, "CFStringRef")) or None
         except Exception:  # sin bundle (afplay, un binario suelto)
+            bid = None
+        out.append((pid, bid))
+    return out
+
+
+def procesos_con_micro(excluir_pid=None):
+    """[(pid, bundle_id)] de los procesos con una ENTRADA de audio abierta ahora (el micro: una llamada de Zoom, Meet en
+    el navegador…), para el aviso «● Grabar» (recording.mic_meeting_app). Lo mismo que procesos_con_salida con
+    kAudioProcessPropertyIsRunningInput: Core Audio dentro de este proceso, sin permisos (medido el 04/12 y el
+    08/12/2026 en macOS 26.5.1 Intel: la lectura no abre ningun aviso) y sin lanzar un proceso por consulta."""
+    from soundcard import coreaudio as ca
+    get = ca._CoreAudio.get_property
+    out = []
+    for p in list(get(SISTEMA, P_PROCESOS, "AudioObjectID")):
+        try:
+            if not get(p, P_ENTRADA_ACTIVA, "UInt32")[0]:
+                continue
+            pid = int(get(p, P_PID, "SInt32")[0])
+        except Exception:  # el proceso se ha ido entre la lista y la consulta
+            continue
+        if excluir_pid is not None and pid == excluir_pid:
+            continue
+        try:
+            bid = _cfstring(get(p, P_BUNDLE, "CFStringRef")) or None
+        except Exception:
             bid = None
         out.append((pid, bid))
     return out

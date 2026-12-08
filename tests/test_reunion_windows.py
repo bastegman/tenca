@@ -377,12 +377,14 @@ class AvisoTests(unittest.TestCase):
         with open(os.path.join(ART, "foco.json"), "w", encoding="utf-8") as f:
             json.dump(foco, f, indent=1)
         trabajo.cerrar()
-        # abajo y centrado en el área de trabajo (sin pisar la barra de tareas), tamaño ~380×84 × escala (340 hasta que
-        # llevó «Cambiar» junto al proyecto, 16/11/2026; 64 de alto hasta la cabecera de marca, 29/11/2026)
+        # arriba a la derecha del área de trabajo (sin pisar la barra de tareas), como la tarjeta de llamada de Yogurt
+        # (abajo en el centro hasta el 8/12/2026), tamaño ~380×84 × escala (340 hasta que llevó «Cambiar» junto al
+        # proyecto, 16/11/2026; 64 de alto hasta la cabecera de marca, 29/11/2026)
         self.assertGreaterEqual(x, l)
         self.assertLessEqual(x + w, r)
         self.assertLessEqual(y + h, b)
-        self.assertLessEqual(abs((x + w / 2) - (l + r) / 2), 2 * e["escala"] + 2)
+        self.assertLessEqual(abs((r - (x + w)) - aviso_mod.MARGEN * e["escala"]), 2, e)
+        self.assertLessEqual(abs((y - t) - aviso_mod.MARGEN * e["escala"]), 2, e)
         self.assertLessEqual(abs(w - 380 * e["escala"]), 4)
         self.assertLessEqual(abs(h - (aviso_mod.ALTO + aviso_mod.CABECERA_ALTO) * e["escala"]), 4)
         self.assertTrue(e.get("exstyle", 0) & 0x08000000, "WS_EX_NOACTIVATE")  # no roba el foco

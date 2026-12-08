@@ -185,9 +185,11 @@ class NotesPerfilTests(TempTree):
         self.write("Alfa/Vocabulario/General.txt", "API, SLA\n")
         audio = self.wav("Alfa/r.wav")
         st = {"language": "pt", "prompt": "general"}
-        self.assertEqual(server.meeting_setup(audio, st), {"prompt": "general", "about": "", "language": "pt"})
+        sin = {"nombres": [], "nombres_nube": []}  # sin participantes ni título con nombres (test_vocab_cita)
+        self.assertEqual(server.meeting_setup(audio, st), {"prompt": "general", "about": "", "language": "pt", **sin})
         self.write("Alfa/r.md", "---\nproyecto: Alfa\nworkstream: General\nidioma: auto\ncontexto: Comité\n---\n")
-        self.assertEqual(server.meeting_setup(audio, st), {"prompt": "API, SLA", "about": "Comité", "language": ""})
+        self.assertEqual(server.meeting_setup(audio, st),
+                         {"prompt": "API, SLA", "about": "Comité", "language": "", **sin})
         self.write("Alfa/r.md", "---\nidioma: en-pt\n---\n")
         self.assertEqual(server.meeting_setup(audio, st)["language"], "en-pt")
 

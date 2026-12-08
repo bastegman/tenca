@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Aviso flotante «● Grabar / ✕» que la app abre, en un proceso aparte (como el selector de carpetas), al detectar
-una llamada. Ventana sin borde, siempre visible, abajo en el centro del monitor principal (respetando la barra de
-tareas), que NO roba el foco (WS_EX_NOACTIVATE: puedes seguir escribiendo en la llamada). Se cierra sola a los
-20 s, al pulsar ✕, al empezar a grabar (también con Ctrl+Alt+R) o si la app se cierra. En «Ya ha empezado «X»» la ✕
-es «Ahora no» (como en la app): no se vuelve a proponer esa reunión hasta la próxima grabación.
+una llamada. Ventana sin borde, siempre visible, arriba a la derecha del monitor principal (la de llamada; las demás,
+abajo en el centro; respetando la barra de tareas, ver posicion), que NO roba el foco (WS_EX_NOACTIVATE: puedes
+seguir escribiendo en la llamada). Se cierra sola a los 20 s, al pulsar ✕, al empezar a grabar (también con
+Ctrl+Alt+R) o si la app se cierra. En «Ya ha empezado «X»» la ✕ es «Ahora no» (como en la app): no se vuelve a
+proponer esa reunión hasta la próxima grabación.
 
     python aviso.py --puerto 8765 [--titulo "Reunión semanal"] [--nombre "Reunión semanal"] [--vocab ID]
                     [--tema "Alfa · General"] [--segundos 20] [--ocultar-captura]
@@ -90,6 +91,29 @@ def limpiar_texto(s, limite=200):
     puede rechazar con TclError), sin saltos de línea ni controles, y acotado."""
     s = "".join(ch for ch in str(s or "") if ord(ch) <= 0xFFFF and (ch.isprintable() or ch == " "))
     return " ".join(s.split())[:limite]
+
+
+def titulo_llamada(app):
+    """El título del aviso de llamada sin nombre de reunión (sin Teams ni cita): la app que tiene el micro."""
+    app = limpiar_texto(app, 40)
+    if not app:
+        return "Llamada en curso"
+    return "Llamada en el navegador" if app == "el navegador" else f"Llamada de {app}"
+
+
+MARGEN = 16  # px a 96 ppp entre el aviso de llamada y la esquina del área de trabajo
+
+
+def posicion(modo, area, w, h, s=1.0):
+    """(x, y) del aviso en el área de trabajo (izquierda, arriba, derecha, abajo). El de llamada («● Grabar» al
+    empezar una, y «Ya ha empezado «X»»), arriba a la derecha, como las notificaciones y la tarjeta «Take notes?» de
+    Yogurt: no tapa la cara de nadie ni los controles de la llamada, que van abajo (8/12/2026). Los demás (fin de la
+    llamada, mensajes y preguntas), abajo en el centro, como siempre."""
+    l, t, r, b = area
+    if modo in ("llamada", "siguiente"):
+        m = int(MARGEN * s)
+        return max(l, r - w - m), t + m
+    return l + (r - l - w) // 2, b - h - int(24 * s)
 
 
 def dpi_aware():
@@ -325,7 +349,7 @@ class Aviso:
             self.cambiar_btn.bind("<Enter>", lambda e: self.cambiar_btn.configure(fg=C["boton_hover"]))
             self.cambiar_btn.bind("<Leave>", lambda e: self.cambiar_btn.configure(fg=C["boton"]))
             ancho_sub = max(int(60 * s), ancho_txt - f_link.measure(enlace) - int(6 * s))
-        defecto = "La llamada ha terminado" if self.fin else "Llamada en curso"
+        defecto = "La llamada ha terminado" if self.fin else titulo_llamada(getattr(args, "app", ""))
         self.l_tit.configure(text=self._encajar(f_tit, titulo or defecto, ancho_txt))
         # con «Cambiar» al lado, el proyecto › lista sin «Tema:» delante: así cabe entero más a menudo
         if self.fin:
@@ -348,7 +372,7 @@ class Aviso:
         self.cerrar_btn.bind("<Leave>", lambda e: self.cerrar_btn.configure(fg=C["suave"]))
         self.w, self.h = int(ancho * s), int((ALTO + CABECERA_ALTO + (BARRA_FIN if self.fin else 0)) * s)
         l, t, r, b = area_trabajo(root)
-        self.x, self.y = l + (r - l - self.w) // 2, b - self.h - int(24 * s)
+        self.x, self.y = posicion(modo, (l, t, r, b), self.w, self.h, s)
         self.area = [l, t, r, b]
         root.geometry(f"{self.w}x{self.h}+{self.x}+{self.y}")
 
@@ -676,6 +700,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="Aviso flotante de la app al detectar una llamada")
     p.add_argument("--puerto", type=int, default=8765)
     p.add_argument("--titulo", default="")
+    p.add_argument("--app", default="")  # la app de la llamada («Zoom», «el navegador»): el título si no hay reunión
     p.add_argument("--nombre", default="")
     p.add_argument("--vocab", default="")
     p.add_argument("--tema", default="")

@@ -219,6 +219,12 @@ guardada en el Llavero.
 en Mac no hay atajo global. Lo que se borra va a la Papelera. Lo que depende de Windows (como leer la reunión de
 Teams) sale en Ajustes como «Solo en Windows».
 
+**Aviso de llamada:** como en Windows, cuando una app de llamada (Zoom, Teams, Webex, FaceTime, Slack, WhatsApp o el
+navegador) abre el micro, arriba a la derecha sale «● Grabar». No pide ningún permiso más: Tenca pregunta a macOS qué
+app usa el micro, no lee ventanas ni pantallas. No activa Tenca ni te quita el foco, no sale al compartir pantalla (con
+«Al compartir pantalla» marcado) y nunca graba solo. Si tu macOS no da la lista de procesos de audio (es de macOS
+14), no sale, sin más. El fin de la llamada («paro en 30 s») sigue siendo solo de Windows.
+
 **Desinstalar:**
 
 ```sh
@@ -286,10 +292,13 @@ El detalle de cada pantalla. `LEEME.txt`, el que va en el zip, cabe en una panta
   derecha, deja subir o bajar «Tú» y «Los demás» y quitar el eco de los altavoces de tu micro
   (no cambia el archivo). Para usarla en otro programa, «Exportar audio mezclado» deja en el
   Escritorio un WAV normal: el original, abierto fuera, suena con tu voz en un oído.
-- Si estás en una llamada de Teams y no estás grabando, arriba aparece
-  «📞 Teams en llamada · ● Tomar Notas».
-- Al detectar la llamada, abajo en el centro aparece un aviso pequeño con el nombre de la reunión y
-  «● Grabar»: púlsalo para empezar sin salir de Teams (se cierra solo a los 20 s o con ✕).
+- Si estás en una llamada y no estás grabando, arriba aparece «📞 Zoom en llamada · ● Tomar Notas» (con la app de
+  la llamada). Vale con las apps de llamada que usan el micro: Teams, Zoom, Webex, Slack, WhatsApp, Discord, GoTo,
+  Skype, FaceTime en Mac, y Meet y las demás en el navegador, en Windows y en Mac.
+- Al detectar la llamada, arriba a la derecha aparece un aviso pequeño con el nombre de la reunión (o «Llamada de
+  Zoom» si no se sabe) y «● Grabar»: púlsalo para empezar sin salir de la llamada. No te quita el foco (sigues
+  escribiendo en la llamada), sale una vez por llamada, se cierra solo a los 20 s o con ✕ y nunca graba solo. Un
+  navegador cuenta en cuanto usa el micro: si dictas en una web, también puede salir (se cierra solo).
 - Al grabar, la app propone el nombre, el proyecto y los participantes a partir de la ventana de
   la reunión de Teams, de tus reuniones recientes y, si lo activas en Ajustes › Calendario y
   Teams, de tu calendario de Outlook (clásico); sin calendario también funciona. El proyecto
@@ -363,7 +372,10 @@ El detalle de cada pantalla. `LEEME.txt`, el que va en el zip, cabe en una panta
   creas un proyecto y sus workstreams, cada uno con su lista de nombres, siglas y productos
   separados por comas (los más importantes primero). Al grabar eliges el workstream y Whisper los
   escribe bien. Whisper solo lee unos 45 términos: el propio editor te dice cuáles se quedan
-  fuera. Si ya tienes tus listas en una carpeta (en OneDrive, por ejemplo), «Usar las listas
+  fuera. Además, cada reunión le pasa a Whisper sus propios nombres: los participantes (los de la cita de Outlook o
+  los que escribas en la reunión) y los nombres propios de su título («Comité Orvalia» → Orvalia), detrás de tu lista y
+  los primeros en quitarse si no caben. Si Whisper, en un silencio, escribe esos nombres o tu lista como si se
+  hubieran dicho, Tenca lo quita del texto. Si ya tienes tus listas en una carpeta (en OneDrive, por ejemplo), «Usar las listas
   de una carpeta…» la conecta: cada .txt es un workstream (términos separados por comas o uno
   por línea) y se lee en vivo al grabar, sin copiarlo. Valen los .txt sueltos (el proyecto
   es el nombre de la carpeta), una subcarpeta Vocabulario o una carpeta por proyecto con su
@@ -454,7 +466,9 @@ El detalle de cada pantalla. `LEEME.txt`, el que va en el zip, cabe en una panta
   no ve ni guarda esas credenciales: solo lanza `claude -p` en tu PC, sin herramientas, sin guardar la sesión y sin tus
   hooks ni servidores MCP. Elegir esa opción, con su aviso, es el consentimiento: también se resumen solas las
   reuniones transcritas en local (las de los últimos 3 días).
-- Con la nube, el audio (para transcribir) y el texto (para resumir) se envían al proveedor que configures. El resumen
+- Con la nube, el audio (para transcribir) y el texto (para resumir) se envían al proveedor que configures. Con el
+  audio va el vocabulario de la reunión y, de sus participantes, solo los confirmados (los sugeridos por Outlook o
+  Teams se usan para transcribir solo en tu PC). El resumen
   automático solo envía las reuniones transcritas enteras en la nube. Las transcritas en local solo se envían si marcas
   «Resumir también las reuniones transcritas en local» en Ajustes → Procesado → Resumen con IA, o si las resumes a mano.
   De cada reunión, el resumen envía el título (o el nombre del archivo), la fecha y la duración, la transcripción con
@@ -714,4 +728,8 @@ MIT. Ver `LICENSE`.
 
 Las tipografías de `_app/static` (Fraunces y Manrope) van con la SIL Open Font License 1.1, no con la MIT: avisos y
 licencia en `_app/static/fuentes-OFL.txt`. `_app/qrcodegen.py` es la librería de códigos QR de Project Nayuki, MIT, con
-su aviso de copyright y su licencia en la cabecera del propio archivo.
+su aviso de copyright y su licencia en la cabecera del propio archivo. Dos piezas vienen de Yogurt
+(https://github.com/FrigadeHQ/yogurt, MIT, «Copyright (c) 2026 Frigade»), portadas a Python: el filtro de lo que
+Whisper escribe leyendo su prompt (`_app/eco_prompt.py`, de `hallucination.ts`) y la lista de apps de llamada de macOS
+(`MAC_MEETING_APPS` y `MAC_HELPERS` en `_app/recording.py`, de `detect.ts`). Su aviso de copyright y su licencia van
+enteros en la cabecera de `_app/eco_prompt.py`.

@@ -14,7 +14,7 @@ import calendario
 import engines
 import salidas
 from ajustes import DEFAULT_SETTINGS
-from biblioteca import IDIOMA_RE, VOCAB_FOLDER, parse_notes, temas
+from biblioteca import IDIOMA_RE, VOCAB_FOLDER, parse_notes, participantes_confirmados, temas
 from common import APP_NAME, ApiError, clean_name, fold, log, log_exc, natural_key, read_text
 from rutas import (APP_DIR, AUDIO_EXT, CLOUD_ONLY, LINKS, ROOT, VLINK, VOCAB_LINKS, _inside, in_app_dir, link_id,
                    rel_of, root_name, safe)
@@ -443,13 +443,99 @@ def idioma_de(props, st):
     return v if IDIOMA_RE.match(v) else (st.get("language") or "")
 
 
+# --- nombres de la reunion para Whisper (idea de Yogurt, vocab.ts: los nombres de los asistentes son lo que peor
+# escribe). Salen de la cabecera del .md: los participantes (los que Outlook o Teams sugirieron al grabar, o los que
+# escribiste) y las palabras utiles del titulo de la reunion. Van detras del vocabulario del tema y son lo primero que
+# se recorta (engines.build_prompt). A la nube (el prompt viaja con el audio) solo van los participantes confirmados,
+# con la misma regla que el resumen (participantes_confirmados); en local, tambien los sugeridos: no salen del PC.
+PERSONAS_MAX = 15
+TITULO_MAX = 6
+# palabras de un asunto que no dicen nada de la reunion (aunque vayan en mayuscula)
+_TITULO_VACIAS = frozenset(fold(w) for w in (
+    "reunión", "reunion", "meeting", "weekly", "daily", "sync", "call", "llamada", "seguimiento", "kickoff", "kick",
+    "off", "review", "revisión", "revision", "comité", "comite", "update", "status", "estado", "catch", "up",
+    "catchup", "punto", "situación", "situacion", "presentación", "presentacion", "workshop", "taller", "sesión",
+    "sesion", "follow", "planning", "planificación", "retro", "demo", "standup", "stand", "semanal", "mensual",
+    "quincenal", "diario", "diaria", "lunes", "martes", "miércoles", "miercoles", "jueves", "viernes", "monday",
+    "tuesday", "wednesday", "thursday", "friday", "team", "equipo", "proyecto", "project", "general", "notas",
+    "notes", "grabación", "grabacion", "recording", "entrevista", "interview", "teams", "zoom", "meet", "webex",
+    "microsoft", "google", "the", "and", "with", "for", "con", "del", "de", "la", "el", "los", "las", "y", "re", "fw",
+    "rv", "fwd", "tbc", "tbd", "ok", "nuevo", "new", "invitación", "invitacion", "invitation", "online", "virtual",
+    "fase", "phase", "parte", "part", "sprint", "wave", "ronda", "round"))
+
+
+def personas_para_whisper(texto):
+    """Los nombres de un texto de participantes («Ana Pérez, Luis Gómez» o, del directorio de Outlook, «Pérez García,
+    Ana; Gómez, Luis»), como se dicen: «Ana Pérez García». Sin correos, sin lo que va entre paréntesis («(Acme)») y sin
+    repetidos."""
+    texto = " ".join(str(texto or "").split())
+    if not texto:
+        return []
+    trozos = texto.split(";") if ";" in texto else texto.split(",")
+    out, vistos = [], set()
+    for t in trozos:
+        t = " ".join(re.sub(r"\([^)]*\)|\[[^\]]*\]|<[^>]*>", " ", t).split()).strip(" .-")
+        if not t or "@" in t or not re.search(r"[^\W\d_]{2}", t):
+            continue
+        if ";" in texto and "," in t:  # «Apellido, Nombre» (Outlook): como se dice
+            ap, _, no = t.partition(",")
+            t = " ".join((no.strip() + " " + ap.strip()).split())
+        t = t[:60]
+        if fold(t) not in vistos:
+            vistos.add(fold(t))
+            out.append(t)
+    return out[:PERSONAS_MAX]
+
+
+def palabras_titulo(titulo):
+    """Lo util del titulo de una reunion para Whisper: los nombres propios y siglas («Orvalia», «SAP», «Banco
+    Austral»), sin las palabras de siempre («Weekly», «Seguimiento», «Reunión»), ni fechas ni numeros sueltos. Las
+    palabras seguidas en mayuscula van juntas, como se dicen."""
+    out, grupo = [], []
+    for w in re.findall(r"[^\W_][\w&+./'-]*", str(titulo or "")):
+        w = w.strip(".-/'")
+        letras = sum(c.isalpha() for c in w)
+        util = (letras >= 2 and any(c.isupper() for c in w) and fold(w) not in _TITULO_VACIAS
+                and not re.fullmatch(r"\d+[\w./-]*", w))
+        if util:
+            grupo.append(w)
+        elif grupo:
+            out.append(" ".join(grupo))
+            grupo = []
+    if grupo:
+        out.append(" ".join(grupo))
+    vistos, res = set(), []
+    for x in out:
+        if fold(x) not in vistos:
+            vistos.add(fold(x))
+            res.append(x)
+    return res[:TITULO_MAX]
+
+
+def nombres_reunion(abs_audio, props, nube):
+    """Las palabras de la reunion para Whisper (engines.con_nombres): las utiles del titulo y los participantes; con
+    `nube`, solo los confirmados (los sugeridos por Outlook o Teams no salen del PC hasta que los confirmas)."""
+    titulo = props.get("titulo") or os.path.splitext(os.path.basename(abs_audio or ""))[0]
+    gente = participantes_confirmados(props) if nube else (props.get("participantes") or "")
+    out, vistos = [], set()
+    for x in palabras_titulo(titulo) + personas_para_whisper(gente):
+        if fold(x) not in vistos:
+            vistos.add(fold(x))
+            out.append(x)
+    return out
+
+
 def meeting_setup(abs_audio, st):
-    """Lo que esta reunion le pide a Whisper: vocabulario del tema, contexto libre e idioma. Se lee al arrancar
-    una transcripcion y, en directo, en cada trozo (refresh_prompt lo vuelve a leer al cambiarlo en la pagina)."""
+    """Lo que esta reunion le pide a Whisper: vocabulario del tema, contexto libre e idioma, y los nombres de la
+    reunion para el motor local ("nombres") y para la nube ("nombres_nube", solo los participantes confirmados), que
+    se pegan al vocabulario con engines.con_nombres segun donde se transcriba. Se lee al arrancar una transcripcion
+    y, en directo, en cada trozo (refresh_prompt lo vuelve a leer al cambiarlo en la pagina)."""
     props = md_props(abs_audio)
     return {"prompt": vocab_for(abs_audio, st, props),
             "about": " ".join(str(props.get("contexto") or "").split())[:engines.ABOUT_CHARS],
-            "language": idioma_de(props, st)}
+            "language": idioma_de(props, st),
+            "nombres": nombres_reunion(abs_audio, props, nube=False),
+            "nombres_nube": nombres_reunion(abs_audio, props, nube=True)}
 
 
 def resolve_perfil(st, sug=None, elegido=None, auto_folder=None):
