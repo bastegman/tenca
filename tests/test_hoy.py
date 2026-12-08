@@ -625,6 +625,7 @@ const lastTxJobFor = p => S.jobs.filter(j => j.path === p && j.kind !== 'voces' 
 const localStorage = {d: {}, getItem(k) { return this.d[k] ?? null; }, setItem(k, v) { this.d[k] = String(v); }};
 const statusOf = a => a.st, estDuration = a => a.dur || 60, fmtClock = s => `${Math.floor(s / 60)}:${pad(s % 60)}`;
 const fmtDur = s => `${Math.round(s / 60)} min`;
+const verProyectos = () => true;  // app.js: proyectos a la vista (aquí hay uno, Alfa)
 """
 
 

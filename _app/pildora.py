@@ -509,6 +509,8 @@ class Pildora:
         root.deiconify()
         root.update_idletasks()
         self.info = self.av.estilo_windows(root, self.x, self.y, self.ocultar) or self.info
+        if not self.ocultar:  # sin ocultar, estilo_windows no toca la afinidad: se fija y se lee (WDA_NONE), como al
+            self.aplicar_ocultar()  # cambiar el ajuste mientras se graba
         self.info["foco_devuelto"] = self.av.devolver_foco(self.activa_antes, self.info.get("hwnd"))
         self.sondeo.empezar()
         root.after(PINTAR_MS, self.tic)
