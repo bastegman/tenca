@@ -519,8 +519,12 @@ class FuenteSistemaTests(unittest.TestCase):
             if i == 100:
                 f.salida = 11  # se conectan los cascos
         f.al_leer = cambia
-        s = self.arrancar(f, check_s=0.0)
-        self.assertTrue(esperar(lambda: f.lecturas >= 400 and len(f.confs) >= 2))
+        # check_s < 0: se mira la salida en cada lectura. Con 0.0 se miraba solo cuando avanzaba time.monotonic, y en
+        # Windows avanza a saltos de 15,6 ms: el primer tap se leia las 400 lecturas antes de ver el cambio
+        s = self.arrancar(f, check_s=-1.0)
+        # y se espera a que el segundo tap este abierto: «crea agregado» lo apunta el hilo de la fuente y «abre 73» el
+        # que abre la lectura, un poco despues (CI de Windows, 07/12/2026: se miraba entre los dos)
+        self.assertTrue(esperar(lambda: f.lecturas >= 400 and len(f.confs) >= 2 and "abre 73" in f.log), f.log)
         self.assertEqual(s.rehechos, 1)
         self.assertEqual([c["master"] for c in f.confs], ["UID-ALTAVOCES", "UID-CASCOS"])
         # el primero se cierra entero (lectura, agregado y tap, en ese orden) antes de crear el segundo

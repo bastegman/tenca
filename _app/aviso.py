@@ -38,6 +38,7 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -379,9 +380,11 @@ class Aviso:
         self.root.after(2500, lambda: self.cerrar("parada"))
 
     def tic_fin(self):
-        """Cada segundo: la cuenta atrás con lo último que dijo el servidor (se lee en otro hilo)."""
+        """Cada segundo: la cuenta atrás con lo último que dijo el servidor (se lee en otro hilo). El siguiente tic se
+        programa antes de nada: un fallo en este (p. ej. escribir el estado) no para la cuenta atrás para siempre."""
         if self.resultado:
             return
+        self.root.after(1000, self.tic_fin)
         if self.quedan is not None and not self.enviando:
             self.sub(self.texto_cuenta(self.quedan))
             if self.l_num is not None:
@@ -390,7 +393,6 @@ class Aviso:
             self.quedan = max(0, self.quedan - 1)
             if self.args.estado:  # para las pruebas: cómo va la barra
                 self.escribir_estado()
-        self.root.after(1000, self.tic_fin)
 
     def barra_a(self, quedan):
         """La barra de la cuenta atrás, llena en proporción a lo que queda (si el servidor dice más que al abrir, esa
@@ -631,7 +633,16 @@ class Aviso:
         tmp = self.args.estado + ".tmp"  # entero o nada: con --fin-llamada se reescribe cada segundo
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(est, f)
-        os.replace(tmp, self.args.estado)
+        # En Windows, reemplazar un fichero que otro proceso tiene abierto (la prueba leyéndolo) da PermissionError: se
+        # reintenta un momento y, si sigue, esta escritura se pierde (la siguiente llega al cabo de 1 s)
+        for i in range(10):
+            try:
+                os.replace(tmp, self.args.estado)
+                return
+            except PermissionError:
+                if i == 9:
+                    return
+                time.sleep(0.02)
 
     def run(self):
         a, root = self.args, self.root
