@@ -28,6 +28,39 @@ está en este repositorio. «Desarrollo y CI» es para quien mantiene el reposit
   herramientas, apagado, rutas que salen de las carpetas, que no escribe en las reuniones y el proceso de verdad por
   stdio) y `test_ui_smoke.test_ajustes_asistentes_mcp` (el ajuste en Chromium contra el servidor de verdad).
 
+### Los nombres de la reunión para Whisper y el aviso de llamada de cualquier app, también en Mac (08/12/2026)
+
+- **Los nombres de la reunión, en el vocabulario:** cada reunión le pasa a Whisper los nombres de sus participantes (los
+  de la cita de Outlook o los escritos en la reunión, «Apellido, Nombre» pasado a como se dice) y los nombres propios
+  y siglas de su título, detrás del vocabulario del workstream. Si no caben, son lo primero que se quita (luego el
+  contexto libre y al final los últimos términos de la lista; la frase de estilo, nunca). Vale en la cola, en el
+  directo y en el repaso final.
+- **A la nube, solo los participantes confirmados:** como en el resumen, los que Outlook o Teams sugirieron al grabar
+  no salen del PC hasta que los confirmas; en local se usan también los sugeridos.
+- **Whisper leyendo su prompt:** en un silencio, Whisper puede escribir el vocabulario o los nombres como si se
+  hubieran dicho, a veces deformados («Fundacion», «Fundac») o dos veces; también una línea de créditos de subtítulos
+  («Subtitles by…») o los nombres como etiqueta de hablante («Ana Pérez: vale, empezamos»). Eso se quita. Se compara
+  solo con la lista y los nombres, nunca con la frase de estilo ni con lo último dicho: «Bueno, vale» o «Vale,
+  seguimos» se quedan. Portado de Yogurt (MIT; ver Licencia en el README).
+- **Aviso de llamada de cualquier app:** en Windows se añaden WhatsApp, Discord, GoTo, RingCentral, los procesos de
+  Webex y los navegadores Brave, Opera, Vivaldi y Arc a los que ya contaban (Teams, Zoom, Webex, Slack, Skype, Chrome,
+  Edge y Firefox). Sin nombre de reunión, el aviso dice «Llamada de Zoom» (o «Llamada en el navegador») en vez de
+  «Llamada en curso».
+- **En Mac, por primera vez:** Tenca pregunta a Core Audio qué app tiene el micro abierto (sin permisos nuevos, sin
+  leer ventanas) y, si es una de llamada, abre su aviso nativo: un panel arriba a la derecha que no activa Tenca ni
+  quita el foco a la llamada, en todos los escritorios y sobre una llamada a pantalla completa, fuera de lo que se
+  comparte (con «Al compartir pantalla»). Si macOS no da la lista de procesos de audio, no sale (sin error). El fin
+  de la llamada sigue siendo solo de Windows.
+- **Arriba a la derecha:** el aviso «● Grabar» (y el de «Ya ha empezado «X»») sale arriba a la derecha, como las
+  notificaciones, y no abajo en el centro, donde tapaba los controles de la llamada. El de fin de llamada, los
+  mensajes y las preguntas siguen abajo en el centro. Sigue saliendo una vez por llamada, cerrándose a los 20 s y sin
+  grabar solo.
+- **Desarrollo y CI:** `tests/test_vocab_cita.py`, `tests/test_eco_prompt.py` (con frases reales que no se pueden
+  quitar), `tests/test_llamada_cualquier_app.py` y `tests/test_mac_aviso.py` (el panel de verdad, con un servidor
+  falso: sitio, foco, compartir, el clic de AppKit y el cierre), este último en el paso de sistema del job de Mac, que
+  falla si se salta. `mac/ci_llamada.py` comprueba en la CI de Mac que se ve al proceso que abre el micro (sin romper
+  el job si el runner no tiene entrada de audio).
+
 ### Los modelos de «Quién habla», de una copia propia (07/12/2026)
 
 - **Primero de aquí:** los dos modelos de «Quién habla» (segmentación pyannote 3.0 y huellas CAM++) se bajan primero

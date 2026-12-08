@@ -533,10 +533,62 @@ class Cortes:
 
 
 # ----------------------------------------------------------------------------- reunion en curso
-# --- deteccion de reunion (como Notion): Teams/Zoom/… usando el micro y sin grabar
+# --- deteccion de reunion (como Notion): Teams/Zoom/… usando el micro y sin grabar. En Windows, por el registro de
+# privacidad del micro (mic_scan); en macOS, por Core Audio (mac_scan). Un navegador con el micro abierto cuenta como
+# llamada (Meet, Teams o Zoom en la web): sin leer sus pestañas, que en Mac pediria un permiso más
 MEETING_APPS = (("msteams", "Teams"), ("teams.exe", "Teams"), ("zoom", "Zoom"), ("webex", "Webex"),
-                ("slack", "Slack"), ("skype", "Skype"), ("chrome.exe", "el navegador"),
-                ("msedge.exe", "el navegador"), ("firefox.exe", "el navegador"))
+                ("ciscocollab", "Webex"), ("atmgr", "Webex"), ("slack", "Slack"), ("skype", "Skype"),
+                ("whatsapp", "WhatsApp"), ("discord", "Discord"), ("gotomeeting", "GoTo"), ("goto.exe", "GoTo"),
+                ("ringcentral", "RingCentral"), ("chrome.exe", "el navegador"), ("msedge.exe", "el navegador"),
+                ("firefox.exe", "el navegador"), ("brave.exe", "el navegador"), ("opera.exe", "el navegador"),
+                ("vivaldi.exe", "el navegador"), ("arc.exe", "el navegador"))
+
+# macOS: las apps de llamada por su bundle id, y los procesos de ayuda que abren el micro por ellas. Lista portada de
+# Yogurt (`app/src/main/detect.ts`, MAC_APPS y MAC_HELPERS; https://github.com/FrigadeHQ/yogurt, MIT,
+# «Copyright (c) 2026 Frigade»; el aviso entero de su licencia va en eco_prompt.py y en el README, §Licencia), con
+# Webex y GoTo añadidos.
+# Un id cuenta si es ese o empieza por él y un punto («com.google.Chrome.helper» es Chrome)
+MAC_MEETING_APPS = (("us.zoom.xos", "Zoom"), ("com.microsoft.teams2", "Teams"), ("com.microsoft.teams", "Teams"),
+                    ("com.cisco.webexmeetingsapp", "Webex"), ("Cisco-Systems.Spark", "Webex"),
+                    ("com.webex.meetingmanager", "Webex"), ("com.apple.FaceTime", "FaceTime"),
+                    ("com.tinyspeck.slackmacgap", "Slack"), ("com.hnc.Discord", "Discord"),
+                    ("net.whatsapp.WhatsApp", "WhatsApp"), ("WhatsApp", "WhatsApp"),
+                    ("com.logmein.GoToMeeting", "GoTo"), ("com.logmein.goto", "GoTo"),
+                    ("com.ringcentral.glip", "RingCentral"),
+                    ("com.google.Chrome", "el navegador"), ("company.thebrowser.Browser", "el navegador"),
+                    ("company.thebrowser.dia", "el navegador"), ("com.apple.Safari", "el navegador"),
+                    ("com.microsoft.edgemac", "el navegador"), ("org.mozilla.firefox", "el navegador"),
+                    ("com.brave.Browser", "el navegador"), ("com.operasoftware.Opera", "el navegador"),
+                    ("com.vivaldi.Vivaldi", "el navegador"))
+MAC_HELPERS = (("us.zoom.CptHost", "us.zoom.xos"), ("com.apple.avconferenced", "com.apple.FaceTime"),
+               ("WhatsApp-Helper", "WhatsApp"), ("org.mozilla.plugincontainer", "org.mozilla.firefox"),
+               ("com.apple.WebKit.WebContent", "com.apple.Safari"), ("com.apple.WebKit.GPU", "com.apple.Safari"))
+
+
+def _de_id(bid, ident):
+    return bid == ident or bid.startswith(ident + ".")
+
+
+def mac_app_llamada(bundle_id):
+    """El nombre de la app de llamada de un bundle id con el micro abierto (Core Audio), o None (Tenca, el dictado o
+    cualquier otra que no sea de llamadas)."""
+    bid = str(bundle_id or "")
+    if not bid:
+        return None
+    bid = next((app for helper, app in MAC_HELPERS if _de_id(bid, helper)), bid)
+    return next((label for ident, label in MAC_MEETING_APPS if _de_id(bid, ident)), None)
+
+
+def mac_scan(procesos, propios=()):
+    """App de llamada con el micro abierto entre [(pid, bundle_id)] de Core Audio (mac_audio.procesos_con_micro), o
+    None. `propios`: pids de Tenca (su grabadora abre el micro para grabar y nunca es la llamada)."""
+    for pid, bid in procesos or ():
+        if pid in propios:
+            continue
+        app = mac_app_llamada(bid)
+        if app:
+            return app
+    return None
 
 
 # El registro dice "en uso" cuando LastUsedTimeStart tiene valor y LastUsedTimeStop es 0. Esa pareja se queda asi si
@@ -661,7 +713,14 @@ def mic_entries():
 
 
 def mic_meeting_app():
-    """App de reuniones que tiene ahora mismo el micro abierto (segun el registro de privacidad), o None."""
+    """App de reuniones que tiene ahora mismo el micro abierto, o None: en Windows segun el registro de privacidad, en
+    macOS segun Core Audio (sin permisos; si esa version de macOS no da la lista de procesos de audio, None)."""
+    if sys.platform == "darwin":
+        try:
+            import mac_audio
+            return mac_scan(mac_audio.procesos_con_micro(), propios={os.getpid()})
+        except Exception:
+            return None
     if not WINDOWS:
         return None
     try:

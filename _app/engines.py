@@ -25,6 +25,7 @@ import time
 from time import perf_counter  # aparte de `time`: los tests le ponen un sleep falso
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+import eco_prompt
 import pistas
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -269,7 +270,28 @@ def count_tokens(text):
 
 
 def split_terms(vocab):
-    return [t.strip() for t in re.split(r"[,;\n]+", vocab or "") if t.strip()]
+    return [t.strip() for t in re.split(r"[,;\n]+", partir_nombres(vocab)[0]) if t.strip()]
+
+
+# Los nombres de la reunion (asistentes de la cita y palabras utiles de su titulo, listas.nombres_reunion) viajan
+# pegados al vocabulario detras de este separador: asi llegan igual al trabajador local (JSON), a la nube y al
+# directo sin cambiar ninguna firma. build_prompt los pone detras del vocabulario y son lo PRIMERO que se recorta.
+NOMBRES_SEP = "\x1e"
+NOMBRES_MAX = 20
+
+
+def con_nombres(vocab, nombres):
+    """El vocabulario con los nombres de la reunion detras (NOMBRES_SEP); sin nombres, el vocabulario tal cual."""
+    nombres = [" ".join(str(n).split()) for n in (nombres or []) if n and str(n).strip()]
+    if not nombres:
+        return vocab
+    return partir_nombres(vocab)[0] + NOMBRES_SEP + ", ".join(nombres[:NOMBRES_MAX])
+
+
+def partir_nombres(vocab):
+    """(vocabulario, [nombres]) de lo que hizo con_nombres."""
+    v, _, n = str(vocab or "").partition(NOMBRES_SEP)
+    return v, [x.strip() for x in n.split(", ") if x.strip()]
 
 
 CONTEXT_TOKENS = 60  # en directo: lo ultimo que se dijo en el trozo anterior (al final del prompt)
@@ -289,15 +311,20 @@ def _largest(n, ok):
 
 
 def build_prompt(style, vocab, count=count_tokens, max_bytes=None, limit=PROMPT_TOKENS, context=None, about=None):
-    """Frase de estilo + vocabulario + contexto libre de la reunion (+ en directo, lo ultimo que se dijo) sin
-    pasarse de lo que lee Whisper. Si no cabe, primero se recorta el contexto libre por el final (palabra a
-    palabra, hasta quitarlo) y solo despues se quitan los ULTIMOS terminos del vocabulario; la frase de estilo
-    no se toca. Lo ultimo dicho va al final, pegado al audio, como haria Whisper con el texto anterior: asi
-    enlaza frases cortadas entre trozos y mantiene nombres y mayusculas. Devuelve (prompt, terminos que no caben)."""
-    vocab = " ".join((vocab or "").split())
+    """Frase de estilo + vocabulario + nombres de la reunion (con_nombres) + contexto libre de la reunion (+ en
+    directo, lo ultimo que se dijo) sin pasarse de lo que lee Whisper. Si no cabe, primero se quitan los ULTIMOS
+    nombres de la reunion, luego se recorta el contexto libre por el final (palabra a palabra, hasta quitarlo) y solo
+    despues se quitan los ULTIMOS terminos del vocabulario; la frase de estilo no se toca. Lo ultimo dicho va al
+    final, pegado al audio, como haria Whisper con el texto anterior: asi enlaza frases cortadas entre trozos y
+    mantiene nombres y mayusculas. Devuelve (prompt, terminos que no caben); los nombres no cuentan ahi."""
+    vocab, names = partir_nombres(vocab)
+    vocab = " ".join(vocab.split())
     terms, sep = split_terms(vocab), ", "
     if len(terms) <= 1:  # texto libre, sin comas: se recorta por palabras
         terms, sep = vocab.split(), " "
+    ya = {eco_prompt.plegar(t) for t in terms}  # sin los que ya estan en la lista (ni repetidos)
+    names = [n for n in (" ".join(x.split()) for x in names)
+             if n and eco_prompt.plegar(n) not in ya and not ya.add(eco_prompt.plegar(n))]
     ctx = " ".join((context or "").split())[-400:]  # ~60 tokens son unos 250 caracteres: se recorta antes de contar
     while ctx and count(ctx) > CONTEXT_TOKENS:  # se queda con el final
         ctx = ctx.split(" ", 1)[1] if " " in ctx else ""
@@ -306,19 +333,25 @@ def build_prompt(style, vocab, count=count_tokens, max_bytes=None, limit=PROMPT_
     words = " ".join((about or "").split())[:ABOUT_CHARS].split()
     words = words[:_largest(len(words), lambda k: count(" ".join(words[:k])) <= ABOUT_TOKENS)]
 
-    def join(n, w=None):
+    def join(n, w=None, m=None):
         w = len(words) if w is None else w
-        return " ".join(p for p in ((style or "").strip(), sep.join(terms[:n]), " ".join(words[:w]), ctx) if p)
+        m = len(names) if m is None else m
+        vt = sep.join(terms[:n])
+        nt = ", ".join(names[:m])
+        lista = (vt + ", " + nt) if vt and nt else (vt or nt)  # los nombres, como un termino mas detras de la lista
+        return " ".join(p for p in ((style or "").strip(), lista, " ".join(words[:w]), ctx) if p)
 
-    def fits(n, w=None):
-        t = join(n, w)
+    def fits(n, w=None, m=None):
+        t = join(n, w, m)
         return count(t) <= limit and (not max_bytes or len(t.encode("utf-8")) <= max_bytes)
 
     n = len(terms)
     if not fits(n):
-        words = words[:_largest(len(words), lambda w: fits(n, w))]  # primero cede el contexto libre...
+        names = names[:_largest(len(names), lambda m: fits(n, None, m))]  # primero ceden los nombres de la cita...
         if not fits(n):
-            n = _largest(n, fits)  # ...y si ni asi cabe, los ultimos terminos del vocabulario
+            words = words[:_largest(len(words), lambda w: fits(n, w))]  # ...luego el contexto libre...
+            if not fits(n):
+                n = _largest(n, fits)  # ...y si ni asi cabe, los ultimos terminos del vocabulario
     return join(n) or None, terms[n:]
 
 
@@ -365,14 +398,35 @@ def _vocab_echo(low, terms):
     return len(items) >= 5 and sum(i in terms for i in items) >= 0.8 * len(items)
 
 
-def clean_segments(segs, prompt=None, language=None):
+def terminos_del_prompt(prompt, vocab):
+    """(terminos, nombres) del vocabulario y de los nombres de la reunion (con_nombres) que van de verdad en el prompt
+    (lo recortado no lo ha visto Whisper), en una linea cada uno, para el filtro de ecos (eco_prompt). La frase de
+    estilo, el contexto libre y lo ultimo dicho no entran: son frases que la gente dice de verdad («Vale, perfecto»)."""
+    v, nombres = partir_nombres(vocab)
+    lista = split_terms(v)
+    if len(lista) <= 1:
+        lista = v.split()
+    dentro = (lambda t: t in prompt) if prompt else (lambda t: True)
+    nombres = [n for n in nombres if dentro(n)]
+    return ", ".join([t for t in lista if dentro(t)] + nombres), ", ".join(nombres)
+
+
+def clean_segments(segs, prompt=None, language=None, vocab=None):
+    """Quita lo que no es voz: frases de subtitulos, el prompt leido de vuelta, texto en otro alfabeto y repeticiones.
+    vocab: el vocabulario con los nombres de la reunion que se paso al motor (con_nombres); con el, tambien las
+    lecturas deformadas de esos terminos y nombres, y esos nombres puestos como etiqueta de hablante (eco_prompt)."""
     echo = {s.strip().lower() for s in re.split(r"(?<=[.?!])\s+", prompt or "") if len(s.strip()) > 8}
     terms = {t.lower() for t in split_terms(prompt)} if (prompt or "").count(",") >= 4 else set()
+    lista, nombres = terminos_del_prompt(prompt, vocab) if vocab else ("", "")
     out = []
     for start, end, text in segs:
         text = (text or "").strip()
+        if nombres:
+            text = eco_prompt.sin_etiqueta(text, nombres).strip()
         low = text.lower()
-        if not text or (len(text) < 100 and HALLUCINATION.search(text)) or low in echo:
+        if not text or (len(text) < 100 and HALLUCINATION.search(text)) or low in echo or eco_prompt.es_credito(text):
+            continue
+        if lista and eco_prompt.es_eco(text, lista):
             continue
         if terms and _vocab_echo(low, terms):
             continue
@@ -1410,7 +1464,8 @@ class LocalEngine:
                                    "language": language or None, "prompt": prompt or None, "about": about or None},
                                   on_progress=progress, idle_timeout=1200, cancelled=cancelled)
         segs = [tuple(s) for s in res["segments"]]
-        return clean_segments(segs, res.get("prompt"), res.get("language")), res.get("language"), res.get("duration")
+        return (clean_segments(segs, res.get("prompt"), res.get("language"), vocab=prompt), res.get("language"),
+                res.get("duration"))
 
 
 # ----------------------------------------------------------------------------- cupo y claves (nube)
@@ -2019,7 +2074,8 @@ class CloudEngine:
                         pass
                 # el filtro de ecos, con la frase de estilo de esa parte (la de su idioma o mezcla)
                 return i, clean_segments(parse_verbose(res, a, b), self.prompt_for(lang, prompt, about=about)[1],
-                                         lang if lang and not lang_pair(lang) else None), res.get("language")
+                                         lang if lang and not lang_pair(lang) else None, vocab=prompt), \
+                    res.get("language")
 
             results, langs = {}, []
             workers = max(1, min(int(cfg.get("parallel") or 3), 8))
@@ -2044,7 +2100,7 @@ class CloudEngine:
                         f.cancel()
                     raise
             segs = [(a + start, b + start, t) for i in range(n) for a, b, t in results[i]]
-            return (clean_segments(segs, self.prompt_for(language, prompt, about=about)[1]),
+            return (clean_segments(segs, self.prompt_for(language, prompt, about=about)[1], vocab=prompt),
                     idioma_mayor(langs), duration)
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -2114,7 +2170,7 @@ class CloudEngine:
                 pass
         # con el contexto en el filtro de ecos: si Whisper repite la frase anterior, se quita
         full = self.prompt_for(language, prompt, context, about)[1]
-        return clean_segments(parse_verbose(res, 0.0, secs), full), res.get("language")
+        return clean_segments(parse_verbose(res, 0.0, secs), full, vocab=prompt), res.get("language")
 
     def test(self, cfg):
         """Manda 1 s de silencio con CADA clave (la principal y las adicionales de este proveedor) para comprobar que

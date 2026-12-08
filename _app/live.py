@@ -793,8 +793,11 @@ def run(job, path, opts, write, log):
         context = " ".join(t for _, _, t in segs[-CONTEXT_SEGS:])  # para enlazar con lo que se estaba diciendo
         about = opts.get("about") or None
         tm = timing if timing is not None else {}
+        # los nombres de la reunion detras del vocabulario (listas.meeting_setup): a la nube solo los confirmados
+        vocab = engines.con_nombres(opts.get("prompt"), opts.get("nombres_nube" if preset["engine"] == "cloud"
+                                                                 else "nombres"))
         if preset["engine"] == "cloud":
-            out, detected = opts["cloud"].transcribe_array(opts["cloud_cfg"], window, fixed_lang, opts.get("prompt"),
+            out, detected = opts["cloud"].transcribe_array(opts["cloud_cfg"], window, fixed_lang, vocab or None,
                                                            opts["tmp_dir"], job.id, stage, stop,
                                                            context=context,
                                                            model=engines.CloudEngine.live_model(opts["cloud_cfg"]),
@@ -810,7 +813,7 @@ def run(job, path, opts, write, log):
             return stitch(prev, out, st["dedupe_until"], lang)
         secs = len(window) / SR
         req = {"op": "window", "model": preset["model"], "threads": opts["threads"], "language": fixed_lang,
-               "prev_language": lang, "prompt": opts.get("prompt"), "context": context, "beam": 1, "about": about,
+               "prev_language": lang, "prompt": vocab or None, "context": context, "beam": 1, "about": about,
                "oir": oir()}
         for attempt in range(2):
             try:
@@ -836,7 +839,7 @@ def run(job, path, opts, write, log):
         lang = res["language"]
         st["oido"] = [(str(x[0]), x[1], voice) for x in (res.get("oido") or []) if x and x[0]]
         out = [(a + offset, b + offset, t) for a, b, t in res["segments"]]
-        return engines.clean_segments(prev + out, res.get("prompt"), lang)[len(prev):]
+        return engines.clean_segments(prev + out, res.get("prompt"), lang, vocab=vocab)[len(prev):]
 
     st["caught_up"] = False
     paused_logged = False

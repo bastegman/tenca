@@ -1823,7 +1823,10 @@ class Jobs:
             if start:
                 log(f"   continuando desde {start / 60:.1f} min")
             ms = meeting_setup(abs_path, st)  # vocabulario del tema (o el general), contexto libre e idioma del .md
-            vocab, about = ms["prompt"], ms["about"]
+            # los nombres de la reunion detras del vocabulario: a la nube solo los participantes confirmados
+            vocab = engines.con_nombres(ms["prompt"],
+                                        ms.get("nombres" if preset["engine"] == "local" else "nombres_nube"))
+            about = ms["about"]
             # el repaso final usa el idioma que tenga la reunion al terminar (pudo cambiarse); en lote, «el de cada
             # reunion»: el de su .md o el del perfil
             if job.final_pass or getattr(job, "per_meeting", False):

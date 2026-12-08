@@ -19,7 +19,7 @@ import plan as grabar_plan
 from api import PORT
 from app_grabar import llamada_estado
 from biblioteca import IDIOMA_RE
-from common import APP_NAME, ApiError, log, log_exc, read_text
+from common import APP_NAME, WINDOWS, ApiError, log, log_exc, read_text
 from listas import find_vocab, list_vocab, read_vocab
 from ajustes import tema_avisos
 from recording import cue, mic_meeting_app, notify, tk_disponible
@@ -51,8 +51,10 @@ class Hoy:
         # no abre el aviso flotante, ni manda el toast, ni pinta el chip (02/11/2026: saltaban al arrancar sin reunion)
         app, self.meeting_prev = (leido if leido == self.meeting_prev else None), leido
         recording = bool(self.rec and self.rec.alive())
-        if recording:  # para el aviso del sonido del ordenador callado: solo cuenta en una llamada (directo_avisos)
-            self.rec.en_llamada = bool(leido)
+        if recording:  # para el aviso del sonido del ordenador callado: solo cuenta en una llamada (directo_avisos).
+            # Solo en Windows: en Mac el audio del sistema tiene su propio aviso de permiso (mac_audio) y la llamada se
+            # lee desde el 08/12/2026 solo para el aviso «● Grabar»
+            self.rec.en_llamada = bool(leido) and WINDOWS
         fin = getattr(self, "fin_llamada", None)
         if fin is not None and (recording or fin.pendiente()):  # sin grabar no se lee nada más
             try:

@@ -1523,6 +1523,7 @@ def decidir_aviso(app, recording, activado, abierto, avisado):
 # antes, no sale.
 TEMA_PLAN_TOPE = 1.5
 TEMA_PLAN_MAX = 30.0
+AVISO_SCRIPT = "mac_aviso.py" if sys.platform == "darwin" else "aviso.py"
 
 
 class Vigia:
@@ -1590,7 +1591,7 @@ class Vigia:
         self.proc = None
 
     def abrir_aviso(self, puerto, app_dir, python=None, creationflags=0, segundos=20, ocultar=False, siguiente=None,
-                    titulo=None, sub=None, tema=None, tema_plan=None, aspecto="windows"):
+                    titulo=None, sub=None, tema=None, tema_plan=None, aspecto="windows", app=None):
         """Lanza aviso.py (proceso aparte, como el selector de carpetas) con lo que se sabe de la reunión. ocultar: el
         ajuste «Al compartir pantalla» (que el aviso no salga en lo que ven los demás). `siguiente`: el aviso de «Ya
         ha empezado «X»» al parar una grabación, con sus textos; su «Grabar» graba esa reunión (/api/rec/siguiente).
@@ -1605,9 +1606,9 @@ class Vigia:
             titulo = ((self.ultimo or {}).get("teams") or {}).get("title") or sug.get("name") or ""
             etiqueta = sug.get("vocab_label") or ""
 
-            def reunion(etiqueta):
+            def reunion(etiqueta):  # --app: sin reunión (ni Teams ni cita), el título es «Llamada de Zoom»
                 return ["--titulo", titulo, "--nombre", sug.get("name") or "", "--vocab", sug.get("vocab") or "",
-                        "--tema", etiqueta]
+                        "--tema", etiqueta] + ([f"--app={app}"] if app else [])
             if callable(tema_plan):
                 return self._con_tema_plan(tema_plan, etiqueta, lambda e: self._lanzar(
                     reunion(e), puerto, app_dir, python, creationflags, segundos, ocultar, None, aspecto))
@@ -1658,8 +1659,9 @@ class Vigia:
         return lanzar(plan["tema"])
 
     def _lanzar(self, cmd_reunion, puerto, app_dir, python, creationflags, segundos, ocultar, siguiente, aspecto):
-        # aspecto: el tema de Tenca (ajustes.tema_avisos), el mismo para los tres avisos flotantes
-        cmd = [python or sys.executable, os.path.join(app_dir, "aviso.py"), "--puerto", str(puerto), *cmd_reunion,
+        # aspecto: el tema de Tenca (ajustes.tema_avisos), el mismo para los tres avisos flotantes. En macOS, el aviso
+        # nativo (mac_aviso.py, un NSPanel que no activa la app), con los mismos argumentos
+        cmd = [python or sys.executable, os.path.join(app_dir, AVISO_SCRIPT), "--puerto", str(puerto), *cmd_reunion,
                "--segundos", str(segundos), f"--aspecto={aspecto or 'windows'}"] + (
                    ["--ocultar-captura"] if ocultar else [])
         try:
@@ -1686,7 +1688,7 @@ class Vigia:
                                     ocultar=settings.get("ocultar_al_compartir", True) is not False,
                                     tema_plan=tema_plan,  # el tema de Tenca (ajustes.tema_avisos, sin importarlo)
                                     aspecto=settings.get("tema") if settings.get("tema") in ("claro", "oscuro")
-                                    else "windows")
+                                    else "windows", app=app)
         # sin llamada, el de la llamada sobra; el de «Ya ha empezado «X»» no depende de ella: solo se cierra al grabar.
         # Tambien el que espera a su tema (pendiente) aunque abierto() ya lo de por vencido: su plazo puede no haber
         # saltado aun, y lo sacaria despues para una llamada que ya ha terminado
