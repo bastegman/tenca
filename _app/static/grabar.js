@@ -331,11 +331,13 @@ function grPanelHtml(k) {
   }
   if (k === 'vocab') {
     const v = (S.vocab || []).find(x => x.id === p.proyecto.vocab);
-    return `<div class="help" style="margin-top:0">El vocabulario es la lista del proyecto › workstream de arriba: nombres, siglas y productos que Whisper debe escribir bien.${v ? ` ${vocabFit(v)}` : ''}</div>
-      <div class="gr-panel-pie"><button class="btn sm" type="button" data-gr-ir="proyecto">Elegir otro proyecto</button>
+    // sin proyectos a la vista (html.sin-proy, app.js verProyectos), el vocabulario general de Ajustes
+    return `<div class="help" style="margin-top:0"><span class="solo-proy">El vocabulario es la lista del proyecto › workstream de arriba: nombres, siglas y productos que Whisper debe escribir bien.${v ? ` ${vocabFit(v)}` : ''}</span><span class="solo-sin-proy">El vocabulario son los nombres, siglas y productos que Whisper debe escribir bien. Se escribe una vez, en Ajustes › Vocabulario, y vale para todas las reuniones.</span></div>
+      <div class="gr-panel-pie"><button class="btn sm solo-proy" type="button" data-gr-ir="proyecto">Elegir otro proyecto</button>
         ${v ? `<button class="btn sm" type="button" data-gr-ir="editar">${I.edit}Editar la lista</button>` : ''}
-        <button class="btn sm" type="button" data-gr-ir="nuevo">${I.plus}Nuevo proyecto o workstream…</button>
-        <button class="btn sm" type="button" data-gr-ir="conectar" title="Elige la carpeta donde tienes tus listas: se leen al grabar, sin copiarlas">${I.folder}Usar las listas de una carpeta…</button>
+        <button class="btn sm solo-proy" type="button" data-gr-ir="nuevo">${I.plus}Nuevo proyecto o workstream…</button>
+        <button class="btn sm solo-proy" type="button" data-gr-ir="conectar" title="Elige la carpeta donde tienes tus listas: se leen al grabar, sin copiarlas">${I.folder}Usar las listas de una carpeta…</button>
+        <button class="btn sm solo-sin-proy" type="button" data-gr-ir="general">${I.edit}Escribir el vocabulario…</button>
         <button class="btn sm primary" type="button" data-gr-listo="vocab">Listo</button></div>`;
   }
   // resume: lo decide Ajustes › Procesado
@@ -419,6 +421,7 @@ function grClick(e) {
     else if (ir.dataset.grIr === 'nuevo') openVocabEditor(null, volver, v?.project || '');
     else if (ir.dataset.grIr === 'conectar') vocabConectar(volver);
     else if (ir.dataset.grIr === 'procesado') { closeModal(false); openSettings({ sec: 'procesado' }); }
+    else if (ir.dataset.grIr === 'general') { closeModal(false); openSettings({ sec: 'vocabulario' }); }
     return;
   }
   const s = e.target.closest('[data-sug-titulo]');

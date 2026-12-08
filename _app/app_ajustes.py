@@ -111,6 +111,8 @@ class Ajustes:
                     d[k] = bool(b[k])
             if "live_auto" in b:
                 d["live_auto"] = bool(b["live_auto"])
+            if isinstance(b.get("mostrar_proyectos"), bool):  # Ajustes › Proyectos: «Mostrar proyectos y destinos»
+                d["mostrar_proyectos"] = b["mostrar_proyectos"]
             if b.get("audio_defecto") in conservar.POLITICAS:  # el de serie de las reuniones nuevas (conservar.py)
                 d["audio_defecto"] = b["audio_defecto"]
             if b.get("tema") in TEMAS:  # Como Windows / Claro / Oscuro

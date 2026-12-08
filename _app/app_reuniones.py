@@ -216,6 +216,11 @@ class Reuniones:
                 "outlook_aviso": {"pendiente": bool(st.get("aviso_outlook")) and bool(st.get("outlook_on")),
                                   "asistentes": st.get("outlook_asistentes") or ""},
                 "parar_al_colgar": st.get("parar_al_colgar", True) is not False,
+                # proyectos y destinos en la interfaz: True, False o None (automático: los hay o no; app.js)
+                "mostrar_proyectos": st.get("mostrar_proyectos") if isinstance(st.get("mostrar_proyectos"), bool)
+                else None,
+                # instalación nueva: el modelo de este PC se descarga solo (Inicio); las pruebas lo apagan
+                "descarga_auto": not os.environ.get("CHULETA_PRUEBAS_SIN_DESCARGA_AUTO"),
                 "tema": st.get("tema") if st.get("tema") in ("windows", "claro", "oscuro") else "windows",
                 "audio_defecto": conservar.de_ajustes(st), "audio_politicas": list(conservar.POLITICAS),
                 "summary": {"auto": bool(st.get("summary_auto", True)), "local": bool(st.get("summary_auto_local")),

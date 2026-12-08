@@ -61,6 +61,30 @@ está en este repositorio. «Desarrollo y CI» es para quien mantiene el reposit
   falla si se salta. `mac/ci_llamada.py` comprueba en la CI de Mac que se ve al proceso que abre el micro (sin romper
   el job si el runner no tiene entrada de audio).
 
+### Empezar sin decidir nada, una píldora mientras grabas, y proyectos y destinos solo si los usas (08/12/2026)
+
+- **Primer arranque sin decisiones:** una instalación nueva ya no pide elegir dónde se procesa antes de grabar. Empieza
+  en «Solo en este PC», Inicio dice que ya se puede grabar y el modelo de transcripción se descarga solo (una vez, con
+  su % y lo que queda). Se puede grabar mientras tanto: no se pierde nada.
+- **La nube y Claude, después de la primera reunión:** una tarjeta en Inicio, que no bloquea, propone resumir con IA y
+  dice qué sale del PC con cada opción (con tu cuenta de Claude, solo el texto; con una API, el audio y el texto).
+  «Ver las opciones» abre el asistente de siempre y «Seguir solo en este PC» la quita para siempre. A quien ya había
+  elegido, o tiene otra opción guardada, no le cambia nada.
+- **Proyectos, workstreams y destinos, cuando hagan falta:** en una instalación nueva no salen (tarjeta de grabar,
+  Inicio, la reunión, la tabla de Reuniones y Ajustes) hasta crear el primer proyecto; desde entonces se ven siempre.
+  Quien ya los usa los sigue viendo igual.
+- **Una píldora flotante mientras grabas:** pequeña, a la derecha de la pantalla y siempre encima, con el pájaro, un
+  punto rojo y unas barras que se mueven con el sonido. Al pasar el ratón enseña el tiempo de grabación, un clic abre
+  Tenca y se puede arrastrar (recuerda dónde la dejas). No quita el foco a la llamada, no sale al compartir pantalla si
+  así está en Ajustes y se va sola al parar. En Windows y en Mac (`pildora.py` y `mac_pildora.py`).
+- **«Mostrar proyectos y destinos»**, en Ajustes › Proyectos: encendido de serie para quien ya tiene proyectos o
+  copias en otras carpetas. Apagado solo los esconde: las listas y las copias siguen funcionando al grabar.
+- **Desarrollo y CI:** `tests/test_ui_arranque.py` en `ui-smoke.yml` (instalación nueva con la descarga simulada, la
+  tarjeta tras la primera reunión, quien ya eligió, el primer proyecto y el interruptor). Los servidores de prueba no
+  descargan modelos solos (`CHULETA_PRUEBAS_SIN_DESCARGA_AUTO`, puesto en `tests/support.py`). `tests/test_pildora.py`:
+  la lógica, el enganche con la grabación y la ventana de verdad (Tk en Windows; NSPanel en `mac.yml`, que falla si
+  se salta).
+
 ### Los modelos de «Quién habla», de una copia propia (07/12/2026)
 
 - **Primero de aquí:** los dos modelos de «Quién habla» (segmentación pyannote 3.0 y huellas CAM++) se bajan primero

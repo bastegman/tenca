@@ -645,6 +645,21 @@ body:has(> .franjas:not(:empty)) .main::before { content: ''; display: block; he
 .welcome ol { margin: 8px 0 12px; padding-left: 20px; color: var(--muted); font-size: 13.5px; }
 .welcome li { margin: 4px 0; }
 .welcome li b { color: var(--ink); }
+/* instalación nueva (configurar.js arranqueHtml): lista para grabar en este PC, con la descarga del modelo; y tras la
+   primera reunión, la propuesta de resumir con IA, que no bloquea nada */
+.welcome .arr-txt { margin: 4px 0 10px; }
+.welcome .arr-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.welcome .arr-desc { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.welcome .arr-desc .pbar { position: relative; height: 4px; margin-top: 6px; border-radius: 4px; background: var(--line); overflow: hidden; max-width: 420px; }
+.welcome .arr-desc .pbar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+.welcome .arr-desc.ok { color: var(--ok, var(--accent)); }
+.welcome .arr-opc { margin: 8px 0 0; padding-left: 20px; font-size: 13.5px; color: var(--muted); }
+.welcome .arr-opc li { margin: 3px 0; }
+.welcome .arr-opc b { color: var(--ink); }
+/* proyectos, workstreams y destinos escondidos (Ajustes › Proyectos, app.js verProyectos) */
+html.sin-proy .solo-proy, html.sin-proy label[for="grProy"], html.sin-proy .gr-proyecto { display: none !important; }
+html:not(.sin-proy) .solo-sin-proy { display: none !important; }
+.aj-mostrar-proy { display: flex; gap: 8px; align-items: center; margin: 10px 0 2px; font-weight: 500; }
 .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .rcard { padding: 14px; display: block; transition: border-color .12s, box-shadow .12s; }
 .rcard:hover { border-color: var(--accent-line); box-shadow: var(--shadow-sm); }

@@ -105,8 +105,10 @@ También funciona en Mac (macOS 14 o posterior): ver «En Mac».
    «Tenca» en el escritorio y en el menú Inicio y la añade a **Aplicaciones instaladas**
    (`HKCU\…\Uninstall\Tenca`, sin administrador). Al terminar dice dónde ha quedado; la carpeta descomprimida ya se
    puede borrar.
-3. Se abre Tenca. Lo primero, «Configurar Tenca», en la portada (más tarde está en ⚙ Ajustes → Procesado): eliges
-   una de las tres opciones (por defecto, «Solo en este PC») y al final lo pruebas todo:
+3. Se abre Tenca y ya se puede grabar: empieza en «Solo en este PC», sin elegir nada, y descarga sola el modelo de
+   transcripción (una vez, con su % en la portada). Después de la primera reunión, una tarjeta que no bloquea te
+   cuenta las otras dos opciones y qué sale del PC con cada una; «Seguir solo en este PC» la quita. Cuando quieras,
+   «Configurar Tenca» (⚙ Ajustes → Procesado) cambia de opción y al final lo prueba todo:
    **Solo en este PC** (Whisper transcribe en tu ordenador, nada sale de él, sin resumen con IA), **Con tu cuenta de
    Claude** (transcribe en tu PC y resume con Claude usando tu suscripción, personal o de empresa, a través de Claude
    Code: la app te guía paso a paso, «Abrir PowerShell», instalar, escribir `claude` y entrar con tu cuenta en el
@@ -352,10 +354,16 @@ El detalle de cada pantalla. `LEEME.txt`, el que va en el zip, cabe en una panta
   una columna a la derecha. Recuerda el idioma elegido para cada reunión (la primera vez, el
   del resumen si es español o inglés). La traducción es una ayuda para seguir la reunión: no
   se guarda.
-- Al compartir pantalla (Teams, Zoom, Meet), Tenca y su aviso «Grabar» no salen en lo que ven
+- Mientras grabas, una píldora flotante a la derecha de la pantalla (encima de todo, sin quitar el foco) con el nivel
+  del sonido; al pasar el ratón enseña el tiempo y un clic abre Tenca. Se puede arrastrar y se va sola al parar.
+- Al compartir pantalla (Teams, Zoom, Meet), Tenca, su aviso «Grabar» y la píldora no salen en lo que ven
   los demás: ven lo que haya detrás. Tú los sigues viendo. Tampoco sale en tus capturas de pantalla: para enseñarla en
   una demo o hacerle una captura, quítalo en Ajustes › Calendario y Teams › «Al compartir
   pantalla» (vale al momento). Necesita Windows 10 versión 2004 o posterior.
+- Proyectos, workstreams y copias en otras carpetas («destinos») no salen en una instalación nueva hasta que creas el
+  primer proyecto (Ajustes › Vocabulario › «Nuevo proyecto»); desde entonces se ven siempre. Ajustes › Proyectos ›
+  «Mostrar proyectos y destinos» los enseña o los esconde cuando quieras: apagado solo los esconde, lo que ya tengas
+  sigue funcionando al grabar.
 - Ajustes › Proyectos: una tabla con la carpeta y el idioma de cada proyecto y workstream, los
   que se usarán al grabar. En negro, lo asignado; en gris, lo heredado: sin carpeta asignada,
   la del proyecto (la que tiene su carpeta Vocabulario); sin idioma, el de Al grabar. Con «Editar»,

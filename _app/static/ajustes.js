@@ -18,12 +18,12 @@ function ajAlGrabarHtml() {
   const c = S.config || {};
   return `<div class="ag-cab"><h4>Al grabar</h4><div class="help" style="margin-top:2px">Se usa con el botón Grabar, con Ctrl+Alt+R y con el aviso de Teams. <button type="button" class="ag-como-btn" aria-expanded="false" aria-controls="agComo">¿Cómo funciona?</button></div><div class="help" id="agComo" hidden>Lo de arriba sale de tres capas, de más a menos fuerte: lo que cambies para una reunión en la tarjeta de grabar, el proyecto o workstream (<a href="#" data-sec-ir="proyectos">Proyectos</a>) y estas reglas. <b>Español + inglés</b>, <b>Español + portugués</b> e <b>Inglés + portugués</b> detectan el idioma cada pocos segundos, pero solo entre esos dos, y dejan cada frase en su idioma; si una reunión es solo en uno, fijarlo es algo más preciso. El contexto lo recibe Whisper detrás del vocabulario (si no cabe todo, se recorta antes que el vocabulario) y lo tiene en cuenta el resumen.</div></div>
     <div class="ag-plan">
-      <div class="ag-plan-h"><span id="agPlanT">Así se graba ahora una reunión de</span><select id="agProy" aria-labelledby="agPlanT" title="El proyecto que quieres comprobar"></select></div>
+      <div class="ag-plan-h"><span id="agPlanT">Así se graba ahora una reunión<span class="solo-proy"> de</span></span><select id="agProy" class="solo-proy" aria-labelledby="agPlanT" title="El proyecto que quieres comprobar"></select></div>
       <div id="agFilas" aria-live="polite"><div class="gr-cargando">Calculando…</div></div>
     </div>
     <div class="ag-reglas">
       ${perfilReglasHtml()}
-      ${'carpeta_por_reunion' in c ? `<div class="ag-regla"><label for="agPorReunion">Una carpeta por reunión</label><div><label class="ag-sw"><input type="checkbox" id="agPorReunion"${c.carpeta_por_reunion !== false ? ' checked' : ''}>fecha y nombre, dentro de la carpeta del proyecto</label></div></div>` : ''}
+      ${'carpeta_por_reunion' in c ? `<div class="ag-regla"><label for="agPorReunion">Una carpeta por reunión</label><div><label class="ag-sw"><input type="checkbox" id="agPorReunion"${c.carpeta_por_reunion !== false ? ' checked' : ''}>fecha y nombre<span class="solo-proy">, dentro de la carpeta del proyecto</span></label></div></div>` : ''}
       <div class="ag-regla"><label for="agMic">Micrófono · audio del PC</label><div class="ag-dos"><select id="agMic" aria-label="Micrófono">${ajDispositivos(null)[0]}</select><select id="agSys" aria-label="Audio del PC">${ajDispositivos(null)[1]}</select><span id="agDevsAviso" class="hidden"></span></div></div>
       ${conservarReglaHtml()}
       <div class="ag-regla"><label for="agDirecto">Texto en directo</label><div><label class="ag-sw"><input type="checkbox" id="agDirecto"${c.rec_directo !== false ? ' checked' : ''}>si el portátil va lento, quítalo: transcribe al terminar</label></div></div>
@@ -241,9 +241,16 @@ function bindAjAlGrabar(d) {
 }
 
 /* ---------------------------------------------------------------- Proyectos: carpeta e idioma de cada uno */
+/* «Mostrar proyectos y destinos» (mostrar_proyectos; app.js verProyectos lo aplica con html.sin-proy): encendido, todo
+   como siempre; apagado, la tabla, «Copias en otras carpetas» y los proyectos de la tarjeta de grabar, de Hoy y de cada
+   reunión se esconden. Se guarda al cambiar (AJ_GUARDA) */
 function ajProyectosHtml() {
-  return `<div class="ag-cab"><h4>Proyectos y workstreams</h4><div class="help" style="margin-top:2px">La carpeta y el idioma con los que se graba cada uno. En negro, lo asignado a ese proyecto o workstream; en gris, lo heredado (el workstream usa lo del proyecto, y el proyecto, su carpeta y el idioma de <a href="#" data-sec-ir="algrabar">Al grabar</a>).</div></div>
-    <div id="pjTabla"><div class="gr-cargando">Cargando…</div></div>`;
+  const on = !document.documentElement.classList.contains('sin-proy');
+  return `<div class="ag-cab"><h4>Proyectos y workstreams</h4>
+    <label class="aj-mostrar-proy"><input type="checkbox" id="ajMostrarProy"${on ? ' checked' : ''}> <span>Mostrar proyectos y destinos</span></label>
+    <div class="help">Un proyecto agrupa sus reuniones con su carpeta, su idioma y su vocabulario, repartido en workstreams. Los destinos son las copias de cada reunión en otras carpetas, como OneDrive o SharePoint. Si no los usas, apágalo y ${esc(APP_NAME)} se queda en lo básico: grabar, transcribir y resumir. Apagado solo los esconde: lo que ya tengas sigue funcionando.</div>
+    <div class="help solo-proy" style="margin-top:8px">La carpeta y el idioma con los que se graba cada uno. En negro, lo asignado a ese proyecto o workstream; en gris, lo heredado (el workstream usa lo del proyecto, y el proyecto, su carpeta y el idioma de <a href="#" data-sec-ir="algrabar">Al grabar</a>).</div></div>
+    <div id="pjTabla" class="solo-proy"><div class="gr-cargando">Cargando…</div></div>`;
 }
 /* la carpeta de un proyecto que no tiene una asignada, en palabras (car: /api/grabar/plan con proyectos) */
 function ajCarpetaHeredada(x) {

@@ -15,11 +15,12 @@ import conservar
 import despierto as despierto_mod
 import engines
 import informe
+import pildora
 import plan as grabar_plan
 import voices
-from ajustes import agente_de, procesado_de
+from ajustes import agente_de, procesado_de, tema_avisos
 from apagado import schedule_shutdown
-from api import WINDOW
+from api import PORT, WINDOW, ocultar_al_compartir
 from biblioteca import IDIOMA_RE, PARTICIPANTES_ORIGENES, STEM_FMT, TEXTOS_SUGERIDOS, carpetas_reunion, sufijo_libre
 from carpetas import (display_rel, fecha_subida, fit_meeting_dir, free_dir, por_reunion, project_home,
                       rec_folder_origin, ruta_txt)
@@ -80,6 +81,8 @@ def llamada_estado(empezo=None):
     return mic, calendario.teams_reuniones, apps
 
 
+# la píldora flotante mientras se graba (pildora.py; mac_pildora.py en macOS): una a la vez
+PILDORA = pildora.Lanzador()
 TARJETA_LOCK = threading.Lock()  # «vista» de la tarjeta pedida desde el aviso: una sola página la abre
 
 
@@ -490,6 +493,9 @@ class Grabar:
             quedan = self.fin_llamada.quedan(time.monotonic())
             nombre = getattr(self.fin_llamada, "nombre", lambda: None)()  # «Zoom», «Teams o Chrome»… o None
             out["fin_llamada"] = {"app": nombre, "quedan_s": quedan} if quedan is not None else None
+            # la píldora flotante sigue al momento «Al compartir pantalla» y el tema de los avisos si cambian
+            st = self.settings.get()
+            out["pildora"] = {"ocultar": ocultar_al_compartir(st), "aspecto": tema_avisos(st)}
         elif m and m.alive():
             out.update(m.status)
         if MAC:  # el aviso de la franja y el medidor dicen «sin permiso» en vez de «¿silenciado?»
@@ -513,6 +519,26 @@ class Grabar:
         if not out["recording"]:
             out["siguiente"] = self._siguiente_pub()
         return out
+
+    def _pildora_abrir(self):
+        """La píldora flotante mientras se graba: el pájaro y el nivel del sonido, el tiempo al pasar el ratón y un clic
+        para abrir Tenca. Sale con la ventana propia de Tenca (no con la interfaz en el navegador ni en las pruebas
+        del servidor; CHULETA_PRUEBAS_PILDORA=1 la fuerza) y, como los avisos, no se ve al compartir pantalla si así
+        está en Ajustes. Lo que falle aquí no toca la grabación."""
+        try:
+            if WINDOW is None and os.environ.get("CHULETA_PRUEBAS_PILDORA") != "1":
+                return False
+            if not pildora.disponible():
+                return False
+            st = self.settings.get()
+            ok = PILDORA.abrir(PORT, APP_DIR, DATA_DIR, aspecto=tema_avisos(st), ocultar=ocultar_al_compartir(st),
+                               creationflags=engines.NO_WINDOW)
+            if not ok:
+                log("   la píldora flotante no se ha podido abrir")
+            return ok
+        except Exception:
+            log_exc()
+            return False
 
     def rec_monitor(self, b):
         """Medidores de nivel para probar micro y audio del ordenador antes de grabar."""
@@ -617,6 +643,7 @@ class Grabar:
                 # tras arrancarla aviso «No se pudo grabar» y dejo la grabacion en marcha sin decirlo, hasta que el
                 # vigilante arranco el directo por su cuenta y la segunda pulsacion la paro)
                 started = True
+                self._pildora_abrir()
                 self.parada_auto = None  # «se paró al terminar la llamada» era de la grabación anterior
                 avisos = [aviso_disco] if aviso_disco else []
                 self.rec_body, self.rec_cadena = dict(b), cont or {"intentos": 0, "nombre": label}
@@ -773,6 +800,7 @@ class Grabar:
                 raise ApiError("No hay ninguna grabación en marcha.")
             secs = r.stop()
             self.rec = None
+            PILDORA.cerrar()
             # la línea del micro y el informe, antes de soltar la reserva: suelta, la cola puede moverla o renombrarla
             # y lo escrito después se quedaría en la ruta vieja
             try:  # cuando hablo yo (micro por encima del audio del PC): sirve para etiquetar «Tu» sin biometria
@@ -954,6 +982,7 @@ class Grabar:
 
     def shutdown_prepare(self):
         """Antes de terminar el proceso: medidor y grabadora (si quedara alguna) y los trabajos."""
+        PILDORA.cerrar()
         with self.rec_lock:
             for p in (self.monitor, self.rec):
                 if p and p.alive():

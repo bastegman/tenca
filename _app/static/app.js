@@ -262,6 +262,8 @@ function indexTree(tree) {
     if (n.mia && n.audios.length === 1 && !n.folders.length) n.por_reunion = true;
   })(tree, null);
   S.tree = tree;
+  S.proyEnReuniones = allAudios().some(a => !!((a.props || {}).proyecto || (a.props || {}).workstream));
+  aplicarProyectos();
 }
 const allAudios = () => [...S.audios.values()];
 const audiosUnder = f => { const out = []; (function w(n) { out.push(...n.audios); n.folders.forEach(w); })(f); return out; };
@@ -391,7 +393,7 @@ function renderLiveHero(a) {
     <h1>${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(pageTitle(a))}${!titleOf(a) && a.label ? `<span class="sub"> · ${esc(nfc(a.label))}</span>` : ''}</h1>
     <div class="lh-status" data-lh-status>${liveStatus(a, j)}</div>
     <div id="directoBar"></div>
-    ${S.vocab.length ? `<div class="lh-ws">${I.topic}Proyecto ${wsSelect(a)}</div>` : ''}
+    ${verProyectos() ? `<div class="lh-ws">${I.topic}Proyecto ${wsSelect(a)}</div>` : ''}
     ${perfilLiveHtml(a)}
     ${j ? `<div class="lh-bar" title="Transcrito / grabado"><i data-lh-bar style="width:${(100 * Math.min(1, j.transcribed / Math.max(1, j.recorded))).toFixed(1)}%"></i></div>` : ''}
     ${modoLineaHtml(sel, { cambiar: 'lh-modelos', abierto: S.lhModelos, falta: !j }) + prepHtml(j)}
@@ -2728,6 +2730,7 @@ const AJ_GUARDA = {
   sSumLang: el => ({ summary: { lang: el.value } }),
   sExtra: el => ({ summary: { extra: el.value.trim() } }),
   rnAviso: el => ({ rec_aviso: el.checked }),
+  ajMostrarProy: el => ({ mostrar_proyectos: el.checked }),
   lAuto: el => ({ live_auto: el.checked }),
   lFinal: el => ({ live_final_pass: el.checked }),
   sThreads: el => +el.value >= 1 ? { threads: +el.value } : null,
@@ -3489,10 +3492,21 @@ function txtPlatVigilar(plataforma) {
 }
 /* macOS: un secreto que no se ha podido guardar en el Llavero (/api/config → secretos_sin_guardar), arriba de Ajustes */
 const sinGuardarHtml = c => (c && c.secretos_sin_guardar ? `<div class="notice" data-sin-guardar>${I.info}${esc(c.secretos_sin_guardar)}</div>` : '');
+/* Proyectos, workstreams y copias en otras carpetas («destinos»): se ven si están encendidos en Ajustes › Proyectos o,
+   sin elegir (instalación nueva), en cuanto hay un proyecto, una copia o una reunión con proyecto o workstream (p. ej.
+   traída de otro PC; S.proyEnReuniones, de indexTree). Apagados solo se esconden: lo que ya esté configurado se sigue
+   usando al grabar. En el CSS, html.sin-proy esconde lo marcado con .solo-proy */
+function verProyectos() {
+  const m = S.config?.mostrar_proyectos;
+  if (m === true || m === false) return m;
+  return !!((S.vocab || []).length || (S.config?.perfil?.outputs || []).length || S.proyEnReuniones);
+}
+function aplicarProyectos() { document.documentElement.classList.toggle('sin-proy', !verProyectos()); }
 function setConfig(c) {
   // macOS: un secreto que no se ha podido guardar en el Llavero (en disco sigue el de antes): se dice al momento
   const sinGuardar = c.secretos_sin_guardar && c.secretos_sin_guardar !== S.config?.secretos_sin_guardar;
   S.config = c;
+  aplicarProyectos();
   if (sinGuardar) toast(I.info + esc(c.secretos_sin_guardar), 'err', openSettings, undefined, true);
   if (c.app_name) APP_NAME = c.app_name;
   aplicarTema(c.tema);
@@ -3569,7 +3583,7 @@ addEventListener('DOMContentLoaded', init);  // tras cargar tambien notas.js
 
 export {
   $, $$, aDate, AJ_GUARDA, allAudios, api, APP_NAME, ask, audio, avisoOutlookHtml, avisoResumenLocalHtml, avisosLista,
-  clockNow,
+  aplicarProyectos, clockNow,
   closeModal, copy, copyRich, detalleHtml, DIA, enc, errorInterno, esc, estDuration, flatFolders, fmtClock, fmtDur, fmtSize, fold,
   folderName, folderOpts, foldMap, franja, fullTitle, go, hlTerms, href, I, isActive, isLive, jobFor, LANGS,
   langSelect, lastJobFor, lastTxJobFor, linkFolder, liveAudios, liveBanner, liveFit, liveJob, loadAudio,
@@ -3577,5 +3591,5 @@ export {
   openSettings, pad, pathLabel, pollJobs, pollRec, provName, provOrden, recDialog, recDialogPoner, refreshTree,
   refreshView, remaining, renderAudioHead, renderJobsPanel, renderLiveHero, renderTree, renderTxBody, renderView,
   rootName, route, S, saveEdits, setConfig, shortTitle, statusOf, statusPill, stopRec, submitTx, sum, termsOf, toast,
-  toggleRec, transcriptText, txtPlat, updateLiveHero, whoFor,
+  toggleRec, transcriptText, txtPlat, updateLiveHero, verProyectos, whoFor,
 };

@@ -6,11 +6,11 @@
    - Importar arrastrando archivos, eliminar a la papelera, aviso de grabacion, reunion detectada */
 // orden de arranque: este fichero se evalúa justo después de app.js (la cadena, en main.js)
 import {
-  $, $$, aDate, allAudios, api, APP_NAME, ask, audio, clockNow, closeModal, copy, copyRich, DIA, enc, errorInterno,
-  esc, estDuration, flatFolders, fmtClock, fmtDur, fmtSize, fold, folderName, fullTitle, go, href, I, isLive, liveJob,
-  loadAudio, longTitle, main, md, MES, nfc, openModal, openNewFolder, openRec, openSettings, pad, pathLabel, pollJobs,
-  provName, refreshTree, refreshView, renderAudioHead, renderLiveHero, renderTree, S, saveEdits, setConfig,
-  shortTitle, statusOf, statusPill, toast, toggleRec,
+  $, $$, aDate, allAudios, aplicarProyectos, api, APP_NAME, ask, audio, clockNow, closeModal, copy, copyRich, DIA,
+  enc, errorInterno, esc, estDuration, flatFolders, fmtClock, fmtDur, fmtSize, fold, folderName, fullTitle, go, href,
+  I, isLive, liveJob, loadAudio, longTitle, main, md, MES, nfc, openModal, openNewFolder, openRec, openSettings, pad,
+  pathLabel, pollJobs, provName, refreshTree, refreshView, renderAudioHead, renderLiveHero, renderTree, S, saveEdits,
+  setConfig, shortTitle, statusOf, statusPill, toast, toggleRec, verProyectos,
 } from './app.js';
 import { reunionParticipantesGuardados, reunionParticipantesHtml } from './reunion.js';
 import { hoyCalDia, hoyCitasProximas, PEND } from './hoy.js';
@@ -154,6 +154,7 @@ async function loadVocab(language) {
     const r = await api('/api/vocab' + (language != null ? '?language=' + enc(language) : ''));
     S.vocab = r.items; S.vocabLast = r.last; S.vocabCarpetas = r.carpetas || [];  // carpetas de listas conectadas
     S.vocabError = null;
+    aplicarProyectos();  // el primer proyecto: desde ahora se ven (si no se han apagado en Ajustes)
     return r;
   } catch (err) {
     // se sigue con las de antes (o ninguna) y se apunta: Ajustes no confunde «no se han podido leer» con «no hay»
@@ -318,7 +319,7 @@ function propsHtml(a) {
     <div class="prow"><span class="pk">${I.clock}Duración</span><span class="pv">${fmtDur(estDuration(a))} <span class="muted">· ${a.sin_audio ? 'audio en la papelera' : `${fmtSize(a.size)} · ${esc(a.ext.slice(1).toUpperCase())}`}</span></span></div>
     <div class="prow"><span class="pk">${I.folder}Carpeta</span><span class="pv"><a href="${a.folder ? href('f', a.folder) : '#/r/'}">${esc(a.folder ? pathLabel(a.folder) : 'Sin clasificar')}</a>
       <button class="btn ghost sm" data-act="move" data-path="${esc(a.path)}">cambiar</button></span></div>
-    <div class="prow"><span class="pk">${I.topic}Proyecto</span><span class="pv">${wsSelect(a)}</span></div>
+    <div class="prow solo-proy"><span class="pk">${I.topic}Proyecto</span><span class="pv">${wsSelect(a)}</span></div>
     ${perfilPropsHtml(a)}
     ${ESTADO_VISIBLE ? `<div class="prow"><span class="pk">${I.state}Estado</span><span class="pv"><select class="pstate ${ESTADO_CLS[st] || ''}" data-prop="estado">${ESTADOS.map(([v, l]) => `<option value="${esc(v)}"${v === st ? ' selected' : ''}>${l}</option>`).join('')}</select></span></div>` : ''}
     <div class="prow"><span class="pk">${I.tag}Etiquetas</span><span class="pv tags">${tags}<input class="tag-add" data-tag-add list="tagList" placeholder="+ añadir" autocomplete="off" spellcheck="false"></span></div>
@@ -953,7 +954,7 @@ function tblProyTxt(a) { const pr = tblProy(a), ws = (a.props || {}).workstream;
    «Estado» solo si alguna reunión los lleva. Sobre todas las reuniones, no sobre las filtradas: filtrar no quita columnas */
 function tblCols() {
   const as = allAudios();
-  const proy = (S.vocab || []).length > 0 || as.some(a => tblProy(a));
+  const proy = verProyectos() && ((S.vocab || []).length > 0 || as.some(a => tblProy(a)));
   return { proy, carpeta: !proy, tags: as.some(a => ((a.props || {}).etiquetas || []).length > 0), estado: ESTADO_VISIBLE && as.some(a => !!(a.props || {}).estado) };
 }
 function tblProyectos() {
