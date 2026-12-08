@@ -1350,3 +1350,9 @@ body.lat-sobre .sidebar { position: fixed; top: 56px; left: 0; bottom: 0; width:
   .aj-main { padding: 6px 16px 16px; }
   .pj-tabla { min-width: 540px; }
 }
+
+/* Ajustes › Avanzado › Asistentes de IA (MCP): los bloques para copiar, las carpetas que no ven y los accesos */
+.mcp-t { margin: 14px 0 0; font-weight: 600; font-size: 13px; color: var(--ink); }
+.mcp-bloque { margin: 6px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel-2); font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; user-select: all; }
+.mcp-excl { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+.mcp-acc { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-2); }

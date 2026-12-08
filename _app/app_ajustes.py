@@ -13,6 +13,7 @@ import time
 import conservar
 import engines
 import explicar
+import mcp_tenca
 import probar
 from ajustes import PROCESADOS, PRUEBA_VOZ_DB, TEMAS, agente_de, procesado_de, proveedor_elegido, tema_avisos
 from api import WINDOW
@@ -22,10 +23,44 @@ from listas import (AJUSTES_CAMBIADOS, LIVE_PRESETS, SIN_AUDIO, _decode_list, ch
                     update_perfil)
 from paquete import PKG_ROOT, build_package, desktop_dir
 from recording import RecorderProcess
-from rutas import APP_DIR, DATA_DIR, LINK
+from rutas import APP_DIR, DATA_DIR, LINK, rel_of, safe
 
 
 class Ajustes:
+    def mcp_ajuste(self, b):
+        """GET o POST /api/mcp {activado?, excluidas?}: los asistentes de IA por MCP (mcp_tenca.py), con su propia
+        petición, como «Ocultar al compartir pantalla». Devuelve el estado con los bloques para copiar y los últimos
+        accesos. El servidor MCP lo relee en cada llamada: apagarlo corta al momento."""
+        if isinstance(b, dict) and ("activado" in b or "excluidas" in b):
+            excl = b.get("excluidas")
+            if excl is not None:
+                if not isinstance(excl, list) or not all(isinstance(x, str) for x in excl):
+                    raise ApiError("excluidas: una lista de carpetas")
+                limpias = []
+                for x in excl:
+                    if not x.strip("/\\"):
+                        continue
+                    try:  # la ruta interna de siempre («./Privada» o «A/../Privada» son «Privada»), sin salir de la app
+                        rel = rel_of(safe(x))
+                    except ApiError as e:
+                        if e.code == 404:  # una carpeta que ya no está vinculada: se olvida, no bloquea lo demás
+                            continue
+                        raise
+                    if rel and rel not in limpias:
+                        limpias.append(rel)
+                excl = limpias
+
+            def upd(d):
+                if "activado" in b:
+                    d["mcp_activado"] = b.get("activado") is True
+                if excl is not None:
+                    d["mcp_excluidas"] = excl
+            self.settings.update(upd)
+            st = self.settings.get()
+            log(f"ajustes: asistentes de IA (MCP) {'activados' if st.get('mcp_activado') else 'desactivados'}"
+                + (f", {len(st.get('mcp_excluidas') or [])} carpetas excluidas" if excl is not None else ""))
+        return mcp_tenca.estado(self.settings.get(), DATA_DIR)
+
     def save_settings(self, b):
         actual = perfil_de(self.settings.get())
         perfil = (check_perfil(b["perfil"], actual["outputs"], actual)  # valida antes de guardar

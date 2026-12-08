@@ -14,6 +14,7 @@ import carga
 import engines
 import fallos
 import informe
+import mcp_tenca
 import pendientes
 import resumen_voces
 import voices
@@ -208,6 +209,7 @@ class Reuniones:
                 "rec_sys": st.get("rec_sys") or "all",
                 "meeting_detect": bool(st.get("meeting_detect", True)),
                 "ocultar_captura": captura_estado(st),
+                "mcp": mcp_tenca.estado(st, DATA_DIR),  # asistentes de IA (MCP): Ajustes › Avanzado
                 "outlook_on": bool(st.get("outlook_on")), "rec_aviso": bool(st.get("rec_aviso", True)),
                 # el aviso de una vez: Outlook se lee de serie; y si Outlook pregunta antes de dejar leer
                 # los asistentes («pregunta»), decirlo en claro

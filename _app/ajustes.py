@@ -311,6 +311,11 @@ DEFAULT_SETTINGS = {
     # por nombre), y las que no se enseñan (siguen en su sitio; «Ordenar y ocultar» las vuelve a enseñar)
     "carpetas_orden": {},
     "carpetas_ocultas": [],
+    # asistentes de IA por MCP (mcp_tenca.py): apagado de serie; encendido, Claude Desktop, Claude Code u otra app con
+    # MCP leen las reuniones (solo lectura) menos las de estas carpetas (rutas internas; siguen a la carpeta si se
+    # mueve o se renombra)
+    "mcp_activado": False,
+    "mcp_excluidas": [],
     "meeting_detect": True,   # avisar si Teams/Zoom/… usa el micro y no se esta grabando
     # que la ventana no salga al compartir pantalla ni en capturas (window.py); se aplica al momento
     "ocultar_al_compartir": True,
@@ -470,6 +475,7 @@ VALIDOS = {
     ("folder_icons",): _mapa_de(_es_texto),
     ("carpetas_orden",): _mapa_de(_textos),
     ("carpetas_ocultas",): _lista_de(_es_texto),
+    ("mcp_excluidas",): _lista_de(_es_texto),
     ("outlook_asistentes",): _uno_de(lambda: ("", "si", "pregunta", "deniega")),
     ("aviso_resumen_local",): _o_nada(lambda v: v if isinstance(v, bool) else _MAL),
     ("outlook_de_serie",): _o_nada(lambda v: v if isinstance(v, bool) else _MAL),

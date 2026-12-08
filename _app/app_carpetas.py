@@ -106,10 +106,20 @@ class Carpetas:
                 return new + p[len(old):]
             return p
 
+        def moved_mcp(p):
+            if p.casefold() == old.casefold():
+                return new
+            if folder and p.casefold().startswith(old.casefold() + "/"):
+                return new + p[len(old):]
+            return p
+
         def upd(d):
             d["favorites"] = [dict(f, path=moved(f["path"])) for f in d.get("favorites", [])]
             d["folder_icons"] = {moved(k): v for k, v in d.get("folder_icons", {}).items()}
             d["carpetas_ocultas"] = [moved(x) for x in d.get("carpetas_ocultas") or []]
+            # una carpeta excluida para los asistentes (MCP) lo sigue siendo con su nombre nuevo (sin distinguir
+            # mayúsculas, como las compara el servidor MCP)
+            d["mcp_excluidas"] = [moved_mcp(x) for x in d.get("mcp_excluidas") or []]
             d["carpetas_orden"] = {moved(k) if k else k: [moved(x) for x in v]
                                    for k, v in (d.get("carpetas_orden") or {}).items()}
         self.settings.update(upd)

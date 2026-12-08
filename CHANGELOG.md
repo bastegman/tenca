@@ -10,6 +10,24 @@ nada de ningún proyecto concreto.
 empresa. Entre paréntesis va el número de cada hallazgo, el mismo que citan los commits; el informe de la auditoría no
 está en este repositorio. «Desarrollo y CI» es para quien mantiene el repositorio: no cambia nada en la app instalada.
 
+### Pregúntale a tu asistente por tus reuniones: servidor MCP de solo lectura (08/12/2026)
+
+- **Nuevo, y apagado de serie:** Ajustes → Avanzado → «Asistentes de IA (MCP)». Encendido, Claude Desktop, Claude
+  Code o cualquier otra app con MCP pueden listar, buscar y leer tus reuniones: transcripción con quién habla,
+  resumen, notas, decisiones y próximos pasos. El ajuste enseña lo que hay que pegar en cada una, ya con las rutas de
+  tu equipo, y los últimos accesos (qué app leyó qué reunión y cuándo).
+- **Nada escucha en la red:** la app de IA lanza el servidor (`_app/mcp_tenca.py`) como subproceso y le habla por la
+  entrada y la salida estándar. Sin puerto ni socket, no hay nada a lo que otro programa se pueda conectar.
+- **Solo lectura y lo mismo que ves:** no cambia ni borra nada, no da el audio, las claves ni las huellas de voz. Lo
+  que mandaste a la papelera no está, las carpetas que marques en «Carpetas que no ven» tampoco (ni las de dentro), y
+  los participantes sugeridos sin confirmar no salen. Solo lee dentro de la carpeta de Tenca y de las vinculadas: un
+  enlace que apunte fuera no se sigue. Apagarlo corta al momento, aunque la app de IA siga abierta.
+- Lo que lee la app de IA va a su modelo, normalmente en la nube: el ajuste y el README lo dicen.
+- **Desarrollo y CI:** sin dependencias nuevas (solo la biblioteca estándar): habla las dos épocas de MCP, la de
+  2026-07-28 (`server/discover`, la que usa Claude Code) y la de `initialize`. `tests/test_mcp.py` (protocolo,
+  herramientas, apagado, rutas que salen de las carpetas, que no escribe en las reuniones y el proceso de verdad por
+  stdio) y `test_ui_smoke.test_ajustes_asistentes_mcp` (el ajuste en Chromium contra el servidor de verdad).
+
 ### Los modelos de «Quién habla», de una copia propia (07/12/2026)
 
 - **Primero de aquí:** los dos modelos de «Quién habla» (segmentación pyannote 3.0 y huellas CAM++) se bajan primero

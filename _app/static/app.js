@@ -27,7 +27,8 @@ import {
 import { abrirGrabar } from './grabar.js';
 import { cerrarSubirMenu, subirMenu } from './recibir.js';
 import {
-  ajAlGrabarHtml, ajCalendarioHtml, ajProyectosHtml, bindAjAlGrabar, bindAjCalendario, bindAjProyectos,
+  ajAlGrabarHtml, ajCalendarioHtml, ajMcpHtml, ajProyectosHtml, bindAjAlGrabar, bindAjCalendario, bindAjMcp,
+  bindAjProyectos,
 } from './ajustes.js';
 import { audioNoSeOye, conservarLineaHtml } from './conservar.js';
 import { Pistas } from './pistas.js';
@@ -2820,6 +2821,7 @@ function openSettings(opts) {
         <div><label for="cPar">Trozos en paralelo</label><input class="input" id="cPar" type="number" min="1" max="8" value="${c.parallel}"></div>
       </div>
     </fieldset></div>` : ''}
+    ${ajMcpHtml()}
     </section>
     <section data-secc="ayuda"${sec === 'ayuda' ? '' : ' hidden'}>
     <fieldset><legend>${I.package}Compartir ${esc(APP_NAME)}</legend>
@@ -3123,6 +3125,7 @@ function openSettings(opts) {
     bindAjAlGrabar(d);  // ajustes.js: el plan arriba, las reglas debajo
     bindAjProyectos(d);
     bindAjCalendario(d);
+    bindAjMcp(d);  // ajustes.js: asistentes de IA (MCP), en Avanzado
     // las dos listas que no son un control: las copias en otras carpetas (perfil.js) y las claves adicionales del
     // directo (directo.js). Se mandan enteras: el servidor no pisa una que haya cambiado otra ventana (config_rev)
     const outs = $('#pfOuts', d);
