@@ -48,9 +48,10 @@ está en este repositorio. «Desarrollo y CI» es para quien mantiene el reposit
   «Llamada en curso».
 - **En Mac, por primera vez:** Tenca pregunta a Core Audio qué app tiene el micro abierto (sin permisos nuevos, sin
   leer ventanas) y, si es una de llamada, abre su aviso nativo: un panel arriba a la derecha que no activa Tenca ni
-  quita el foco a la llamada, en todos los escritorios y sobre una llamada a pantalla completa, fuera de lo que se
-  comparte (con «Al compartir pantalla»). Si macOS no da la lista de procesos de audio, no sale (sin error). El fin
-  de la llamada sigue siendo solo de Windows.
+  quita el foco a la llamada, en todos los escritorios y sobre una llamada a pantalla completa. Con «Al compartir
+  pantalla» pide a macOS que no salga en lo que compartes (desde macOS 15.4 las apps que comparten pantalla pueden
+  capturarlo igual). Si macOS no da la lista de procesos de audio, no sale (sin error). El fin de la llamada sigue
+  siendo solo de Windows.
 - **Arriba a la derecha:** el aviso «● Grabar» (y el de «Ya ha empezado «X»») sale arriba a la derecha, como las
   notificaciones, y no abajo en el centro, donde tapaba los controles de la llamada. El de fin de llamada, los
   mensajes y las preguntas siguen abajo en el centro. Sigue saliendo una vez por llamada, cerrándose a los 20 s y sin
@@ -75,8 +76,9 @@ está en este repositorio. «Desarrollo y CI» es para quien mantiene el reposit
   Quien ya los usa los sigue viendo igual.
 - **Una píldora flotante mientras grabas:** pequeña, a la derecha de la pantalla y siempre encima, con el pájaro, un
   punto rojo y unas barras que se mueven con el sonido. Al pasar el ratón enseña el tiempo de grabación, un clic abre
-  Tenca y se puede arrastrar (recuerda dónde la dejas). No quita el foco a la llamada, no sale al compartir pantalla si
-  así está en Ajustes y se va sola al parar. En Windows y en Mac (`pildora.py` y `mac_pildora.py`).
+  Tenca y se puede arrastrar (recuerda dónde la dejas). No quita el foco a la llamada, en Windows no sale al compartir
+  pantalla si así está en Ajustes (en Mac, desde macOS 15.4, puede salir) y se va sola al parar. En Windows y en Mac
+  (`pildora.py` y `mac_pildora.py`).
 - **«Mostrar proyectos y destinos»**, en Ajustes › Proyectos: encendido de serie para quien ya tiene proyectos o
   copias en otras carpetas. Apagado solo los esconde: las listas y las copias siguen funcionando al grabar.
 - **Desarrollo y CI:** `tests/test_ui_arranque.py` en `ui-smoke.yml` (instalación nueva con la descarga simulada, la

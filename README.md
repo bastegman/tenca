@@ -226,9 +226,10 @@ Teams) sale en Ajustes como «Solo en Windows».
 
 **Aviso de llamada:** como en Windows, cuando una app de llamada (Zoom, Teams, Webex, FaceTime, Slack, WhatsApp o el
 navegador) abre el micro, arriba a la derecha sale «● Grabar». No pide ningún permiso más: Tenca pregunta a macOS qué
-app usa el micro, no lee ventanas ni pantallas. No activa Tenca ni te quita el foco, no sale al compartir pantalla (con
-«Al compartir pantalla» marcado) y nunca graba solo. Si tu macOS no da la lista de procesos de audio (es de macOS
-14), no sale, sin más. El fin de la llamada («paro en 30 s») sigue siendo solo de Windows.
+app usa el micro, no lee ventanas ni pantallas. No activa Tenca ni te quita el foco y nunca graba solo. Con «Al
+compartir pantalla» marcado, Tenca pide a macOS que no salga en lo que compartes, pero desde macOS 15.4 las apps que
+comparten pantalla pueden capturarlo igual: en Mac no cuentes con ello. Si tu macOS no da la lista de procesos de
+audio (es de macOS 14), no sale, sin más. El fin de la llamada («paro en 30 s») sigue siendo solo de Windows.
 
 **Desinstalar:**
 
@@ -359,7 +360,8 @@ El detalle de cada pantalla. `LEEME.txt`, el que va en el zip, cabe en una panta
 - Al compartir pantalla (Teams, Zoom, Meet), Tenca, su aviso «Grabar» y la píldora no salen en lo que ven
   los demás: ven lo que haya detrás. Tú los sigues viendo. Tampoco sale en tus capturas de pantalla: para enseñarla en
   una demo o hacerle una captura, quítalo en Ajustes › Calendario y Teams › «Al compartir
-  pantalla» (vale al momento). Necesita Windows 10 versión 2004 o posterior.
+  pantalla» (vale al momento). Necesita Windows 10 versión 2004 o posterior. En Mac, Tenca se lo pide a macOS, pero
+  desde macOS 15.4 las apps que comparten pantalla pueden capturarlo igual: no cuentes con ello.
 - Proyectos, workstreams y copias en otras carpetas («destinos») no salen en una instalación nueva hasta que creas el
   primer proyecto (Ajustes › Vocabulario › «Nuevo proyecto»); desde entonces se ven siempre. Ajustes › Proyectos ›
   «Mostrar proyectos y destinos» los enseña o los esconde cuando quieras: apagado solo los esconde, lo que ya tengas
@@ -611,11 +613,12 @@ Cómo protege tus reuniones:
   de IA siga abierta.
 - **Solo lectura.** No puede cambiar, mover ni borrar nada, ni darle a la app de IA el audio, tus claves o las huellas
   de voz. Lo único que escribe es su registro de accesos.
-- **Lee lo mismo que ves.** Lo que mandaste a la papelera ya no está. Las carpetas que marques en «Carpetas que no
+- **Respeta lo que excluyes.** Lo que mandaste a la papelera ya no está. Las carpetas que marques en «Carpetas que no
   ven» no salen en ninguna lista ni búsqueda, tampoco las de dentro, ni a través de un enlace o de otra carpeta
   vinculada que lleve a ellas. Siguen excluidas si las renombras o mueves desde Tenca; si lo haces fuera (en el
   Explorador o el Finder), Ajustes lo dice y hay que marcar la nueva. Los participantes que sugirieron Outlook o Teams
-  y no has confirmado no salen, como en el resumen con IA.
+  y no has confirmado no salen, como en el resumen con IA. Lo que solo escondes de la vista (carpetas ocultas en
+  «Ordenar y ocultar», proyectos sin mostrar) sí se lee: si no quieres que lo vea, márcalo en «Carpetas que no ven».
 - **No sale de tus carpetas.** Solo lee dentro de la carpeta de Tenca y de las vinculadas: una reunión se pide por el
   identificador que dio una lista o una búsqueda, y un enlace que apunte fuera no se sigue.
 - **Sabes quién leyó qué.** «Últimos accesos» dice qué app, cuándo, con qué herramienta y qué reunión (nunca el texto

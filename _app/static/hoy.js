@@ -428,7 +428,7 @@ function hoyVacioHtml() {
     <ol class="hv-formas">
       <li><button class="btn primary" data-act="hoy-tarjeta"><i class="recdot"></i>Grabar</button><span>con el botón, aquí o arriba</span></li>
       <li><span class="hv-kbd"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd></span><span>desde cualquier programa${hk ? '' : ` (con ${esc(APP_NAME)} en primer plano: ${esc(S.config?.hotkey?.error || 'el atajo global no está disponible')})`}</span></li>
-      <li><span class="hv-ico">${I.phone}</span><span>al entrar en una llamada de Teams, ${esc(APP_NAME)} te avisa con un botón para grabar${aviso ? '' : ' (el aviso está apagado en Ajustes › Al grabar)'}</span></li>
+      <li><span class="hv-ico">${I.phone}</span><span>al entrar en una llamada (Teams, Zoom, Meet…), ${esc(APP_NAME)} te avisa con un botón para grabar${aviso ? '' : ' (el aviso está apagado en Ajustes › Al grabar)'}</span></li>
     </ol>
     <div class="hv-subir">${I.upload}<span>o arrastra aquí un audio que ya tengas, o <a href="#" data-act="hoy-subir">súbelo</a></span></div></section>`;
 }
