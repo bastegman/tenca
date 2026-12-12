@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """El aviso de llamada nativo de macOS (mac_aviso.py) de verdad: un NSPanel arriba a la derecha que NO activa Tenca ni
-quitar el foco a la app que estaba delante, fuera de lo que se comparte con «ocultar», que solo graba con «● Grabar»
+quita el foco a la app que estaba delante, fuera de lo que se comparte con «ocultar», que solo graba con «● Grabar»
 (POST /api/rec/toggle con el token de la sesión), que con «Cambiar»/«Elegir» pide la tarjeta de Grabar de la app
 (POST /api/rec/elegir, como el de Windows), se cierra a su tiempo y si ya se graba. Contra un servidor falso.
 
