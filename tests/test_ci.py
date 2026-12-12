@@ -497,8 +497,9 @@ class WorkflowsWindowsTests(unittest.TestCase):
         on = workflow("voces-memoria.yml")["on"]
         self.assertIn("workflow_dispatch", eventos(on))
         push = on["push"]
-        for k in ("branches", "branches-ignore", "paths-ignore"):
+        for k in ("branches-ignore", "paths-ignore"):
             self.assertNotIn(k, push)
+        self.assertEqual(como_lista(push.get("branches")), ["**"])  # todas las ramas (y ninguna etiqueta)
         paths = como_lista(push.get("paths"))
         for r in ("_app/voices.py", "_app/engines.py", "_app/app_voces.py", "scripts/e2e/voces_memoria.py",
                   ".github/workflows/voces-memoria.yml"):
@@ -556,6 +557,36 @@ class WorkflowsWindowsTests(unittest.TestCase):
 
 _AVISO = "::warning title=Agnosticismo sin ejecutar::"
 _EN_LOCAL = 'NOTAS_PALABRAS_VETADAS="$(cat ~/tenca-vetadas.txt)" .venv/bin/python tests/run.py'
+
+
+class WorkflowsSinEtiquetasTests(unittest.TestCase):
+    """Una etiqueta nueva (las de las Releases apuntan a un commit ya probado) no vuelve a lanzar la CI ni ocupa los
+    runners, los de macOS los primeros. En GitHub, un `push` sin filtro de ramas se lanza también con cada etiqueta,
+    aunque tenga `paths` (con una etiqueta no se miran); con solo `tags-ignore` ya no correría con las ramas: van las
+    dos, las ramas con «**» (todas, también las que llevan «/»)."""
+
+    def test_los_de_cada_push_solo_con_ramas(self):
+        for nombre in ("mac.yml", "tests.yml", "ui-smoke.yml", "voces-memoria.yml"):
+            with self.subTest(nombre):
+                push = workflow(nombre)["on"]["push"]
+                self.assertIsInstance(push, dict)
+                self.assertEqual(como_lista(push.get("branches")), ["**"])
+                self.assertEqual(como_lista(push.get("tags-ignore")), ["**"])
+                self.assertNotIn("tags", push)
+
+    def test_ningun_push_sin_filtro_de_ramas(self):
+        """Ningún workflow se lanza con `push` sin filtro de ramas (se lanzaría con cada etiqueta)."""
+        sin = []
+        for nombre in sorted(os.listdir(WORKFLOWS)):
+            if nombre.endswith((".yml", ".yaml")):
+                on = workflow(nombre)["on"]
+                if "push" not in eventos(on):
+                    continue
+                push = on.get("push") if isinstance(on, dict) else None
+                if not isinstance(push, dict) or not (push.get("branches") or push.get("branches-ignore")) \
+                        or "tags" in push:
+                    sin.append(nombre)
+        self.assertEqual(sin, [])
 
 
 class WorkflowsDependenciasTests(unittest.TestCase):
