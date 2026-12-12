@@ -474,6 +474,20 @@ DEMASIADO_LARGO = (f"dura más de {AUDIO_MAX_S / 3600:.0f} horas y no cabe de un
 # primer tipo de trama AMR que no es voz: SID (8 en AMR-NB, 9 en AMR-WB) y, por encima, reservadas, voz perdida y
 # NO_DATA (15)
 AMR_TRAMA_SILENCIO = {"amrnb": 8, "amrwb": 9}
+# bytes de una trama AMR en formato de fichero (con su byte de cabecera), por tipo de trama, como los lee FFmpeg:
+# así se sabe si un paquete es una sola trama (los de un .amr) o varias seguidas (algunos .3gp o .mp4)
+AMR_TAMANO = {"amrnb": (13, 14, 16, 18, 20, 21, 27, 32, 6, 1, 1, 1, 1, 1, 1, 1),
+              "amrwb": (18, 24, 33, 37, 41, 47, 51, 59, 61, 6, 1, 1, 1, 1, 1, 1)}
+
+
+def _trama_amr_de_silencio(codec, b):
+    """True si el paquete `b` es UNA sola trama AMR que no es voz (SID, NO_DATA, reservada o voz perdida). Un
+    paquete con varias tramas no cuenta aunque empiece por una de silencio: detrás puede venir voz."""
+    desde = AMR_TRAMA_SILENCIO.get(codec)
+    if desde is None or not b:
+        return False
+    tipo = (b[0] >> 3) & 0x0F
+    return tipo >= desde and len(b) == AMR_TAMANO[codec][tipo]
 
 
 def _paquetes(c, s, av):
@@ -489,11 +503,10 @@ def _paquetes(c, s, av):
     # El FFmpeg de PyAV 19.0 no las decodifica (error, y abajo silencio), pero el de PyAV 19.1 sí, con ruido de confort,
     # y entonces un AMR que solo trae tramas de silencio pasaba por audio al subirlo. Así da igual la versión de PyAV.
     # El tipo de trama va en los bits 3-6 del primer byte del paquete (RFC 4867, formato de fichero)
-    amr_desde = AMR_TRAMA_SILENCIO.get(getattr(cc, "name", "") or "")
+    codec = getattr(cc, "name", "") or ""
     for pk in c.demux(s):
-        if amr_desde is not None:
-            b = bytes(pk)
-            if b and (b[0] >> 3) & 0x0F >= amr_desde:
+        if codec in AMR_TRAMA_SILENCIO:
+            if _trama_amr_de_silencio(codec, bytes(pk)):
                 seg = float(pk.duration * pk.time_base) if pk.duration and pk.time_base else paso
                 yield min(max(seg, 0.0), SILENCIO_MAX_S)
                 continue
