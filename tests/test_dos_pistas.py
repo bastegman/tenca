@@ -1043,6 +1043,34 @@ class DiarizarPistasTests(unittest.TestCase):
         self.assertTrue(m2[(t >= 10) & (t < 40)].all())
         self.assertFalse(m2[(t >= 45)].any())
 
+    def test_el_silencio_digital_no_es_el_ruido_del_micro(self):
+        # un 15 % de la reunión con el micro silenciado (ceros): el ruido de fondo (-52 a -48 dB) sigue siendo el
+        # fondo y no se diariza; antes el percentil 10 caía en el silencio y todo el ruido pasaba por voz
+        k = int(200 / 0.25)
+        t = np.arange(k) * 0.25
+        dl = np.random.default_rng(7).uniform(-52.0, -48.0, k)
+        dl[(t >= 10) & (t < 40)] = -25.0
+        silencio = (t >= 140) & (t < 170)
+        dl[silencio] = -120.0
+        dr = np.full(k, -120.0)
+        ruido = ~silencio & ~((t >= 10) & (t < 40))
+        sin = voices.pasos_micro(np.where(silencio, -50.0, dl), dr)
+        self.assertFalse(sin[ruido].any())  # sin silencio: solo la voz
+        m = voices.pasos_micro(dl, dr)
+        self.assertTrue(m[(t >= 10) & (t < 40)].all())
+        self.assertFalse(m[ruido].any())
+        self.assertFalse(m[silencio].any())
+        np.testing.assert_array_equal(m, sin & ~silencio)
+        # un bloque entero en silencio tampoco se cae ni da voz
+        dl2 = dl.copy()
+        dl2[(t >= 60) & (t < 90)] = -120.0
+        m2 = voices.pasos_micro(dl2, dr)
+        self.assertFalse(m2[(t >= 60) & (t < 90)].any())
+        self.assertTrue(m2[(t >= 10) & (t < 40)].all())
+        # con la línea de la grabadora, sus «1» siguen contando aunque caigan en el silencio
+        bits = silencio & (t < 145)
+        self.assertTrue(voices.pasos_micro(dl, dr, bits)[bits].all())
+
     def test_tu_solo_entre_los_del_micro(self):
         # un grupo de los demás que coincide con falsos «1» de la línea (42 %) ya no le quita «Tú» a quien es
         data = {"pistas": True,

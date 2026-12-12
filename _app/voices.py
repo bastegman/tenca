@@ -923,6 +923,8 @@ PISTA_JUNTAR_DB = -55.0  # muy por debajo de una voz (el nivelador la deja hacia
 PISTA_PAUSA_S = 1.0
 PISTA_MICRO_SOBRE_DB = 6.0   # del micro se diariza lo que pasa de su ruido de fondo esto (pasos_micro)...
 PISTA_MICRO_MIN_DB = -55.0   # ...y de esto
+PISTA_CERO_DB = -90.0        # un paso del micro por debajo de esto es silencio digital (micro silenciado, dispositivo
+#                              reabierto): no cuenta para su ruido de fondo (el mismo limite que la grabadora, SueloMic)
 PISTA_SUENA_SOBRE_DB = 10.0  # el PC «suena» si pasa de su propio fondo esto...
 PISTA_SUENA_MAX_DB = -30.0   # ...pero a partir de aqui siempre
 PISTA_TU_NIVEL_DB = 6.0      # sin «Tú» por la linea (dos del micro con «1»): el que suena 6 dB mas que los otros del
@@ -960,15 +962,23 @@ def actividad(x16, paso=pistas.PASO, umbral_db=PISTA_VOZ_DB, trozo_s=60.0):
     return niveles_db(x16, paso, trozo_s) > umbral_db
 
 
-def _suelos(d, b, tope=True):
+def _suelos(d, b, tope=True, cero=None):
     """El ruido de fondo de una serie de niveles por paso: el percentil 10 de cada bloque de b pasos. Con tope (el del
     micro), sin pasar del de toda la reunión + 6 dB: quien habla un bloque entero sin pausas no se convierte en «ruido
     de fondo». Sin tope, el de lo que suena (que ya tiene el suyo en PISTA_SUENA_MAX_DB): con el tope, un ruido por la
-    llamada que no durase toda la reunión daba el PC por sonando siempre."""
+    llamada que no durase toda la reunión daba el PC por sonando siempre.
+    cero: los pasos por debajo no cuentan (el silencio digital del micro): con mas de un 10 % de ellos, el percentil
+    caia en el silencio y todo el ruido pasaba por voz (mas audio que diarizar). Un bloque que solo tiene eso, como
+    antes."""
+    def p10(x):
+        if cero is not None:
+            y = x[x >= cero]
+            x = y if len(y) else x
+        return float(np.percentile(x, 10)) if len(x) else -120.0
     out = np.empty(len(d))
-    total = float(np.percentile(d, 10)) if len(d) else -120.0
+    total = p10(d)
     for i in range(0, len(d), b):
-        p = float(np.percentile(d[i:i + b], 10))
+        p = p10(d[i:i + b])
         out[i:i + b] = min(p, total + 6.0) if tope else p
     return out
 
@@ -986,7 +996,7 @@ def pasos_micro(dl, dr, bits=None, bloque_s=30.0, paso=pistas.PASO):
     if not k:
         return np.zeros(0, bool)
     b = max(1, int(bloque_s / paso))
-    out = dl > np.maximum(_suelos(dl, b) + PISTA_MICRO_SOBRE_DB, PISTA_MICRO_MIN_DB)
+    out = dl > np.maximum(_suelos(dl, b, cero=PISTA_CERO_DB) + PISTA_MICRO_SOBRE_DB, PISTA_MICRO_MIN_DB)
     ref = dr.copy()
     for d in (1, 2):  # lo que ha sonado en los ultimos 0,75 s (la cola del eco)
         ref[d:] = np.maximum(ref[d:], dr[:-d])
