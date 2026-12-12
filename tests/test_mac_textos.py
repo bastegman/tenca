@@ -30,10 +30,11 @@ def bloque_plataforma():
 
 
 def funcion(fichero, nombre):
-    """El código de `function nombre(…) {…}` de static/<fichero>, tal cual (hasta la «}» de principio de línea)."""
+    """El código de `function nombre(…) {…}` (o `async function`) de static/<fichero>, tal cual (hasta la «}» de
+    principio de línea)."""
     with open(os.path.join(STATIC, fichero), encoding="utf-8") as f:
         src = f.read()
-    m = re.search(r"^function " + re.escape(nombre) + r"\(.*?^}\n", src, re.M | re.S)
+    m = re.search(r"^(?:async )?function " + re.escape(nombre) + r"\(.*?^}\n", src, re.M | re.S)
     assert m, f"{fichero}: falta function {nombre}"
     return m.group(0)
 
@@ -297,6 +298,114 @@ class ObservadorEnNavegadorTests(unittest.TestCase):
             "ruta": "Tenca/Este PC/2026-12-12 Copia al PC/", "ruta_t": "Tenca/Este PC/2026-12-12 Copia al PC/",
             "ctx": "Migrar otro PC de la oficina", "d1": "Tenca/Este PC/Copia al PC/",
             "d2": "Tenca/Este PC/2026-12-12 Copia al PC/", "ui": "Solo en este Mac"})
+
+    def test_mac_no_cambia_los_nombres_en_vistas_tablas_y_opciones(self):
+        """Los nombres del usuario con «PC» que pintan la búsqueda («Resultados “el PC”»), un documento, una carpeta
+        (título, ruta de arriba, subcarpetas, grabaciones y documentos), la tabla de Reuniones (nombre, proyecto,
+        carpeta, etiquetas y la cita de Outlook), la línea del vocabulario de la tarjeta de Grabar (la lista y los
+        nombres de la reunión) y las opciones «(no se encuentra)» de Ajustes siguen igual en Mac. Lo de la interfaz de
+        al lado sí cambia. Con las funciones de verdad."""
+        pg = self.pagina("mac")
+        pg.add_script_tag(content="\n".join([
+            "const esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;',"
+            " '\"': '&quot;'})[c]);",
+            "const nfc = s => s, fold = s => s.toLowerCase(), enc = encodeURIComponent, PERFIL_AUTO = '__auto__';",
+            "const I = new Proxy({}, {get: () => ''});",
+            "const S = {config: {plataforma: 'mac', links: []}, folders: new Map([['Este PC', {}]]), tree: {},"
+            " route: {kind: 's'}};",
+            "const $ = s => document.querySelector(s), api = () => new Promise(() => {});",
+            "const href = () => '#', nodeName = p => p.split('/').pop(), rootName = () => 'Tenca';",
+            "const fmtSize = () => '1 KB', fmtDur = () => '1:00', estDuration = () => 60, aDate = () => null;",
+            "const pad = n => String(n).padStart(2, '0'), MES = Array(12).fill('dic'), ESTADO_CLS = {};",
+            "const iconOf = () => '', titleOf = a => a.title || '', longTitle = a => a.title;",
+            "const statusPill = () => '<span class=\"pill\">Solo en este PC</span>';",
+            "const tblProy = a => a.proy, tblProyTxt = a => a.proy, homeFolder = a => a.folder, folderName = f => f;",
+            "const audiosUnder = () => [], jobFor = () => null, fIcon = () => '', isFav = () => false;",
+            "const txBox = () => '', subFolders = f => f.subs || [], ownAudios = f => f.audios || [];",
+            "const statusOf = () => 'done', pageTitle = a => a.name, shortTitle = () => '', pathLabel = p => p;",
+            "const flatFolders = () => [], folderOpts = () => '';",
+            "const perfilOpt = (v, l, sel) => `<option value=\"${esc(v)}\"${v === sel ? ' selected' : ''}>${esc(l)}"
+            "</option>`;",
+            "let searchSeq = 0;",
+            funcion("app.js", "crumbs"), funcion("app.js", "viewSearch"), funcion("app.js", "viewDoc"),
+            funcion("app.js", "viewFolder"), funcion("app.js", "alist"), funcion("app.js", "fcard"),
+            funcion("notas.js", "rowHtml"), funcion("notas.js", "citaRowHtml"),
+            funcion("grabar.js", "grValorHtml"), funcion("grabar.js", "grNombresHtml"),
+            funcion("perfil.js", "perfilCarpetaTxt"), funcion("perfil.js", "perfilFolderOpts"),
+            funcion("ajustes.js", "ajCarpetaOpts")]))
+        out = pg.evaluate("""async () => {
+            document.body.insertAdjacentHTML('afterbegin', '<input id="gq">');
+            const q = sel => document.querySelector(sel), tx = sel => q(sel).textContent, r = {};
+            const tic = () => new Promise(res => queueMicrotask(res));
+            viewSearch('el PC');
+            await tic();
+            r.busqueda = tx('main h1');
+            viewDoc({name: 'Presupuesto del PC.docx', path: 'Este PC/Presupuesto del PC.docx', size: 1, mtime: 0,
+                     parent: {path: 'Este PC'}});
+            await tic();
+            r.doc = tx('main h1'); r.doc_ruta = tx('main .crumbs');
+            const sub = {name: 'Otro PC', path: 'Este PC/Copia al PC/Otro PC', total: 1, secs: 60, done: 1};
+            viewFolder({name: 'Copia al PC', path: 'Este PC/Copia al PC', total: 1, secs: 60, done: 1, linked: '',
+                        subs: [sub], audios: [{path: 'p', name: 'Comprar un PC'}],
+                        docs: [{name: 'Presupuesto del PC.docx', path: 'Este PC/Copia al PC/x.docx'}]});
+            await tic();
+            r.carpeta = tx('main h1'); r.carpeta_ruta = tx('main .crumbs'); r.carpeta_docs = tx('main .related');
+            r.subcarpeta = tx('main .fcard .n'); r.reunion = tx('main .aitem .t');
+            r.ui_lista = tx('main .aitem .pill');
+            r.ui_boton = tx('main [data-act=reveal]').trim(); r.ui_title = q('main [data-act=subir]').title;
+            const cols = {proy: true, carpeta: true, tags: true, estado: true};
+            main.innerHTML = '<table><tbody>' + rowHtml({path: 'x', title: 'Comprar un PC', proy: 'Migrar el PC',
+                folder: 'Este PC', props: {etiquetas: ['otro PC']}}, cols)
+              + citaRowHtml({cita: {subject: 'Formatear el PC', start: '2030-01-01T10:00', end: '2030-01-01T11:00'}},
+                            cols) + '</tbody></table>';
+            await tic();
+            const td = [...document.querySelectorAll('main tr:first-child td')].map(x => x.textContent.trim());
+            r.tabla = td.slice(0, 1).concat(td.slice(3, 6)); r.ui_tabla = td[7];
+            r.cita = tx('main tr.tcita td.nm');
+            main.innerHTML = '<div id="voc">' + grValorHtml({clave: 'vocab', valor: 'Migrar el PC de Alfa',
+                nombres: ['Ana', 'Soporte del PC'], aviso: 'Sin el audio del PC'}) + '</div>'
+              + '<select id="s1"></select><select id="s2"></select>';
+            s1.innerHTML = ajCarpetaOpts('Este PC/Actas', 'La del proyecto');
+            s2.innerHTML = perfilFolderOpts('Copia al PC');
+            await tic();
+            r.vocab = tx('#voc b'); r.nombres = tx('#voc .gr-nombres'); r.ui_aviso = tx('#voc .gr-aviso');
+            r.opciones = [s1.options[1].textContent, s2.options[1].textContent];
+            return r;
+        }""")
+        self.assertEqual(out, {
+            "busqueda": "Resultados “el PC”", "doc": "Presupuesto del PC.docx", "doc_ruta": "Tenca›Este PC",
+            "carpeta": "Copia al PC", "carpeta_ruta": "Tenca›Este PC", "carpeta_docs": "Presupuesto del PC.docx",
+            "subcarpeta": "Otro PC", "reunion": "Comprar un PC", "ui_lista": "Solo en este Mac",
+            "ui_boton": "Abrir en el Finder",
+            "ui_title": "Un audio que ya tengas, desde este Mac o desde el móvil: se guarda en esta carpeta y se "
+                        "transcribe",
+            "tabla": ["Comprar un PC", "Migrar el PC", "Este PC", "otro PC"], "ui_tabla": "Solo en este Mac",
+            "cita": "Formatear el PC",
+            "vocab": "Migrar el PC de Alfa", "nombres": "Con los nombres de la reunión: Ana, Soporte del PC",
+            "ui_aviso": "Sin el audio del Mac",
+            "opciones": ["Este PC/Actas (no se encuentra)", "Copia al PC (no se encuentra)"]})
+
+    def test_mac_cabecera_del_directo_y_calendario_marcadas_como_del_usuario(self):
+        """La cabecera del directo (el nombre de la reunión que se graba) y cada reunión del calendario van marcadas
+        como texto del usuario: en Mac, una reunión «Comprar un PC» no sale como «Comprar un Mac». Esas dos vistas
+        dependen de media app; aquí se mira su marcado y, en Chromium, que lo marcado así no cambia."""
+        hero, cal = funcion("app.js", "renderLiveHero"), funcion("notas.js", "viewCalendar")
+        h1 = [x for x in hero.splitlines() if "<h1" in x and "pageTitle(a)" in x]
+        cev = [x for x in cal.splitlines() if 'class="cev' in x]
+        self.assertEqual(len(h1), 1, "renderLiveHero: el <h1> con pageTitle(a)")
+        self.assertEqual(len(cev), 1, "viewCalendar: la reunión del calendario")
+        self.assertIn('<h1 class="usr">', h1[0])
+        self.assertRegex(cev[0], r'class="cev usr ')
+        pg = self.pagina("mac")
+        out = pg.evaluate("""() => {
+            main.insertAdjacentHTML('beforeend', '<div id="h"><h1 class="usr">Comprar un PC</h1>'
+              + '<div class="cev usr st-done" title="Comprar un PC">Comprar un PC</div>'
+              + '<span>Solo en este PC</span></div>');
+            const ver = () => [...h.querySelectorAll('h1, div, span')].map(x => x.textContent)
+              .concat([h.querySelector('.cev').title]);
+            return new Promise(r => queueMicrotask(() => r(ver())));
+        }""")
+        self.assertEqual(out, ["Comprar un PC", "Comprar un PC", "Solo en este Mac", "Comprar un PC"])
 
     def test_carpetas_de_ajustes_con_la_barra_del_sistema(self):
         """Las carpetas guardadas en Ajustes (la que ya no se encuentra, una de una carpeta vinculada) con la barra de

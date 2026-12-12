@@ -229,7 +229,8 @@ function grValorHtml(l) {
   if (l.clave === 'contexto') return `<span class="usr">${esc(l.valor)}</span>${aviso}`;
   // la nota del idioma fijo (plan.NOTA_IDIOMA_FIJO): lo que se diga en otro idioma sale traducido a ese
   const nota = l.nota ? `<span class="gr-nota">${esc(l.nota)}</span>` : '';
-  return `<b>${esc(l.valor)}</b>${aviso}${nota}${l.clave === 'vocab' ? grNombresHtml(l) : ''}`;
+  // el nombre de la lista de vocabulario es del usuario; los demás valores («Este PC», «en la nube»…) son de la app
+  return `<b${l.clave === 'vocab' ? ' class="usr"' : ''}>${esc(l.valor)}</b>${aviso}${nota}${l.clave === 'vocab' ? grNombresHtml(l) : ''}`;
 }
 /* los nombres de la reunión (asistentes y lo útil del nombre) que irán con el vocabulario al transcribir: solo los
    que caben (listas.nombres_del_plan); sin nombres, nada */
@@ -238,7 +239,7 @@ function grNombresHtml(l) {
   if (!n.length && !fuera) return '';
   const txt = !n.length ? 'Los nombres de la reunión no caben con este vocabulario'
     : `Con los nombres de la reunión: ${n.join(', ')}${fuera ? ` · ${fuera === 1 ? 'otro no cabe' : `otros ${fuera} no caben`}` : ''}`;
-  return `<span class="gr-nota gr-nombres" title="Van detrás del vocabulario para que la transcripción los escriba bien. Si no caben todos, se quedan fuera los últimos">${esc(txt)}</span>`;
+  return `<span class="gr-nota gr-nombres usr" title="Van detrás del vocabulario para que la transcripción los escriba bien. Si no caben todos, se quedan fuera los últimos">${esc(txt)}</span>`;
 }
 /* medidor pequeño con la estructura que espera updateMeters() de app.js */
 function grMedidor(kind) {

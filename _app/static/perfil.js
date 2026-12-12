@@ -165,7 +165,7 @@ const perfilOpt = (v, l, sel) => `<option value="${esc(v)}"${v === sel ? ' selec
 function perfilFolderOpts(sel) {
   const hay = sel === PERFIL_AUTO || flatFolders().some(f => f.path === sel);
   return perfilOpt(PERFIL_AUTO, 'Automática · la última usada', sel)
-    + (hay ? '' : `<option value="${esc(sel)}" selected>${esc(perfilCarpetaTxt(sel))}${S.tree ? ' (no se encuentra)' : ''}</option>`)
+    + (hay ? '' : `<option class="usr" value="${esc(sel)}" selected>${esc(perfilCarpetaTxt(sel))}${S.tree ? ' (no se encuentra)' : ''}</option>`)
     + folderOpts(sel);
 }
 function perfilVocabOpts(sel) {

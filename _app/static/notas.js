@@ -1008,12 +1008,12 @@ function rowHtml(a, cols = { carpeta: true, tags: true, estado: true }) {
   // un workstream sin proyecto va en «Sin proyecto» (el grupo y el filtro), y así lo dice su celda
   const p = a.props || {}, d = aDate(a), proy = !cols.proy ? '' : tblProy(a) ? tblProyTxt(a) : p.workstream ? `Sin proyecto › ${p.workstream}` : '';
   return `<tr data-go="a" data-path="${esc(a.path)}" draggable="true" data-drag="${esc(a.path)}">
-    <td class="nm"><span class="ticon">${iconOf(a) || I.mic}</span>${esc(titleOf(a) || longTitle(a))}${titleOf(a) ? '' : (a.label ? ` <small class="muted">${esc(nfc(a.label))}</small>` : '')}</td>
+    <td class="nm usr"><span class="ticon">${iconOf(a) || I.mic}</span>${esc(titleOf(a) || longTitle(a))}${titleOf(a) ? '' : (a.label ? ` <small class="muted">${esc(nfc(a.label))}</small>` : '')}</td>
     <td class="nw">${d ? `${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}` : '—'}</td>
     <td class="nw num">${fmtDur(estDuration(a))}</td>
-    ${cols.proy ? `<td class="${tblProy(a) ? '' : 'muted'}">${esc(proy || 'Sin proyecto')}</td>` : ''}
-    ${cols.carpeta ? `<td class="muted">${esc(homeFolder(a) ? folderName(homeFolder(a)) : 'Sin clasificar')}</td>` : ''}
-    ${cols.tags ? `<td>${(p.etiquetas || []).map(x => `<span class="tag-chip sm">${esc(x)}</span>`).join('')}</td>` : ''}
+    ${cols.proy ? `<td class="${tblProy(a) ? '' : 'muted '}usr">${esc(proy || 'Sin proyecto')}</td>` : ''}
+    ${cols.carpeta ? `<td class="muted usr">${esc(homeFolder(a) ? folderName(homeFolder(a)) : 'Sin clasificar')}</td>` : ''}
+    ${cols.tags ? `<td>${(p.etiquetas || []).map(x => `<span class="tag-chip sm usr">${esc(x)}</span>`).join('')}</td>` : ''}
     ${cols.estado ? `<td>${p.estado ? `<span class="pill ${ESTADO_CLS[p.estado] || ''}">${esc(p.estado)}</span>` : ''}</td>` : ''}
     <td>${statusPill(a)}</td></tr>`;
 }
@@ -1021,7 +1021,7 @@ function citaRowHtml(x, cols) {
   const c = x.cita, d = new Date(c.start), e = new Date(c.end), min = Math.max(0, Math.round((e - d) / 60000));
   const empezada = d <= new Date(), prep = !empezada && (c.subject || '').trim();
   return `<tr class="tcita" title="${empezada ? 'De tu Outlook: ya ha empezado' : 'De tu Outlook: aún no ha empezado'}">
-    <td class="nm"><span class="ticon">${I.calendar}</span>${esc(c.subject || '(sin asunto)')}</td>
+    <td class="nm usr"><span class="ticon">${I.calendar}</span>${esc(c.subject || '(sin asunto)')}</td>
     <td class="nw">${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}</td>
     <td class="nw num">${min ? `${min} min` : ''}</td>
     ${cols.proy ? '<td></td>' : ''}${cols.carpeta ? '<td></td>' : ''}${cols.tags ? '<td></td>' : ''}${cols.estado ? '<td></td>' : ''}
@@ -1151,7 +1151,7 @@ function viewCalendar(ym) {
     const d = new Date(start); d.setDate(start.getDate() + k);
     const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, list = byDay[key] || [];
     cells += `<div class="cday${d.getMonth() !== m - 1 ? ' out' : ''}${key === today ? ' today' : ''}"><div class="cnum">${d.getDate()}</div>`
-      + list.slice(0, 4).map(a => { const dd = aDate(a); return `<div class="cev st-${statusOf(a)}" data-go="a" data-path="${esc(a.path)}" title="${esc(fullTitle(a))}">`
+      + list.slice(0, 4).map(a => { const dd = aDate(a); return `<div class="cev usr st-${statusOf(a)}" data-go="a" data-path="${esc(a.path)}" title="${esc(fullTitle(a))}">`
         + `<span class="ct">${dd ? `${pad(dd.getHours())}:${pad(dd.getMinutes())}` : ''}</span>${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(titleOf(a) || nfc(a.label || '') || fmtDur(estDuration(a)))}</div>`; }).join('')
       + (list.length > 4 ? `<div class="cmore" data-act="cal-day" data-day="${key}">+${list.length - 4} más</div>` : '')
       + hoyCalDia(key) + '</div>';  // las citas de Outlook que vienen (hoy.js)
