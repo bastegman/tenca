@@ -207,6 +207,7 @@ class AvisoMac:
             v.addSubview_(iv)
         self.pajaro = img is not None
         texto_w = ANCHO - x0 - 12 - BOTON_W - 10
+        self.x0, self.texto_w = x0, texto_w
         self.l_cab = _etiqueta(cab, x0 + (17 if self.pajaro else 0), 5, texto_w, 16, 10.5, self.c["suave"])
         self.l_tit = _etiqueta(titulo, x0, 25, texto_w, 20, 13.5, self.c["texto"], 0.3)
         self.l_sub = _etiqueta(sub, x0, 47, texto_w, 18, 11.5, self.c["suave"])
@@ -238,6 +239,13 @@ class AvisoMac:
         v.addSubview_(x)
 
     # --- acciones (en el hilo principal)
+    def _sin_cambiar(self):
+        """Fuera «Cambiar»/«Elegir»: lo que dice la línea de abajo ya no es el proyecto (empezando, grabando, un
+        error), y recupera todo su ancho para que se lea entera (como _sin_cambiar de aviso.py)."""
+        if self.cambiar_btn is not None:
+            self.cambiar_btn.setHidden_(True)
+        self.l_sub.setFrame_(((self.x0, 47), (self.texto_w, 18)))
+
     def sub(self, texto, color=None):
         self.l_sub.setStringValue_(limpiar_texto(texto, 300))
         self.l_sub.setTextColor_(_color(color or self.c["suave"]))
@@ -246,6 +254,7 @@ class AvisoMac:
         if self.enviando or self.resultado:
             return
         self.enviando = True
+        self._sin_cambiar()
         self.sub("Empezando a grabar…")
         threading.Thread(target=self._post, daemon=True).start()
 
@@ -274,8 +283,7 @@ class AvisoMac:
         if self.enviando or self.resultado:
             return
         self.enviando = True
-        if self.cambiar_btn is not None:
-            self.cambiar_btn.setHidden_(True)
+        self._sin_cambiar()
         self.sub("Abriendo la tarjeta de grabar…")
         threading.Thread(target=self._elegir, daemon=True).start()
 
@@ -297,11 +305,13 @@ class AvisoMac:
     def _ok(self, r):
         self.resultado = "grabar"
         self.datos = {"path": r.get("path"), "workstream": r.get("workstream")}
+        self._sin_cambiar()
         self.sub("Grabando · se para desde la barra de menús", self.c["ok"])
         self.helper.callLater(1.2, self.cerrar, "grabar")
 
     def _error(self, msg):
         self.resultado, self.datos = "error", {"error": msg}
+        self._sin_cambiar()
         self.sub(msg, self.c["err"])
         self.helper.callLater(5.0, self.cerrar, "error")
 

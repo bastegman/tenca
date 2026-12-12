@@ -32,6 +32,44 @@ def _hay_appkit():
         return False
 
 
+# Mide la línea de abajo del aviso sin enseñarlo (en otro proceso: el NSApplication no se crea en el de los tests).
+# Los mensajes que salen ahí tras un clic o una respuesta se pintan a mano, sin el bucle de eventos.
+_MEDIR = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import mac_aviso
+
+
+def args(*extra):
+    return mac_aviso.argumentos().parse_known_args(["--puerto", sys.argv[2], "--app", "Zoom", *extra])[0]
+
+
+def medir(a, paso):
+    e = a.estado()
+    return {"paso": paso, "sub": e["sub"], "enlace": e["enlace"], "ancho": float(a.l_sub.frame().size.width),
+            "necesita": float(a.l_sub.fittingSize().width),
+            "max": float(a.boton.frame().origin.x - a.l_sub.frame().origin.x)}
+
+
+out = []
+a = mac_aviso.AvisoMac(args())
+out.append(medir(a, "inicio"))
+a.grabar()
+out.append(medir(a, "grabar"))
+a._ok({"path": "Reuniones/x.wav"})
+out.append(medir(a, "ok"))
+b = mac_aviso.AvisoMac(args("--tema", "Alfa · General"))
+b._error("No se pudo hablar con la app (URLError)")
+out.append(medir(b, "error"))
+c = mac_aviso.AvisoMac(args("--tema", "Alfa · General"))
+c.elegir()
+out.append(medir(c, "elegir"))
+c.sub("La tarjeta está abierta en Tenca")
+out.append(medir(c, "elegir-abierta"))
+print(json.dumps(out, ensure_ascii=True), flush=True)
+"""
+
+
 class _Api(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -165,6 +203,27 @@ class AvisoMacTests(unittest.TestCase):
         p, est = self.abrir("siguiente", "--siguiente", "Comité", "--sub", "Ya ha empezado", segundos=2)
         self.assertEqual(self.estado(est)["enlace"], "")
         self.assertEqual(self.resultado(p)["resultado"], "tiempo")
+
+    def test_sin_enlace_la_linea_de_abajo_se_lee_entera(self):
+        """Con «Elegir»/«Cambiar» la línea de abajo empieza con el ancho del proyecto; al grabar, al elegir, con el
+        resultado o con un error se va el enlace y la línea recupera todo su ancho: «Grabando · se para desde la barra
+        de menús» o por qué no graba se leen enteros, no recortados."""
+        env = dict(os.environ, CHULETA_DATOS=self.tmp)
+        r = subprocess.run([sys.executable, "-c", _MEDIR, os.path.dirname(SCRIPT), str(self.srv.server_address[1])],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env,
+                           timeout=60)
+        lineas = [x for x in r.stdout.splitlines() if x.startswith("[")]
+        self.assertTrue(lineas, (r.stdout, r.stderr))
+        pasos = {m["paso"]: m for m in json.loads(lineas[-1])}
+        self.assertEqual((pasos["inicio"]["sub"], pasos["inicio"]["enlace"]), ("Sin proyecto", "Elegir"), pasos)
+        esperado = {"grabar": "Empezando a grabar…", "ok": "Grabando · se para desde la barra de menús",
+                    "error": "No se pudo hablar con la app (URLError)", "elegir": "Abriendo la tarjeta de grabar…",
+                    "elegir-abierta": "La tarjeta está abierta en Tenca"}
+        for paso, texto in esperado.items():
+            m = pasos[paso]
+            self.assertEqual((m["sub"], m["enlace"]), (texto, ""), m)
+            self.assertLessEqual(m["necesita"], m["ancho"] + 0.5, m)  # cabe: no lo corta el «…» del final
+            self.assertLessEqual(m["ancho"], m["max"], m)  # y sin pisar el botón
 
     def test_sin_ocultar_si_se_comparte(self):
         p, est = self.abrir("compartir", segundos=2)
