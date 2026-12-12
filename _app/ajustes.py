@@ -14,8 +14,8 @@ import threading
 import time
 
 import engines
-from common import (APP_NAME, ApiError, default_threads, fold, is_protected, log, protect, secreto_no_disponible,
-                    unprotect)
+from common import (APP_NAME, ApiError, default_threads, en_claro, fold, is_protected, llavero_activo,
+                    llavero_contesta, log, protect, secreto_no_disponible, unprotect)
 from rutas import AUDIO_EXT, is_link_root, root_name, safe
 
 
@@ -91,6 +91,16 @@ class Store:
             d[keys[-1]] = list(dict.fromkeys(x for x in out if x)) if isinstance(v, list) else out[0]
             if pasajero:
                 self._cifrados[keys] = (copy.deepcopy(v), copy.deepcopy(d[keys[-1]]), ilegibles)
+        # macOS: secretos en claro que dejo una version anterior al Llavero («plain:»): se cifran ya si el Llavero
+        # contesta. Si no, se quedan como estan (sin avisar: no se ha cambiado nada) hasta el primer guardado en que
+        # conteste. Ni con el fichero ilegible (lo rescatado se guarda con el primer cambio, como siempre)
+        if (llavero_activo() and not self.broken and not self.frozen
+                and any(en_claro(v) for v in self._en_disco.values()) and llavero_contesta()):
+            try:
+                self.update(lambda d: None)
+                log("   settings.json: las claves que estaban sin cifrar quedan cifradas con el Llavero")
+            except OSError as e:
+                log(f"   settings.json: no se pudieron cifrar las claves sin cifrar ({e.__class__.__name__})")
 
     def _load(self):
         """Lo guardado ({} si no hay fichero). Con BOM tambien (el Bloc de notas lo pone). Si el fichero existe pero no

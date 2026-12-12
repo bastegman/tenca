@@ -379,6 +379,102 @@ class LlaveroTransitorioAjustesTests(ConLlaveroFalso):
         self.assertEqual(self.recargar()["api_key"], "")
 
 
+def en_claro(texto):
+    """Como guardaban los secretos las versiones de Mac anteriores al Llavero: «plain:<base64>»."""
+    return "plain:" + base64.b64encode(texto.encode("utf-8")).decode("ascii")
+
+
+@unittest.skipIf(sys.platform == "win32", "simula macOS; en Windows protect va por DPAPI")
+class EnClaroDeAntesTests(ConLlaveroFalso):
+    """settings.json y voces.json con «plain:» de una version de Mac anterior al Llavero: al arrancar, si el Llavero
+    contesta, se cifran sin que haya que tocar nada (tambien la copia .bak de voces.json). Si no contesta, se dejan
+    como estan, sin avisos de «sin guardar» (no se ha cambiado nada), y el primer guardado en que conteste los cifra."""
+
+    def setUp(self):
+        super().setUp()
+        self.d = tempfile.mkdtemp(prefix="tenca-en-claro-")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        for p in (mock.patch.object(ajustes, "log"), mock.patch.object(common, "log"), mock.patch.object(voices, "log"),
+                  mock.patch.object(common, "SIN_GUARDAR", []), mock.patch.object(common, "EN_CLARO", [])):
+            p.start()
+            self.addCleanup(p.stop)
+        self.p = os.path.join(self.d, "settings.json")
+        with open(self.p, "w", encoding="utf-8") as f:
+            json.dump({"cloud": {"api_key": en_claro("gsk_VIEJA"), "extra_keys": [en_claro("gsk_otra"), "gsk_suelta"]},
+                       "tema": "oscuro"}, f)
+        self.v = os.path.join(self.d, "voces.json")
+        datos = dict(voices.Voices.EMPTY, contador=1, personas=[{"id": 1, "nombre": "Ana", "huellas": []}])
+        for ruta in (self.v, self.v + ".bak"):
+            with open(ruta, "w", encoding="utf-8") as f:
+                f.write(en_claro(json.dumps(datos)))
+
+    def cloud(self):
+        mac_secretos.olvidar()
+        return ajustes.Store(self.p, DEF).get()["cloud"]
+
+    def test_ajustes_se_cifran_al_arrancar(self):
+        s = ajustes.Store(self.p, DEF)
+        texto = leer(self.p).decode("utf-8")
+        self.assertNotIn("plain:", texto)
+        self.assertNotIn("gsk_", texto)
+        disco = json.loads(texto)
+        self.assertTrue(disco["cloud"]["api_key"].startswith("keychain:"))
+        self.assertTrue(all(k.startswith("keychain:") for k in disco["cloud"]["extra_keys"]))
+        self.assertEqual(disco["tema"], "oscuro")
+        self.assertEqual((s.sin_guardar, s.lost), ({}, []))
+        c = self.cloud()
+        self.assertEqual((c["api_key"], c["extra_keys"]), ("gsk_VIEJA", ["gsk_otra", "gsk_suelta"]))
+
+    def test_ajustes_con_el_llavero_caido_se_dejan_y_se_cifran_al_volver(self):
+        antes = leer(self.p)
+        self.llavero.falla = RuntimeError("errSecInteractionNotAllowed")
+        s = ajustes.Store(self.p, DEF)
+        self.assertEqual(leer(self.p), antes)
+        self.assertEqual(s.get()["cloud"]["api_key"], "gsk_VIEJA")  # en claro se lee sin el Llavero
+        self.assertEqual((s.sin_guardar, common.SIN_GUARDAR), ({}, []))  # nada que avisar: no se ha cambiado nada
+        self.llavero.falla = None
+        s.update(lambda x: x.__setitem__("tema", "claro"))
+        self.assertNotIn("plain:", leer(self.p).decode("utf-8"))
+        self.assertEqual(self.cloud()["api_key"], "gsk_VIEJA")
+
+    def test_ya_cifrados_no_se_reescriben(self):
+        ajustes.Store(self.p, DEF)  # los cifra
+        os.utime(self.p, (1, 1))
+        self.cloud()
+        self.assertEqual(os.stat(self.p).st_mtime, 1)
+
+    def test_voces_se_cifra_al_arrancar_con_su_copia(self):
+        v = voices.Voices(self.v)
+        self.assertEqual([p["nombre"] for p in v.data["personas"]], ["Ana"])
+        self.assertIsNone(v.sin_guardar)
+        for ruta in (self.v, self.v + ".bak"):
+            self.assertTrue(leer(ruta).startswith(b"keychain:"), ruta)
+        mac_secretos.olvidar()
+        self.assertEqual([p["nombre"] for p in voices.Voices(self.v).data["personas"]], ["Ana"])
+
+    def test_voces_con_el_llavero_caido_se_deja_y_se_cifra_al_volver(self):
+        antes = leer(self.v)
+        self.llavero.falla = RuntimeError("errSecInteractionNotAllowed")
+        v = voices.Voices(self.v)
+        self.assertEqual(leer(self.v), antes)
+        self.assertEqual([p["nombre"] for p in v.data["personas"]], ["Ana"])
+        self.assertEqual((v.sin_guardar, v.solo_lectura), (None, None))  # nada que avisar
+        self.llavero.falla = None
+        v.rename(1, "Ana María")
+        self.assertTrue(leer(self.v).startswith(b"keychain:"))
+
+    def test_fuera_del_mac_de_verdad_no_cambia_nada(self):
+        """Windows y Linux (y los tests aislados, con LOCALAPPDATA): protect no usa el Llavero; nada se reescribe al
+        arrancar."""
+        antes = (leer(self.p), leer(self.v), leer(self.v + ".bak"))
+        for parche in (mock.patch.object(common, "MAC", False),
+                       mock.patch.dict(os.environ, {"LOCALAPPDATA": self.d})):
+            with self.subTest(parche=parche), parche:
+                ajustes.Store(self.p, DEF)
+                voices.Voices(self.v)
+                self.assertEqual((leer(self.p), leer(self.v), leer(self.v + ".bak")), antes)
+
+
 @unittest.skipIf(sys.platform == "win32", "simula macOS; en Windows protect va por DPAPI")
 class AvisoDeAjustesTests(ConLlaveroFalso):
     """El aviso de Ajustes, sin navegador: lo que lleva /api/config (el handler de verdad, App.config) y la plantilla
