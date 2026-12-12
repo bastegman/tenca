@@ -349,7 +349,7 @@ class AvisoTests(unittest.TestCase):
         self.assertEqual(self.srv.posts, [])
 
     def test_con_ocultar_captura_no_sale_al_compartir_pantalla(self):
-        """«Al compartir pantalla» (ítem 18): el aviso, que sale justo al empezar una llamada con el nombre de la
+        """«Al compartir pantalla»: el aviso, que sale justo al empezar una llamada con el nombre de la
         reunión y «Grabar», lleva WDA_EXCLUDEFROMCAPTURE como la ventana de la app; sin la opción, no."""
         p, est = self.abrir("ocultar", "--ocultar-captura", segundos=4)
         e = self.estado(est)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Icono en la bandeja del sistema (backlog del 7-8/11/2026, ítem 2: que la app siga abierta aunque se cierre la
+"""Icono en la bandeja del sistema (7-8/11/2026: que la app siga abierta aunque se cierre la
 ventana, y que solo se cierre de verdad desde ahí, con «Salir»).
 
 En cualquier sistema, con un doble de WinForms: el menú (Abrir, Grabar o Parar, Arrancar con Windows, Salir), el clic,

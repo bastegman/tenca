@@ -3145,7 +3145,7 @@ class Summarizer:
         "si una frase ya está en español, cópiala tal cual). Conserva nombres propios, siglas, cifras, fechas y "
         "términos técnicos. El fragmento puede empezar o acabar a mitad de frase: tradúcelo igual, sin inventar "
         "el resto. Devuelve solo la traducción, sin comillas ni notas.")
-    # al ingles (ítem 13a), escrito en ingles: con las instrucciones en espanol, un modelo pequeno tiende a contestar en
+    # al ingles, escrito en ingles: con las instrucciones en espanol, un modelo pequeno tiende a contestar en
     # espanol
     TRANSLATE_SYSTEM_EN = (
         "You are a simultaneous interpreter for work meetings. Translate into English, faithfully and without "

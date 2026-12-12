@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Doble apertura al arrancar (backlog del 7-8/11/2026, ítem 1: la app se abría 2 veces). Dos
+"""Doble apertura al arrancar (7-8/11/2026: la app se abría 2 veces). Dos
 lanzamientos seguidos (doble clic, o el acceso directo otra vez porque la ventana tarda: en un PC lento, 31 s
 entre «arranque» y «ventana abierta» el 02/11) no pueden dejar dos ventanas.
 

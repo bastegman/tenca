@@ -26,6 +26,8 @@ PATRONES = [
 # un paréntesis o al review
 PATRONES_APP = [
     ("etiqueta de un rediseño (B1, B2b, rediseño B7)", re.compile(r"(?<![\w$.#-])B\d{1,2}[a-z]?(?![\w-])")),
+    # con tilde: «item 1 of argv» es AppleScript
+    ("ítem de una lista (ítem 12, ítem 13a)", re.compile(r"\b[íÍ]tem" + SEP + r"\d+[a-z]?\b", re.I)),
     ("etiqueta de revisión (P1-3, P2-A)", re.compile(r"(?<![\w.$])P[0-3]-(?:\d{1,2}[A-Z]?|[A-Z])(?![\w-])")),
     ("revisión numerada", re.compile(r"\brevisi[oó]n(?:es)?" + SEP + r"\d", re.I)),
     ("quién revisó", re.compile(r"\brevisor(?:es|a|as)?\b", re.I)),
@@ -98,13 +100,15 @@ class SinRondasTests(unittest.TestCase):
                   "    1).", "(revisiones 1 y 2, P2-6 y P2-2)", "(revisión de la integración del 08/11/2026)",
                   "(revision del 08/11/2026)", "(revisión de la fusión de ux-grabar)", "(P1-13)",
                   "(revisor del QR)", "(rediseño B1, 07/11/2026)", "(B1b y B2b)", "(B1c, _move_now)", '"""B6, puntos',
-                  "- B8/B5: la muestra", "La causa del B2:", "(bloque B4 del rediseño)", "directo, B1c): ruta"):
+                  "- B8/B5: la muestra", "La causa del B2:", "(bloque B4 del rediseño)", "directo, B1c): ruta",
+                  "(ítem 13a)", '"""Ítem 12 con', "(ítem 8 del backlog)", "«en» (ítem\n        13a)"):
             self.assertTrue(casa(s), s)
         # código y castellano corriente: nada de esto es una etiqueta
         for s in ("# se migra a $AppName (punto 6 de arriba)", "width: calc(P1-30px)", "x.P1-3", "$P1-2",
                   "padding: 0 P1-2a", "una revisión del código", "las revisiones de seguridad", "punto de partida",
                   "el punto 5 de la lista", "P1 y P2", "MP3-128", "AP1-2", "review de GitHub", "color: #B1B1B1",
-                  "0xB1", "AB12", "x.B2", "$B1", "B12-x", "reunion-b5-b8", "B105", "nivel B"):
+                  "0xB1", "AB12", "x.B2", "$B1", "B12-x", "reunion-b5-b8", "B105", "nivel B",
+                  "display alert (item 1 of argv)", "set g to (item 6 of argv)", "cada ítem de la lista"):
             self.assertFalse(casa(s), s)
 
 

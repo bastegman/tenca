@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""S6 (06-nov-2026): al poner nombre a quien ha dicho algo, la app a veces lo tomaba por el usuario («Tú»).
+"""Voces (06-nov-2026): al poner nombre a quien ha dicho algo, la app a veces lo tomaba por el usuario («Tú»).
 
 Poner nombre a un hablante (o fusionarlo) no puede convertirlo en «Tú» ni tocar la persona del usuario: ni
 renombrarla, ni guardarle la huella de otra voz, ni hacer «usuario» a otra persona. Y un «Tú» mal puesto por la
@@ -300,7 +300,7 @@ class MergeUsuarioTests(TempTree):
 
 
 class LineaDeTiempoDelMicroTests(unittest.TestCase):
-    """S5: la linea de tiempo del micro va ~0,875 s adelantada y con huecos (medido con recorder.py real y un
+    """La linea de tiempo del micro va ~0,875 s adelantada y con huecos (medido con recorder.py real y un
     soundcard falso: pitidos en el WAV en 3,0-4,0 / 6,0-6,6 / 8,0-10,0 s; niveles activos en 2,0-3,25 / 5,25-6,0 /
     7,0-9,25 con 9 de 49 pasos sin nivel)."""
     # la linea de tiempo tal cual salio de esa medida (49 pasos de 0,25 s)

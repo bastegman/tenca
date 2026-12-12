@@ -410,7 +410,7 @@ class TresModosE2E(unittest.TestCase):
         self.idioma_propuesto_local()
 
     def idioma_en_pleno_directo_local(self):
-        """Ítem 12 con el Whisper medium de verdad: con el directo en marcha y lo dicho ya escrito
+        """Cambiar el idioma con el Whisper medium de verdad: con el directo en marcha y lo dicho ya escrito
         en inglés, la reunión pasa a «Solo español»: el aviso trae el estado y lo ya escrito se rehace en español (se
         relee ese audio y Whisper lo transcribe con el idioma nuevo), sin esperar al final de la grabación."""
         rel = "Pruebas/" + time.strftime("%Y-%m-%d %H-%M-%S") + " - Directo idioma.wav"

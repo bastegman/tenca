@@ -888,7 +888,7 @@ class VentanaRealTests(unittest.TestCase):
         self.assertEqual(rc, 0, log[-3000:])  # lo termina el apagado (os._exit(0)), no Windows a los 5 s
 
     def test_bandeja_la_x_oculta_y_el_icono_la_vuelve_a_abrir(self):
-        """Ítem 2: con la ventana propia, la app tiene icono en la bandeja. La X la oculta sin el aviso de
+        """Bandeja: con la ventana propia, la app tiene icono en la bandeja. La X la oculta sin el aviso de
         la página (la primera vez, un globo en el icono) y la app sigue; un clic en el icono la vuelve a enseñar; al
         apagar, el icono se quita antes de terminar (si no, queda un icono fantasma)."""
         self.start()

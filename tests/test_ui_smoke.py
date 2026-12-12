@@ -413,7 +413,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.select_option("[data-panel='idioma'] select", "pt")
         pg.wait_for_function("document.querySelector('[data-fila=idioma] .gr-origen').classList.contains('cambiado')",
                              timeout=5000)
-        # con un idioma fijo, la nota de que lo que se diga en otro se traduce a este (ítem 12)
+        # con un idioma fijo, la nota de que lo que se diga en otro se traduce a este
         pg.wait_for_selector("[data-fila='idioma'] .gr-nota", timeout=5000)
         self.assertIn("lo que se diga en otro se traduce a este", pg.inner_text("[data-fila='idioma'] .gr-nota"))
         pg.check("input[name='grAlc_idioma'][value='proyecto']")
@@ -437,7 +437,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [])
 
     def test_ajustes_ocultar_al_compartir(self):
-        """«Al compartir pantalla» en Ajustes › Calendario y Teams (ítem 18). Aquí no hay ventana propia (el
+        """«Al compartir pantalla» en Ajustes › Calendario y Teams. Aquí no hay ventana propia (el
         servidor va con --no-browser): el interruptor sale apagado y dice por qué. Con un servidor que sí puede
         (respuesta simulada), marcarlo lo aplica al momento y dice «Guardado ✓» a su lado."""
         pg, errores, red = self.pagina()

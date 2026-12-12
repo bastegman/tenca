@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""El fallo S6 en un navegador real (Playwright + Chromium): una reunion en la que el micro marco como «Tú»
+"""Un «Tú» equivocado en un navegador real (Playwright + Chromium): una reunion en la que el micro marco como «Tú»
 a otra persona; clic en «Tú», escribir «Ana», Guardar → la etiqueta dice «Ana» y la persona del usuario no cambia.
 Tambien «No soy yo» y «Copiar texto» con hablantes. Se salta sin Playwright (la CI lo instala en `ui-smoke.yml`)."""
 import json

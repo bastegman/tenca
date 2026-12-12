@@ -1702,7 +1702,7 @@ class Voices:
         """La persona que ya se llama asi (sin distinguir mayusculas, tildes ni espacios de mas), o None. Asi elegir
         «Ana» de la lista asigna la Ana que ya existe en vez de crear otra. Nunca devuelve la del usuario: un compañero
         puede llamarse como el, y antes del 07/11/2026 la persona del usuario pudo quedarse con el nombre de otra
-        (el fallo S6); el usuario se marca con «Soy yo»."""
+        (al nombrar un «Tú» equivocado); el usuario se marca con «Soy yo»."""
         key = name_key(nombre)
         if not key:
             return None
