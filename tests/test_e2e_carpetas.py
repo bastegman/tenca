@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""E2E de «cambiar la carpeta en pleno directo» (B1c) con la app de verdad: el servidor arrancado como lo
+"""E2E de «cambiar la carpeta en pleno directo» con la app de verdad: el servidor arrancado como lo
 arranca el acceso directo, la grabadora real (`recorder.py`) con la tarjeta de sonido falsa de tests/fake_soundcard
 (en la CI no hay dispositivos de audio), el directo, el repaso final y el resumen en una API falsa en 127.0.0.1, y la
 interfaz en Chromium (Playwright):
 
-1. graba 33 s en el proyecto Alfa: la grabación va a su carpeta «AAAA-MM-DD Comité de seguimiento» (B1b);
+1. graba 33 s en el proyecto Alfa: la grabación va a su carpeta «AAAA-MM-DD Comité de seguimiento»;
 2. en la cabecera del directo, «Se guarda en … · Cambiar» → Beta: «Se moverá a <raíz>\\Beta\\… al terminar · Deshacer»;
 3. para la grabación: la reunión no se mueve hasta que acaban el directo, el repaso final y el resumen (D4b);
 4. entonces se mueve la carpeta entera (audio, texto, subtítulos, notas, resumen y voces), la vieja desaparece, la
@@ -35,6 +35,7 @@ ACTIVO = os.environ.get("CHULETA_E2E_CARPETAS") == "1"
 FAKE = os.path.join(REPO, "tests", "fake_soundcard")
 NOMBRE = "Comité de seguimiento"
 GRABAR_S = 33  # más de 30 s: con el directo en la nube, así hay repaso final
+BARRA = "/" if sys.platform == "darwin" else "\\"  # la ruta de una carpeta en la interfaz (plan.SEP del servidor)
 
 
 @unittest.skipUnless(ACTIVO, "E2E pesado: solo con CHULETA_E2E_CARPETAS=1 (ui-smoke.yml)")
@@ -138,7 +139,7 @@ class CarpetaEnDirectoE2E(unittest.TestCase):
         self.api("/api/settings", {"procesado": "api", "cloud": {"provider": "groq", "api_key": CLAVE},
                                    "preset": "nube", "live_preset": "nube", "live_final_pass": True})
         pg.evaluate("async () => setConfig(await api('/api/config'))")
-        # 1. grabar en el proyecto Alfa: su carpeta «AAAA-MM-DD Comité de seguimiento» (B1b)
+        # 1. grabar en el proyecto Alfa: su carpeta «AAAA-MM-DD Comité de seguimiento»
         t0 = time.time()
         r = self.api("/api/rec/start", {"mic": "default", "sys": "all", "folder": "Alfa", "name": NOMBRE,
                                         "live": True, "preset": "nube", "vocab": "Alfa/Vocabulario/General.txt",
@@ -149,7 +150,7 @@ class CarpetaEnDirectoE2E(unittest.TestCase):
         pg.evaluate("async p => { await refreshTree(true); go('a', p); }", rel)
         pg.wait_for_selector(".live-hero .dest-line", timeout=20000)
         # la raíz por su nombre en el disco: esta carpeta se llama «Chuleta» (instalada encima), aunque la app sea Tenca
-        self.assertIn(f"Chuleta\\Alfa\\{hoy} {NOMBRE}\\", pg.inner_text(".live-hero .dest-line"))
+        self.assertIn(f"Chuleta{BARRA}Alfa{BARRA}{hoy} {NOMBRE}{BARRA}", pg.inner_text(".live-hero .dest-line"))
         self.foto("1-se-guarda-en")
         # 2. «Cambiar» → Beta, en pleno directo
         pg.click(".live-hero [data-dest-act='cambiar']")
@@ -159,7 +160,7 @@ class CarpetaEnDirectoE2E(unittest.TestCase):
         pg.wait_for_selector(".live-hero .dest-line.pend", timeout=15000)
         linea = pg.inner_text(".live-hero .dest-line.pend")
         self.assertIn("Se moverá a", linea)
-        self.assertIn(f"Chuleta\\Beta\\{hoy} {NOMBRE}\\", linea)
+        self.assertIn(f"Chuleta{BARRA}Beta{BARRA}{hoy} {NOMBRE}{BARRA}", linea)
         self.foto("3-se-movera")
         m = self.api("/api/jobs")["movimientos"]
         self.assertEqual(m["pendientes"][rel]["folder"], "Beta")

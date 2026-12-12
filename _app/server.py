@@ -27,7 +27,7 @@ import directo_avisos
 import engines
 import fallos
 import live  # noqa: F401 (fachada: los tests usan server.live)
-import movil
+import movil  # noqa: F401 (fachada: server.movil sigue valiendo)
 import voices  # noqa: F401 (fachada: los tests usan server.voices)
 from common import (APP_ID, APP_NAME, ApiError, BAD_NAME, LOGGER, SRT_TIME, WINDOWS,  # noqa: F401 (re-exportados)
                     alert, clean_name, default_threads, fmt_srt, fold, is_protected, log, log_exc, natural_key,
@@ -114,6 +114,7 @@ from app_ajustes import (  # noqa: F401 (fachada: server.X sigue valiendo)
 from app_voces import (  # noqa: F401 (fachada: server.X sigue valiendo)
     Voces)
 from app_conservar import Conservar  # qué pasa con el audio de cada reunión
+from app_movil import Movil  # «Subir audio › Desde el móvil»
 from window import Window, mostrar_pedido, set_app_id
 # fachada: lo que server.py importaba antes de partirse (15/11/2026) y ya no usa aqui sigue siendo server.X (tests y
 # ramas que lo parchean o lo leen)
@@ -168,7 +169,9 @@ PARTES = ("ajustes", "apagado", "api", "app_ajustes", "app_carpetas", "app_conse
           # nuevos, no salieron de server.py (lote 2a del motor, 15/11/2026): informe usa DATA_DIR (_compartir)
           "despierto", "fallos", "informe",
           # nuevo, no salió de server.py: «Mis pendientes»
-          "pendientes")
+          "pendientes",
+          # salió de App: «Subir audio › Desde el móvil»
+          "app_movil")
 COMPARTIDAS = ("PORT", "URL", "DATA_DIR", "SERVER", "WINDOW", "COMPLETE")  # COMPLETE: lo crea App()
 
 
@@ -248,7 +251,7 @@ if __name__ != "__main__" and getattr(sys.modules.get(__name__), "__dict__", Non
 # ----------------------------------------------------------------------------- API
 
 
-class App(Grabar, Reuniones, Listas, Carpetas, Hoy, Textos, Directo, Ajustes, Voces, Conservar):
+class App(Grabar, Reuniones, Listas, Carpetas, Hoy, Textos, Directo, Ajustes, Voces, Conservar, Movil):
     rec_body = rec_cadena = None  # con que se grabo lo ultimo: la continuacion de una grabacion cortada lo repite
 
     @property
@@ -283,7 +286,7 @@ class App(Grabar, Reuniones, Listas, Carpetas, Hoy, Textos, Directo, Ajustes, Vo
         self.library = Library(Durations(os.path.join(DATA_DIR, "durations.json")))
         self.transcripts = Transcripts()
         self.jobs = Jobs(self.settings, self.library)
-        # cambiar la carpeta en pleno directo (B1c): se mueve cuando la reunion queda libre (al acabar su ultimo
+        # cambiar la carpeta en pleno directo: se mueve cuando la reunion queda libre (al acabar su ultimo
         # trabajo o en la vuelta de 3 s, que tambien hace los que quedaron de antes de un cierre)
         self.jobs.on_idle, self.jobs.on_tick = self._al_quedar_libre, self._tick_movimientos
         # grabadora propia: una grabacion y, mientras la ventana de "Grabar" esta abierta, un medidor
@@ -389,81 +392,6 @@ class App(Grabar, Reuniones, Listas, Carpetas, Hoy, Textos, Directo, Ajustes, Vo
         for k, viejo in renombrados:
             log(f"   {k}: el proyecto de la raíz se llamaba «{viejo}»; pasa a «{raiz}», el nombre de su carpeta")
         return renombrados
-
-    # --- «Subir audio › Desde el móvil» (movil.py): un código QR que el móvil abre por la wifi
-    _movil_lock = threading.Lock()
-    _movil_rec = None
-    _movil_ultima = None  # el último código cerrado, para que la tarjeta siga enseñando lo que recibió
-    _movil_red = (0.0, None)  # la última red buena y cuándo: «Mostrar el código» no vuelve a lanzar PowerShell
-
-    def _movil_datos(self, b):
-        """Lo elegido en el PC para lo que mande el móvil (lo que da /api/grabar/plan con subir, como en /api/subir):
-        la carpeta se comprueba ya, para no enseñar un código que luego no puede guardar nada."""
-        folder = safe(b.get("folder", ""), "dir")
-        if in_app_dir(folder):
-            raise ApiError("No se puede guardar ahí")
-        return {k: str(b.get(k) or "") for k in ("folder", "vocab", "language", "contexto", "preset")} | {
-            "folder": rel_of(folder)}
-
-    def _movil_parar(self):
-        with self._movil_lock:
-            rec, App._movil_rec = App._movil_rec, None
-            if rec:
-                App._movil_ultima = rec  # lo recibido se sigue viendo en la tarjeta (y lo que llegaba, al terminar)
-        if rec:
-            rec.parar()
-
-    def movil_red(self, q):
-        """GET /api/movil/red: si se puede recibir del móvil en la red de ahora ({ok, ip, red} o {ok: False, motivo,
-        texto}). Mira los perfiles de red de Windows (PowerShell, ~1 s)."""
-        red = movil.red_para_movil()
-        App._movil_red = (time.time(), red) if red["ok"] else (0.0, None)  # una mala tira la buena de antes
-        return red if red["ok"] else dict(red, texto=movil.motivo_texto(red))
-
-    def movil_abrir(self, b):
-        """POST /api/movil/abrir {folder, vocab, language, contexto, preset}: un código nuevo (el anterior deja de
-        valer). Solo en una red privada de Windows (decisión 3 de movil.py)."""
-        datos = self._movil_datos(b)
-        cuando, red = App._movil_red
-        if not red or time.time() - cuando > 120:  # la de hace un momento (al abrir la tarjeta) vale; una mala, no
-            red = movil.red_para_movil()
-        if not red["ok"]:
-            return dict(red, texto=movil.motivo_texto(red))
-        try:
-            rec = movil.Recepcion(red["ip"], datos, self.subir, STATIC_DIR, AUDIO_EXT)
-        except OSError as e:
-            raise ApiError(f"No se puede recibir en la wifi ({e.strerror or e.__class__.__name__}). Vuelve a probar en "
-                           "un momento.")
-        with self._movil_lock:  # el cambio, de una vez: dos «Mostrar el código» a la vez no dejan uno suelto
-            viejo, App._movil_rec, App._movil_ultima = App._movil_rec, rec, None
-            rec.empezar()
-        if viejo:
-            viejo.parar()
-        return dict(rec.publico(), ok=True, red=red.get("red") or "", qr=movil.qr_svg(rec.url))
-
-    def movil_datos(self, b):
-        """POST /api/movil/datos {…}: «Cambiar» con el código ya en pantalla: lo que llegue desde ahora va con esto."""
-        datos = self._movil_datos(b)
-        rec = App._movil_rec
-        if not rec or not rec.vigente():
-            raise ApiError("El código ya no vale: pide uno nuevo.", 410)
-        rec.datos = datos
-        return rec.publico()
-
-    def movil_estado(self, q):
-        """GET /api/movil/estado: el código abierto y lo que va llegando, para el PC."""
-        rec = App._movil_rec or App._movil_ultima
-        return rec.publico() if rec else {"activa": False, "recibidos": []}
-
-    def movil_cerrar(self, b):
-        """POST /api/movil/cerrar {url?}: «Dejar de recibir», «Listo» o cerrar la ventana. Lo que estaba llegando se
-        guarda. Con `url`, solo si es ese código (uno que se abría al cerrar la tarjeta no cierra el de otra)."""
-        rec = App._movil_rec
-        estado = rec.publico() if rec else {"activa": False, "recibidos": []}
-        if b.get("url") and (not rec or rec.url != b.get("url")):
-            return dict(estado, cerrado=False)
-        self._movil_parar()
-        return dict(estado, activa=False)
 
 
 # ----------------------------------------------------------------------------- HTTP

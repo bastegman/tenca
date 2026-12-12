@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""«Copiar para correo» (bloque B4 del rediseño, mock 08): el resumen va al portapapeles como acta con formato (HTML)
-y, de reserva, en texto limpio; sin Markdown (##, **, - [ ]), sin los minutos [mm:ss] y sin firma de IA (D10). Los
+"""«Copiar para correo»: el resumen va al portapapeles como acta con formato (HTML)
+y, de reserva, en texto limpio; sin Markdown (##, **, - [ ]), sin los minutos [mm:ss] y sin firma de IA. Los
 helpers de notas.js se ejecutan con node (si está instalado); el portapapeles de verdad lo prueban test_ui_smoke
 (Chromium) y test_portapapeles_webview2 (WebView2, en el runner de Windows). Los nombres son inventados."""
 import json

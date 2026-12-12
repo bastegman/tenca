@@ -22,7 +22,10 @@ import numpy as np
 from support import APP, REPO, server
 from test_fix_voces import Reunion, mix, node, unit
 from test_frontend import js_defs, read
+from test_mac_sistema import LlaveroFalso, aesgcm
 
+import common  # noqa: E402
+import mac_secretos  # noqa: E402
 import voices  # noqa: E402
 
 sys.path.insert(0, os.path.join(REPO, "scripts"))
@@ -638,7 +641,7 @@ class RutaUnirTests(unittest.TestCase):
 
 
 class CorregirMientrasSeMueveTests(Reunion):
-    """Corregir los hablantes (unir, reasignar, nombre) mientras la reunion se mueve (B1c: se mueve sola al quedar
+    """Corregir los hablantes (unir, reasignar, nombre) mientras la reunion se mueve (se mueve sola al quedar
     libre, justo cuando se corrigen las voces): en los dos ordenes, la correccion y el movimiento no se pisan y la
     correccion acaba en la reunion movida, como las notas. Antes se escribia en la ruta vieja (sidecar huerfano) o se
     leia de alli con el sidecar ya movido («Ese hablante ya no está…»)."""
@@ -901,6 +904,20 @@ class FusionarPersonasMasTests(Reunion):
         self.assertEqual((hs["h3"]["persona"], hs["h1"]["persona"]), (luis, ana))
         self.assertIsNotNone(self.v.find(luis))
 
+    def test_si_no_se_puede_guardar_se_deshace(self):
+        """El Llavero de macOS deja de contestar justo al guardar la fusion (voices.NoSeGuarda): las reuniones ya
+        reescritas vuelven a la que iba a desaparecer, las dos siguen y el error lo explica."""
+        luis, ana = self.preparar()
+        with mock.patch.object(self.v, "merge", side_effect=voices.NoSeGuarda("LlaveroNoDisponible: bloqueado")), \
+                mock.patch.object(server, "log"):
+            with self.assertRaises(server.ApiError) as e:
+                self.app.voices_merge({"id_a": ana, "id_b": luis})
+        self.assertIn("el Llavero de macOS no contesta", e.exception.msg)
+        self.assertIn("No se ha cambiado ninguna reunión", e.exception.msg)
+        hs = self.leer()["hablantes"]
+        self.assertEqual((hs["h3"]["persona"], hs["h1"]["persona"]), (luis, ana))
+        self.assertIsNotNone(self.v.find(luis))
+
     def test_si_no_se_puede_deshacer_lo_dice(self):
         luis, ana = self.preparar()
         real = voices.write_sidecar
@@ -917,6 +934,33 @@ class FusionarPersonasMasTests(Reunion):
             with self.assertRaises(server.ApiError) as e:
                 self.app.voices_merge({"id_a": ana, "id_b": luis})
         self.assertIn("1 reunión se ha quedado con la persona elegida", e.exception.msg)
+
+    def test_sin_llavero_no_toca_ninguna_reunion(self):
+        """macOS con el Llavero sin contestar (falso): «Fusionar» lo dice antes de reescribir ninguna reunion, sin
+        escribirlas para deshacerlo despues. Las dos personas siguen."""
+        luis, ana = self.preparar()
+        side = os.path.join(self.root, "r.hablantes.json")
+        with open(side, "rb") as f:
+            antes = f.read()
+        llavero = LlaveroFalso()
+        llavero.falla = RuntimeError("errSecInteractionNotAllowed")
+        sin_local = {k: v for k, v in os.environ.items() if k != "LOCALAPPDATA"}
+        mac_secretos.olvidar()
+        self.addCleanup(mac_secretos.olvidar)
+        with mock.patch.object(mac_secretos, "_keyring", lambda: llavero), \
+                mock.patch.object(mac_secretos, "_aesgcm", aesgcm), mock.patch.object(common, "MAC", True), \
+                mock.patch.object(common, "_PLAIN_WARNED", []), mock.patch.dict(os.environ, sin_local, clear=True), \
+                mock.patch.object(voices, "write_sidecar", wraps=voices.write_sidecar) as escrito, \
+                mock.patch.object(server, "log"), mock.patch.object(common, "log"), mock.patch.object(voices, "log"):
+            with self.assertRaises(server.ApiError) as e:
+                self.app.voices_merge({"id_a": ana, "id_b": luis})
+        self.assertIn("el Llavero de macOS no contesta", e.exception.msg)
+        self.assertIn("No se ha cambiado ninguna reunión", e.exception.msg)
+        escrito.assert_not_called()
+        with open(side, "rb") as f:
+            self.assertEqual(f.read(), antes)
+        self.assertIsNotNone(self.v.find(luis))
+        self.assertIsNotNone(self.v.find(ana))
 
 
 class EvalScoreTests(unittest.TestCase):

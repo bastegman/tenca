@@ -113,6 +113,20 @@ def danado(src, dst, desde=0.45, n=400):
         f.write(b)
 
 
+class TramasAmrTests(unittest.TestCase):
+    def test_solo_una_trama_amr_de_silencio_entera_se_salta(self):
+        """El atajo que cambia por silencio las tramas AMR que no son voz mira el tipo del primer byte y el tamaño: un
+        paquete con varias tramas (algunos .3gp) que empieza por una de silencio se decodifica, porque detrás va voz."""
+        sid_nb, voz_nb = bytes([0x44]) + bytes(5), bytes([0x3C]) + bytes(31)
+        casos = [("amrnb", sid_nb, True), ("amrnb", bytes([0x7C]), True), ("amrnb", voz_nb, False),
+                 ("amrnb", sid_nb + voz_nb * 4, False), ("amrnb", sid_nb * 2, False),
+                 ("amrwb", bytes([0x4C]) + bytes(5), True), ("amrwb", bytes([0x44]) + bytes(60), False),
+                 ("amrwb", bytes([0x7C]), True), ("aac", sid_nb, False), ("amrnb", b"", False)]
+        for codec, b, esperado in casos:
+            with self.subTest(codec=codec, n=len(b), primero=b[:1]):
+                self.assertIs(engines._trama_amr_de_silencio(codec, b), esperado)
+
+
 # ----------------------------------------------------------------------------- formatos (PyAV de verdad)
 
 @unittest.skipUnless(av, "PyAV no instalado")
@@ -166,7 +180,11 @@ class FormatosTests(unittest.TestCase):
                 f.write(b"#!AMR\n" + inicio + b"".join(voz() for _ in range(250)))
             with self.subTest(nombre=nombre):
                 self.assertIsNotNone(engines.probar_audio(p))
-                self.assertAlmostEqual(len(engines.decode_16k(p)) / 16000, (n + 250) * 0.02, delta=0.1)
+                audio = engines.decode_16k(p)
+                self.assertAlmostEqual(len(audio) / 16000, (n + 250) * 0.02, delta=0.1)
+                # las tramas de silencio son silencio con cualquier PyAV (el de 19.1 las decodifica con ruido de
+                # confort); se mira lejos del primer trozo de voz, donde el remuestreo ya mezcla
+                self.assertEqual(float(abs(audio[:(n - 10) * 320]).max()), 0.0)
         p = os.path.join(self.tmp, "solo_sid.amr")  # todo silencio de tramas: no hay nada que transcribir
         with open(p, "wb") as f:
             f.write(b"#!AMR\n" + b"".join(sid() for _ in range(100)))

@@ -1,4 +1,4 @@
-/* Grabar: la tarjeta «Así se va a grabar» (rediseño B1, 07/11/2026). Sustituye al formulario de 15 controles.
+/* Grabar: la tarjeta «Así se va a grabar» (07/11/2026). Sustituye al formulario de 15 controles.
    Lo que enseña sale de POST /api/grabar/plan, el mismo cálculo que usan Ctrl+Alt+R y el aviso de Teams, y
    «Empezar a grabar» manda a /api/rec/start el cuerpo exacto que se está viendo (plan.rec): lo que se ve es lo que se
    usa. Cada línea dice de dónde sale (esta reunión, el workstream, el proyecto o Ajustes) y «Cambiar» pregunta para
@@ -217,7 +217,7 @@ function grValorHtml(l) {
   // el aviso de una línea (la carpeta que no se encuentra, un proyecto sin carpeta propia, la API key que falta…), en
   // la tarjeta como en Ajustes: es al grabar cuando importa
   const aviso = l.aviso ? `<span class="gr-aviso">${esc(l.aviso)}</span>` : '';
-  if (l.clave === 'carpeta') return `<code class="gr-ruta" title="${esc(l.valor)}">${esc(l.valor)}</code>${aviso}`;
+  if (l.clave === 'carpeta') return `<code class="gr-ruta usr" title="${esc(l.valor)}">${esc(l.valor)}</code>${aviso}`;
   if (l.clave === 'audio') {
     const nom = (list, id) => (list || []).find(x => x.id === id)?.name;
     const mic = l.mic === 'none' ? 'Sin micrófono' : 'Tu micro', pc = l.sys === 'none' ? 'sin el audio del PC' : 'el PC';
@@ -226,10 +226,20 @@ function grValorHtml(l) {
     return `<span class="gr-audio" title="${esc(t)}"><b>${mic}</b>${l.mic === 'none' ? '' : grMedidor('mic')}<b>· ${pc}</b>${l.sys === 'none' ? '' : grMedidor('sys')}</span>`
       + (G.devsErr ? grDevsAviso(G.devsErr) : '') + aviso;
   }
-  if (l.clave === 'contexto') return esc(l.valor) + aviso;
+  if (l.clave === 'contexto') return `<span class="usr">${esc(l.valor)}</span>${aviso}`;
   // la nota del idioma fijo (plan.NOTA_IDIOMA_FIJO): lo que se diga en otro idioma sale traducido a ese
   const nota = l.nota ? `<span class="gr-nota">${esc(l.nota)}</span>` : '';
-  return `<b>${esc(l.valor)}</b>${aviso}${nota}`;
+  // el nombre de la lista de vocabulario es del usuario; los demás valores («Este PC», «en la nube»…) son de la app
+  return `<b${l.clave === 'vocab' ? ' class="usr"' : ''}>${esc(l.valor)}</b>${aviso}${nota}${l.clave === 'vocab' ? grNombresHtml(l) : ''}`;
+}
+/* los nombres de la reunión (asistentes y lo útil del nombre) que irán con el vocabulario al transcribir: solo los
+   que caben (listas.nombres_del_plan); sin nombres, nada */
+function grNombresHtml(l) {
+  const n = l.nombres || [], fuera = l.nombres_fuera || 0;
+  if (!n.length && !fuera) return '';
+  const txt = !n.length ? 'Los nombres de la reunión no caben con este vocabulario'
+    : `Con los nombres de la reunión: ${n.join(', ')}${fuera ? ` · ${fuera === 1 ? 'otro no cabe' : `otros ${fuera} no caben`}` : ''}`;
+  return `<span class="gr-nota gr-nombres usr" title="Van detrás del vocabulario para que la transcripción los escriba bien. Si no caben todos, se quedan fuera los últimos">${esc(txt)}</span>`;
 }
 /* medidor pequeño con la estructura que espera updateMeters() de app.js */
 function grMedidor(kind) {

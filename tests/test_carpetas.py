@@ -1,11 +1,13 @@
 # -*- coding: utf-8 -*-
-"""Carpeta principal por proyecto o workstream y una carpeta por reunion (B1b del rediseño; backlog 11a′ y
-11b): donde se graba (la regla, rec_folder_origin), la carpeta «AAAA-MM-DD Nombre» que crea rec_start, como la
+"""Carpeta principal por proyecto o workstream y una carpeta por reunion:
+donde se graba (la regla, rec_folder_origin), la carpeta «AAAA-MM-DD Nombre» que crea rec_start, como la
 reconoce la app (meeting_dir_matches, own_meeting_dir, scan), mover y renombrar con su carpeta (o todo o nada) y que lo
 grabado antes se queda donde esta. Con dobles: sin grabadora, sin red, sin Windows."""
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -102,7 +104,7 @@ class CarpetaPrincipalTests(TempTree):
               "workstream_folders": {"Alfa/Vocabulario/Infra.txt": "Alfa/Infra"}}
         self.assertEqual(server.rec_folder_origin(self.infra, st), ("Alfa/Infra", "workstream"))
         self.assertEqual(server.rec_folder_origin(self.alfa, st), ("Alfa/Reuniones", "proyecto"))
-        # con tema, la carpeta del proyecto gana a la fija del perfil (B1b); sin tema, la del perfil
+        # con tema, la carpeta del proyecto gana a la fija del perfil; sin tema, la del perfil
         self.assertEqual(server.rec_folder_origin(dict(self.alfa, project="Gamma", id="x"), st)[1], "carpeta_proyecto")
         self.assertEqual(server.rec_folder_origin(None, st), ("Fija", "perfil"))
         self.assertEqual(server.rec_folder_origin(None, {"rec_folder": "Otra"}), ("Otra", "ultimo"))
@@ -424,6 +426,101 @@ class CarpetaDeListasNuncaEsDestinoTests(TempTree):
 
 
 # ----------------------------------------------------------------------------- la carpeta de cada reunion
+
+def enlazar(destino, enlace):
+    """Un enlace a una carpeta: en Windows, una unión (mklink /J, sin permisos de administrador); si no, un symlink."""
+    if os.name == "nt":
+        r = subprocess.run(["cmd", "/c", "mklink", "/J", enlace, destino], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+    else:
+        os.symlink(destino, enlace, target_is_directory=True)
+    return enlace
+
+
+class VincularPorRutaRealTests(TempTree):
+    """Vincular una carpeta compara por la ruta de verdad (enlaces y uniones resueltos y, donde el disco no distingue
+    mayúsculas, sin ellas): la carpeta de Tenca o una ya vinculada por otro camino no pasan los controles. Lo que se
+    guarda es la ruta que escribió el usuario."""
+
+    def setUp(self):
+        super().setUp()
+        self.a = make_app(self)
+        self.fuera = os.path.join(self.tmp, "OneDrive", "Cliente")
+        os.makedirs(os.path.join(self.fuera, "Sub"))
+        os.makedirs(os.path.join(self.root, "Proyecto"))
+        self._p = [mock.patch.object(server, "log"), mock.patch.object(self.a, "_save_links")]
+        for p in self._p:
+            p.start()
+
+    def tearDown(self):
+        for p in self._p:
+            p.stop()
+        super().tearDown()
+
+    def rechaza(self, path, texto):
+        with self.assertRaises(server.ApiError) as e:
+            self.a.link_add({"path": path})
+        self.assertIn(texto, str(e.exception))
+
+    def test_un_enlace_a_la_carpeta_de_tenca_ya_esta_dentro(self):
+        self.rechaza(enlazar(self.root, os.path.join(self.tmp, "Atajo")), "ya está dentro")
+        self.rechaza(enlazar(os.path.join(self.root, "Proyecto"), os.path.join(self.tmp, "AtajoP")), "ya está dentro")
+        self.rechaza(enlazar(self.tmp, os.path.join(self.tmp, "Arriba")), "demasiado grande")  # contiene Tenca
+        self.assertEqual(server.LINKS, {})
+
+    def test_una_vinculada_por_otro_camino_se_solapa(self):
+        self.a.link_add({"path": self.fuera})
+        self.rechaza(enlazar(self.fuera, os.path.join(self.tmp, "Otra")), "Se solapa")
+        self.rechaza(enlazar(os.path.join(self.fuera, "Sub"), os.path.join(self.tmp, "OtraSub")), "Se solapa")
+        self.assertEqual(len(server.LINKS), 1)
+
+    def test_guarda_la_ruta_que_escribio_el_usuario(self):
+        enlace = enlazar(self.fuera, os.path.join(self.tmp, "Atajo cliente"))
+        r = self.a.link_add({"path": enlace})
+        self.assertEqual(r["name"], "Atajo cliente")
+        self.assertEqual([l["path"] for l in server.LINKS.values()], [enlace])
+        self.assertEqual(self.a.link_add({"path": enlace}), r)  # vincularla otra vez: la misma, sin error
+        self.rechaza(self.fuera, "Se solapa")  # y su carpeta de verdad ya no entra como otra
+
+    def test_vinculada_por_un_enlace_en_unos_ajustes_de_antes(self):
+        """Unos ajustes de la versión anterior, que aceptaba un enlace: la carpeta de verdad ya no se vincula aparte."""
+        enlace = enlazar(self.fuera, os.path.join(self.tmp, "Atajo"))
+        self.a.settings.update(lambda d: d.update(links=[{"path": enlace, "name": "Atajo"}]))
+        self.a._load_links()
+        self.rechaza(os.path.join(self.fuera, "Sub"), "Se solapa con la carpeta ya vinculada «Atajo»")
+        self.assertEqual(len(server.LINKS), 1)
+
+    def test_otras_mayusculas_donde_el_disco_no_las_distingue(self):
+        otra = os.path.join(os.path.dirname(self.root), os.path.basename(self.root).swapcase(), "Proyecto")
+        if not os.path.isdir(otra):
+            self.skipTest("este disco distingue mayúsculas")
+        self.rechaza(otra, "ya está dentro")
+        self.a.link_add({"path": self.fuera})
+        self.rechaza(os.path.join(os.path.dirname(self.fuera), "CLIENTE", "Sub"), "Se solapa")
+
+    @unittest.skipIf(sys.platform == "win32", "en Windows el disco nunca distingue mayúsculas")
+    def test_en_mac_un_disco_que_distingue_mayusculas(self):
+        """En Mac lo dice el volumen (os.pathconf): en un disco formateado «sensible a mayúsculas», «CLIENTE» y
+        «Cliente» son dos carpetas y vincular una no se solapa con la otra. En el del sistema (o si no se puede
+        saber), sin mayúsculas, como hasta ahora."""
+        import app_listas
+        mayus = os.path.join(os.path.dirname(self.fuera), "CLIENTE", "Sub")
+        os.makedirs(mayus, exist_ok=True)  # donde el disco no las distingue, ya existe (es la misma)
+
+        def no_se_sabe(p, n):
+            raise OSError(2, "desconectada")
+        mac = mock.patch.object(app_listas, "sys", types.SimpleNamespace(platform="darwin"))
+        for pathconf, solapa in ((lambda p, n: 1, False), (lambda p, n: 0, True), (no_se_sabe, True)):
+            with self.subTest(solapa=solapa), mac, mock.patch.object(os, "pathconf", pathconf, create=True):
+                server.LINKS.clear()
+                self.a.link_add({"path": self.fuera})
+                if solapa:
+                    self.rechaza(mayus, "Se solapa")
+                else:
+                    self.a.link_add({"path": mayus})
+                self.assertEqual(len(server.LINKS), 1 if solapa else 2)
+        server.LINKS.clear()
+
 
 class NombreDeLaCarpetaTests(unittest.TestCase):
     STEM = "2026-11-07 10-05-09 - Comité de seguimiento"
@@ -880,7 +977,7 @@ class MoverConSuCarpetaTests(TempTree):
     def test_mientras_se_resume_no_se_mueve(self):
         self.a.jobs.list.append(types.SimpleNamespace(path=self.rel, kind="summary", status="running"))
         with mock.patch.object(server, "log"):
-            r = self.a.move({"path": self.rel, "folder": "Beta"})  # se apunta: se mueve al terminar (B1c)
+            r = self.a.move({"path": self.rel, "folder": "Beta"})  # se apunta: se mueve al terminar
         self.assertEqual((r["path"], r["pendiente"]["folder"]), (self.rel, "Beta"))
         self.assertTrue(os.path.isfile(server.safe(self.rel)))
         with self.assertRaises(server.ApiError) as cm:

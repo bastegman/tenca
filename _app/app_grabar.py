@@ -29,7 +29,7 @@ from carpetas import meeting_dir_preview  # noqa: F401
 from common import APP_NAME, ApiError, clean_name, log, log_exc
 from instancia import open_ui, traer_edge
 from listas import (LIVE_PRESETS, SIN_AUDIO, _con_o_sin, _norm_dir, _project_dir, ajustes_previstos, check_perfil,
-                    find_vocab, list_vocab, perfil_de, perfil_folder, read_vocab, update_perfil)
+                    find_vocab, list_vocab, nombres_del_plan, perfil_de, perfil_folder, read_vocab, update_perfil)
 import pistas
 from paquete import desktop_dir
 from recording import (LLAMADA_ANTES_S, Cortes, RecorderProcess, cue, disco_al_empezar, llamada_mic_estado, notify,
@@ -203,12 +203,13 @@ class Grabar:
             except Exception:
                 log_exc()
         hist = grabar_plan.historial_de(list(getattr(lib, "flat", None) or []), listas)
+        motores = self._motores(st)
         p = grabar_plan.resolver(
             st, listas, sug, hist, pedido,
             carpeta_de=lambda v: self._carpeta_plan(v, st, full),
             carpeta_origen=self._carpeta_origen(st, full),
             sugerir_titulo=lambda nombre: calendario.suggest({"subject": nombre}, listas),
-            motores=self._motores(st), links={k: l["name"] for k, l in LINKS.items()},
+            motores=motores, links={k: l["name"] for k, l in LINKS.items()},
             carpeta_reunion=self._carpeta_reunion(st, plantilla, cuando), raiz=root_name())
         # la carpeta de Ajustes (la de las reuniones sin proyecto) guardada que ahora no se encuentra (una vinculada
         # desconectada): se graba en otra y se dice por qué en su línea
@@ -232,14 +233,35 @@ class Grabar:
                 clean_name(n)
             except ApiError:
                 p["rec"]["name"] = p["nombre"]["archivo"] = calendario.nombre_archivo(n)
+        self._nombres_en_vocab(p, st, motores, bool(pedido.get("subir")))
         return p
+
+    @staticmethod
+    def _nombres_en_vocab(p, st, motores, subir=False):
+        """La línea del vocabulario dice qué nombres de la reunión (los asistentes y lo útil del nombre) irán con él
+        al transcribir, tras el recorte de engines.build_prompt (nombres), y cuántos no caben (nombres_fuera). Con el
+        motor que transcribe según la línea Transcribe: en directo (o al subir) el suyo; con «Solo grabar», el de la
+        cola. Sin nombres, la línea queda como estaba. Solo lo enseña: lo que se manda lo decide la transcripción."""
+        voc = next((x for x in p["lineas"] if x["clave"] == "vocab"), None)
+        tx = next((x for x in p["lineas"] if x["clave"] == "transcribe"), None)
+        if not voc or not tx:
+            return
+        presets = motores.get("presets") or {}
+        preset = presets.get(tx.get("preset") if tx.get("live") or subir else st.get("preset") or "rapido")
+        try:
+            dentro, fuera = nombres_del_plan(p["rec"], st, preset, directo=bool(tx.get("live")) and not subir)
+        except Exception:  # la tarjeta se pinta igual, sin la frase de los nombres
+            log_exc()
+            return
+        if dentro or fuera:
+            voc.update(nombres=dentro, nombres_fuera=len(fuera))
 
     PLANTILLA_REUNION = "AAAA-MM-DD Nombre de la reunión"
 
     @classmethod
     def _carpeta_reunion(cls, st, plantilla=False, cuando=None):
         """La carpeta «AAAA-MM-DD Nombre» que creará rec_start dentro de la base, o None. Con la rama de carpetas
-        (B1b): su meeting_dir_preview, con el nombre como lo limpia rec_start (rec_destino hace lo mismo). Sin ella,
+        (si está): su meeting_dir_preview, con el nombre como lo limpia rec_start (rec_destino hace lo mismo). Sin ella,
         None: la grabación va en la base. plantilla (Ajustes › Al grabar, sin reunión): sin nombre, el patrón y no
         «AAAA-MM-DD HH-MM» de ahora, que cambiaría cada minuto."""
         previa = globals().get("meeting_dir_preview")

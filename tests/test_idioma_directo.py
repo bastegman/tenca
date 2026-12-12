@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Cambiar el idioma en pleno directo (ítem 12: funcionaba, pero tardaba) y la traducción del directo a español o
-inglés (ítem 13a).
+"""Cambiar el idioma en pleno directo (funcionaba, pero tardaba) y la traducción del directo a español o
+inglés.
 
 - Lo puro: desde qué frase se rehace (redo_start, nunca una corregida a mano), desde qué segundo (redo_from) y lo que
   dice el aviso (lang_switch_info: al día con su ~N s, poniéndose al día, en pausa).

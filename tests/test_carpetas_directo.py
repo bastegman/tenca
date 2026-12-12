@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Cambiar la carpeta en pleno directo (B1c del rediseño): la grabacion sigue donde empezo, el destino queda
+"""Cambiar la carpeta en pleno directo: la grabacion sigue donde empezo, el destino queda
 apuntado (sobrevive a un cierre de la app) y la reunion entera se mueve cuando ya no queda nada en marcha (grabacion,
 directo, repaso final, voces y resumen: D4b), con reintentos si un archivo esta en uso, un alias de la ruta vieja para
 lo que llegue tarde y «Deshacer» mientras no se ha movido. Con dobles: sin grabadora, sin red, sin Windows."""
@@ -15,7 +15,15 @@ import unittest
 from unittest import mock
 
 from support import TempTree, bare_jobs, server, srt_text  # noqa: F401  (support prepara sys.path)
+import plan  # noqa: E402
 from test_carpetas import TODAY, make_app, rec
+
+
+def setUpModule():
+    # las rutas que se esperan aquí son las de Windows (plan.SEP «\\»), también al correr en un Mac
+    p = mock.patch.object(plan, "SEP", "\\")
+    p.start()
+    unittest.addModuleCleanup(p.stop)
 
 
 def quiet():

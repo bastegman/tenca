@@ -6,6 +6,7 @@ Salio tal cual de server.py al partirlo (15/11/2026): App hereda de esta clase y
 import os
 import subprocess
 import sys
+import unicodedata
 
 import engines
 from ajustes import settings_moved
@@ -16,6 +17,27 @@ from listas import (_list_vocab, _one_per_line, check_perfil, check_vocab_link, 
                     perfil_de, read_vocab, resolve_perfil, update_perfil, vocab_fit, vocab_info, vocab_link_name,
                     vocab_links_estado)
 from rutas import LINK, LINKS, ROOT, VLINK, VOCAB_LINKS, _inside, in_app_dir, link_id, rel_of, safe
+
+
+_PC_CASE_SENSITIVE = 11  # el de <unistd.h> de macOS: os.pathconf_names no lo trae
+
+
+def _real(p):
+    """La ruta de verdad de `p` para comparar carpetas: enlaces y uniones resueltos, NFC y, donde el disco no
+    distingue mayúsculas, sin ellas: en Windows siempre; en Mac, salvo en un volumen formateado «sensible a
+    mayúsculas» (lo dice el volumen; si no se puede saber, como el disco del sistema, sin ellas)."""
+    try:
+        p = os.path.realpath(p)
+    except (OSError, ValueError):
+        p = os.path.normpath(p)
+    sin = sys.platform == "win32"
+    if sys.platform == "darwin":
+        try:
+            sin = not os.pathconf(p, _PC_CASE_SENSITIVE)
+        except (OSError, ValueError):
+            sin = True
+    p = unicodedata.normalize("NFC", os.path.normcase(p))
+    return p.casefold() if sin else p
 
 
 class Listas:
@@ -59,16 +81,23 @@ class Listas:
         path = os.path.normpath(os.path.expandvars((b.get("path") or "").strip().strip('"')))
         if not os.path.isabs(path) or not os.path.isdir(path):
             raise ApiError("Esa carpeta no existe: " + path)
-        if os.path.splitdrive(path)[1] in ("", os.sep):
+        # se compara también por la ruta de verdad: la misma carpeta por un enlace, una unión o con otras mayúsculas
+        # no pasa los controles; lo que se guarda es la ruta que escribió el usuario
+        real = _real(path)
+        if os.path.splitdrive(path)[1] in ("", os.sep) or os.path.splitdrive(real)[1] in ("", os.sep):
             raise ApiError("Elige una carpeta, no una unidad entera.")
-        if _inside(path, ROOT):
+        raiz, casa = _real(ROOT), _real(os.path.expanduser("~"))
+        if _inside(path, ROOT) or _inside(real, raiz):
             raise ApiError(f"Esa carpeta ya está dentro de {APP_NAME}: no hace falta vincularla.")
-        if _inside(ROOT, path) or _inside(os.path.expanduser("~"), path):
+        if _inside(ROOT, path) or _inside(os.path.expanduser("~"), path) or _inside(raiz, real) or _inside(casa, real):
             raise ApiError(f"Esa carpeta es demasiado grande (contiene la de {APP_NAME} o tu usuario): "
                            "elige una más concreta.")
         lid = link_id(path)
         for other, l in LINKS.items():
-            if other != lid and (_inside(path, l["path"]) or _inside(l["path"], path)):
+            if other == lid:
+                continue
+            otra = _real(l["path"])
+            if _inside(path, l["path"]) or _inside(l["path"], path) or _inside(real, otra) or _inside(otra, real):
                 raise ApiError(f"Se solapa con la carpeta ya vinculada «{l['name']}».")
         if lid not in LINKS:
             before = self._vocab_ids() if VOCAB_LINKS else {}  # una carpeta de listas conectada puede quedar dentro

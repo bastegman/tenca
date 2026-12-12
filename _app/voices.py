@@ -35,7 +35,8 @@ import uuid
 import numpy as np
 
 import pistas
-from common import log, protect, read_text, secreto_no_disponible, unprotect, write_bytes
+from common import (llavero_activo, llavero_contesta, log, protect, read_text, secreto_no_disponible, unprotect,
+                    write_bytes)
 
 # Modelo de huellas desde el 15/11/2026: CAM++ zh_en de 3D-Speaker (Apache 2.0). Medido
 # con scripts/banco_voces.py + scripts/eval_voces.py: series del AMI de 2 h, reuniones montadas de 6-8 voces en español
@@ -923,6 +924,8 @@ PISTA_JUNTAR_DB = -55.0  # muy por debajo de una voz (el nivelador la deja hacia
 PISTA_PAUSA_S = 1.0
 PISTA_MICRO_SOBRE_DB = 6.0   # del micro se diariza lo que pasa de su ruido de fondo esto (pasos_micro)...
 PISTA_MICRO_MIN_DB = -55.0   # ...y de esto
+PISTA_CERO_DB = -90.0        # un paso del micro por debajo de esto es silencio digital (micro silenciado, dispositivo
+#                              reabierto): no cuenta para su ruido de fondo (el mismo limite que la grabadora, SueloMic)
 PISTA_SUENA_SOBRE_DB = 10.0  # el PC «suena» si pasa de su propio fondo esto...
 PISTA_SUENA_MAX_DB = -30.0   # ...pero a partir de aqui siempre
 PISTA_TU_NIVEL_DB = 6.0      # sin «Tú» por la linea (dos del micro con «1»): el que suena 6 dB mas que los otros del
@@ -960,15 +963,23 @@ def actividad(x16, paso=pistas.PASO, umbral_db=PISTA_VOZ_DB, trozo_s=60.0):
     return niveles_db(x16, paso, trozo_s) > umbral_db
 
 
-def _suelos(d, b, tope=True):
+def _suelos(d, b, tope=True, cero=None):
     """El ruido de fondo de una serie de niveles por paso: el percentil 10 de cada bloque de b pasos. Con tope (el del
     micro), sin pasar del de toda la reunión + 6 dB: quien habla un bloque entero sin pausas no se convierte en «ruido
     de fondo». Sin tope, el de lo que suena (que ya tiene el suyo en PISTA_SUENA_MAX_DB): con el tope, un ruido por la
-    llamada que no durase toda la reunión daba el PC por sonando siempre."""
+    llamada que no durase toda la reunión daba el PC por sonando siempre.
+    cero: los pasos por debajo no cuentan (el silencio digital del micro): con mas de un 10 % de ellos, el percentil
+    caia en el silencio y todo el ruido pasaba por voz (mas audio que diarizar). Un bloque que solo tiene eso, como
+    antes."""
+    def p10(x):
+        if cero is not None:
+            y = x[x >= cero]
+            x = y if len(y) else x
+        return float(np.percentile(x, 10)) if len(x) else -120.0
     out = np.empty(len(d))
-    total = float(np.percentile(d, 10)) if len(d) else -120.0
+    total = p10(d)
     for i in range(0, len(d), b):
-        p = float(np.percentile(d[i:i + b], 10))
+        p = p10(d[i:i + b])
         out[i:i + b] = min(p, total + 6.0) if tope else p
     return out
 
@@ -986,7 +997,7 @@ def pasos_micro(dl, dr, bits=None, bloque_s=30.0, paso=pistas.PASO):
     if not k:
         return np.zeros(0, bool)
     b = max(1, int(bloque_s / paso))
-    out = dl > np.maximum(_suelos(dl, b) + PISTA_MICRO_SOBRE_DB, PISTA_MICRO_MIN_DB)
+    out = dl > np.maximum(_suelos(dl, b, cero=PISTA_CERO_DB) + PISTA_MICRO_SOBRE_DB, PISTA_MICRO_MIN_DB)
     ref = dr.copy()
     for d in (1, 2):  # lo que ha sonado en los ultimos 0,75 s (la cola del eco)
         ref[d:] = np.maximum(ref[d:], dr[:-d])
@@ -1076,7 +1087,7 @@ def nivel_db(x16, tramos):
 
 
 def diarize_pistas(stereo16, micro, data_dir, threads=2, progress=None, cancelled=None, participantes=None,
-                   tmp_micro=None, tmp_demas=None):
+                   tmp_micro=None, tmp_demas=None, rejilla=False, cache=None):
     """«Quién habla» de un WAV en dos pistas (stereo16: (n, 2) int16 16 kHz, p. ej. un memmap; micro: la linea de la
     grabadora). None si no vale (micro_de_grabadora, o PISTA_VOZ_MIN_S): quien llama diariza la suma. Si vale, el
     formato de diarize con, en cada hablante, "pista": "micro" o "sistema":
@@ -1087,7 +1098,9 @@ def diarize_pistas(stereo16, micro, data_dir, threads=2, progress=None, cancelle
         (PISTA_VUELTA), se parece a uno del micro y va por debajo de el es tu voz que vuelve por la llamada y se quita.
         El nivel decide cual es el original (sin el, tu voz y su vuelta se quitaban las dos).
     «Tú» lo decide despues elegir_tu con la linea de la grabadora, entre los grupos del micro (fuera_de_tu): tu grupo
-    coincide con ella y quien este a tu lado casi nada."""
+    coincide con ella y quien este a tu lado casi nada.
+    rejilla, cache: los de diarize, para cada pista (lo juntado de una grabacion que sigue creciendo empieza igual: sus
+    primeros bloques son los mismos y no se vuelven a diarizar)."""
     progress = progress or (lambda **k: None)
     cancelled = cancelled or (lambda: False)
     if not micro_de_grabadora(micro) or stereo16.ndim != 2 or stereo16.shape[1] != 2:
@@ -1109,7 +1122,8 @@ def diarize_pistas(stereo16, micro, data_dir, threads=2, progress=None, cancelle
                                   margen_s=0.25)
     comp_s, mapa_s = compactar(der, suyos, en_disco=tmp_demas)  # tmp_demas: lo borra quien llama
     try:
-        rs = diarize(comp_s, data_dir, threads, prog(0.0, 0.8), cancelled, participantes=participantes)
+        rs = diarize(comp_s, data_dir, threads, prog(0.0, 0.8), cancelled, participantes=participantes,
+                     rejilla=rejilla, cache=cache)
     finally:
         del comp_s
     res_s = dict(rs, tramos=descompactar(rs["tramos"], mapa_s))
@@ -1122,7 +1136,7 @@ def diarize_pistas(stereo16, micro, data_dir, threads=2, progress=None, cancelle
     if voz_mic >= MIN_MATCH_S:
         comp, mapa = compactar(izq, mios, en_disco=tmp_micro)  # tmp_micro: lo borra quien llama
         try:
-            rm = diarize(comp, data_dir, threads, prog(0.8, 0.95), cancelled)
+            rm = diarize(comp, data_dir, threads, prog(0.8, 0.95), cancelled, rejilla=rejilla, cache=cache)
         finally:
             del comp  # suelta el memmap (en Windows, uno mapeado no se puede borrar)
         res_m = dict(rm, tramos=descompactar(rm["tramos"], mapa))
@@ -1458,6 +1472,23 @@ class Voices:
                 pass
             return
         self._migrar(saved.get("modelo"), recuperado=path != self.path, origen=path)
+        if not raw.startswith(("dpapi:", "keychain:")):
+            self._cifrar_lo_de_antes()
+
+    def _cifrar_lo_de_antes(self):
+        """macOS: un voces.json con personas sin cifrar («plain:» de una version anterior al Llavero) se cifra al
+        abrirlo si el Llavero contesta. Dos veces: la segunda deja cifrada tambien la copia .bak (la primera copia ahi
+        la de antes). Si no contesta, se queda como esta, sin avisar (no se ha cambiado nada): se cifra al guardar."""
+        if not (llavero_activo() and self.data.get("personas") and llavero_contesta()):
+            return
+        try:
+            for _ in range(2):
+                if not self.save():
+                    self.sin_guardar = None  # en memoria lo mismo que en disco: no hay cambios sin guardar
+                    return
+            log("   voces.json: estaba sin cifrar; queda cifrado con el Llavero")
+        except OSError as e:
+            log(f"   voces.json: no se pudo cifrar ({e.__class__.__name__})")
 
     def _migrar(self, anterior, recuperado=False, origen=None):
         """Huellas de otro modelo (hasta el 15/11/2026, TitaNet small): sus vectores no se pueden comparar con los del
@@ -1671,7 +1702,7 @@ class Voices:
         """La persona que ya se llama asi (sin distinguir mayusculas, tildes ni espacios de mas), o None. Asi elegir
         «Ana» de la lista asigna la Ana que ya existe en vez de crear otra. Nunca devuelve la del usuario: un compañero
         puede llamarse como el, y antes del 07/11/2026 la persona del usuario pudo quedarse con el nombre de otra
-        (el fallo S6); el usuario se marca con «Soy yo»."""
+        (al nombrar un «Tú» equivocado); el usuario se marca con «Soy yo»."""
         key = name_key(nombre)
         if not key:
             return None
@@ -1770,9 +1801,16 @@ class Voices:
                 p.pop("proyecto", None)
             self.save()
 
+    def no_se_guardaria(self):
+        """True si ahora un cambio con personas no llegaria a disco: macOS con el Llavero sin contestar (save() lo
+        rechaza). Abierto sin poder descifrarlo (solo_lectura) no cuenta: como en forget, lo de memoria se creo despues
+        y no esta en disco."""
+        return not self.solo_lectura and llavero_activo() and not llavero_contesta()
+
     def merge(self, keep, other):
         """Dos «Personas» eran la misma: las huellas de other pasan a keep (las 5 mas recientes) y other desaparece.
-        Devuelve el id eliminado (para reescribir los sidecars que lo citen)."""
+        Devuelve el id eliminado (para reescribir los sidecars que lo citen). NoSeGuarda si el Llavero no contesta
+        (como forget): no llegaria a disco y other volveria al arrancar, asi que todo se queda como estaba."""
         if keep == other:
             return None
         with self.lock:
@@ -1781,6 +1819,7 @@ class Voices:
                 raise KeyError(other if a else keep)
             if a.get("es_usuario") or b.get("es_usuario"):  # dentro de otra la haria «Tu» con sus huellas; al reves,
                 raise ValueError("Tu persona no se puede fundir con otra")  # tu persona se quedaria con otra voz
+            antes, a_antes = self.data["personas"], json.loads(json.dumps(a))
             both = (a.get("huellas") or []) + (b.get("huellas") or [])
             a["huellas"] = sorted(both, key=lambda h: h.get("fecha") or "")
             del a["huellas"][:-MAX_HUELLAS]
@@ -1791,7 +1830,11 @@ class Voices:
             if (a.get("proyecto") or None) != (b.get("proyecto") or None):  # de dos proyectos (o una general): general
                 a.pop("proyecto", None)
             self.data["personas"] = [p for p in self.data["personas"] if p["id"] != other]
-            self.save(backup=False)
+            if not self.save(backup=False) and not self.solo_lectura:
+                a.clear()
+                a.update(a_antes)
+                self.data["personas"] = antes
+                raise NoSeGuarda(self.sin_guardar or "no se ha podido guardar voces.json")
             return other
 
     def forget(self, pid):
@@ -2375,7 +2418,7 @@ def main(argv=None):
             if a.hasta:  # una grabacion en curso: hasta donde ya esta escrita entera (el final aun puede cambiar)
                 samples = samples[:int(a.hasta * SR)]
             res = diarize_pistas(samples, micro, a.data, a.threads, progress, participantes=a.participantes or None,
-                                 tmp_micro=tmp_micro, tmp_demas=tmp_demas)
+                                 tmp_micro=tmp_micro, tmp_demas=tmp_demas, rejilla=a.rejilla, cache=a.cache)
             if res is None:  # presencial: la suma, sin decodificar otra vez
                 samples = _suma_en_disco(samples, tmp_suma)
         else:

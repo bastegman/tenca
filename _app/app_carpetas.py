@@ -531,7 +531,7 @@ class Carpetas:
         if getattr(self.jobs, "settings", None) is not None:  # el documento de los destinos dice de donde sale
             self.jobs.schedule_outputs(new)
 
-    # --- cambiar la carpeta en pleno directo (B1c): se mueve al terminar todo
+    # --- cambiar la carpeta en pleno directo: se mueve al terminar todo
     MOV_ESPERAS = (3, 10, 30, 60, 120)  # segundos entre reintentos si un archivo esta en uso (OneDrive, antivirus)
 
     MOV_INTENTOS = 12  # ~20 min: despues se deja donde esta y se dice

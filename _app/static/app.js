@@ -390,7 +390,7 @@ function renderLiveHero(a) {
     ${mine ? `<div class="lh-meters">${meterHtml('mic', I.mic + 'Micro')}${meterHtml('sys', I.volume + 'Ordenador')}</div>` : ''}
     <div class="lh-avisos" data-lh-avisos></div>
     ${destinoHtml(a)}
-    <h1>${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(pageTitle(a))}${!titleOf(a) && a.label ? `<span class="sub"> · ${esc(nfc(a.label))}</span>` : ''}</h1>
+    <h1 class="usr">${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(pageTitle(a))}${!titleOf(a) && a.label ? `<span class="sub"> · ${esc(nfc(a.label))}</span>` : ''}</h1>
     <div class="lh-status" data-lh-status>${liveStatus(a, j)}</div>
     <div id="directoBar"></div>
     ${verProyectos() ? `<div class="lh-ws">${I.topic}Proyecto ${wsSelect(a)}</div>` : ''}
@@ -636,7 +636,7 @@ async function stopRec() {
 const folderOpts = sel => flatFolders().filter(f => fold(f.name) !== 'vocabulario')
   .map(f => `<option value="${esc(f.path)}"${f.path === sel ? ' selected' : ''}>${'  '.repeat(f.depth)}${esc(f.name)}</option>`).join('')
   + `<option value="__pick">Otra carpeta (fuera de ${esc(APP_NAME)})…</option>`;
-/* «● Grabar»: la tarjeta «Así se va a grabar» (grabar.js, rediseño B1 del 07/11/2026). Lo que enseña y lo que se graba
+/* «● Grabar»: la tarjeta «Así se va a grabar» (grabar.js). Lo que enseña y lo que se graba
    sale de /api/grabar/plan, el mismo cálculo que Ctrl+Alt+R y el aviso de Teams */
 function openRec() {
   if (!S.config) return toast('La app aún está arrancando: espera unos segundos y vuelve a probar.', 'err');
@@ -1006,7 +1006,7 @@ function crumbs(path, last) {
   const out = [`<a href="#/">${esc(APP_NAME)}</a>`];
   parts.forEach((p, i) => out.push(`<span class="sep">›</span><a href="${href('f', parts.slice(0, i + 1).join('/'))}">${esc(nodeName(parts.slice(0, i + 1).join('/')))}</a>`));
   if (last) out.push(`<span class="sep">›</span><span>${esc(last)}</span>`);
-  return `<div class="crumbs">${out.join('')}</div>`;
+  return `<div class="crumbs usr">${out.join('')}</div>`;
 }
 function alist(list, opts = {}) {
   if (!list.length) return '<div class="card empty">No hay audios aquí</div>';
@@ -1018,7 +1018,7 @@ function alist(list, opts = {}) {
     const where = opts.folder && a.folder ? `<div class="f">${esc(pathLabel(a.folder))}</div>` : '';
     return `<div class="aitem" data-go="a" data-path="${esc(a.path)}" draggable="true" data-drag="${esc(a.path)}">`
       + `<span class="p"><span class="dot ${statusOf(a)}"></span></span>`
-      + `<span class="t">${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(pageTitle(a))}${titleOf(a) ? `<small>${esc(shortTitle(a))}</small>` : (a.label ? `<small>${esc(nfc(a.label))}</small>` : '')}${where}</span>`
+      + `<span class="t usr">${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(pageTitle(a))}${titleOf(a) ? `<small>${esc(shortTitle(a))}</small>` : (a.label ? `<small>${esc(nfc(a.label))}</small>` : '')}${where}</span>`
       + `<span>${right}</span><span class="d">${fmtDur(estDuration(a))}</span>`
       + `<button class="btn ghost sm go" data-act="play-item" data-path="${esc(a.path)}" title="Reproducir">${I.play}</button></div>`;
   }).join('')}</div>`;
@@ -1026,7 +1026,7 @@ function alist(list, opts = {}) {
 function fcard(f) {
   const pct = f.total ? Math.round(100 * f.done / f.total) : 0;
   return `<div class="card fcard" data-go="f" data-path="${esc(f.path)}" data-drop="${esc(f.path)}">`
-    + `<div class="n">${fIcon(f) || I.folder}${esc(nfc(f.name))}</div>`
+    + `<div class="n usr">${fIcon(f) || I.folder}${esc(nfc(f.name))}</div>`
     + `<div class="s"><span>${f.total} audio${f.total === 1 ? '' : 's'} · ${fmtDur(f.secs)}</span><span>${f.done}/${f.total}</span></div>`
     + `<div class="bar"><i style="width:${pct}%"></i></div></div>`;
 }
@@ -1184,7 +1184,7 @@ function avisoOutlookVisto(irAlAjuste) {
 }
 
 function viewHome() {
-  // Inicio es «Hoy» (rediseño B7, hoy.js): la reunión de ahora, lo que pide algo de ti, esta semana y la agenda de
+  // Inicio es «Hoy» (hoy.js): la reunión de ahora, lo que pide algo de ti, esta semana y la agenda de
   // Outlook
   return viewHoy();
 }
@@ -1195,7 +1195,7 @@ function viewFolder(f) {
   main.innerHTML = `<div class="page">
     ${crumbs(f.path.split('/').slice(0, -1).join('/'))}
     <div class="ptitle-row"><button class="picon" data-act="folder-icon" data-path="${esc(f.path)}" title="Cambiar icono">${fIcon(f) || '<span class="picon-add">' + I.face + '</span>'}</button>
-      <h1 class="ptitle static">${esc(nfc(f.name))}</h1><button class="pfav${isFav('f', f.path) ? ' on' : ''}" data-act="fav" data-kind="f" data-path="${esc(f.path)}">${isFav('f', f.path) ? I.starOn : I.star}</button></div>
+      <h1 class="ptitle static usr">${esc(nfc(f.name))}</h1><button class="pfav${isFav('f', f.path) ? ' on' : ''}" data-act="fav" data-kind="f" data-path="${esc(f.path)}">${isFav('f', f.path) ? I.starOn : I.star}</button></div>
     <div class="meta"><span><b>${f.total}</b> audio${f.total === 1 ? '' : 's'}</span><span><b>${fmtDur(f.secs)}</b> de audio</span><span><b>${f.done}</b> transcritos</span></div>
     <div class="actions">
       <button class="btn" data-act="subir" data-path="${esc(f.path)}" aria-haspopup="menu" aria-expanded="false" title="Un audio que ya tengas, desde este PC o desde el móvil: se guarda en esta carpeta y se transcribe">${I.upload}Subir audio aquí</button>
@@ -1208,7 +1208,7 @@ function viewFolder(f) {
     ${pending.length ? `<h2>Pendientes <span class="count">${pending.length}</span></h2>${txBox(pending, pending.length === 1 ? 'Transcribir el pendiente' : `Transcribir los ${pending.length} pendientes`, { resume: true })}` : ''}
     ${subFolders(f).length ? `<h2>Carpetas <span class="count">${subFolders(f).length}</span></h2><div class="fgrid">${subFolders(f).map(fcard).join('')}</div>` : ''}
     ${ownAudios(f).length || !subFolders(f).length ? `<h2>Grabaciones <span class="count">${ownAudios(f).length}</span></h2>${alist(ownAudios(f))}` : ''}
-    ${f.docs.length ? `<h2>Documentos <span class="count">${f.docs.length}</span></h2><div class="related">${f.docs.map(d => `<a href="${href('d', d.path)}">${I.doc}${esc(nfc(d.name))}</a>`).join('')}</div>` : ''}
+    ${f.docs.length ? `<h2>Documentos <span class="count">${f.docs.length}</span></h2><div class="related usr">${f.docs.map(d => `<a href="${href('d', d.path)}">${I.doc}${esc(nfc(d.name))}</a>`).join('')}</div>` : ''}
   </div>`;
 }
 
@@ -1838,7 +1838,7 @@ function transcriptText() {
 /* ---------------------------------------------------------------- documentos */
 async function viewDoc(d) {
   main.innerHTML = `<div class="page">${crumbs(d.parent?.path || '')}
-    <h1>${esc(nfc(d.name))}</h1>
+    <h1 class="usr">${esc(nfc(d.name))}</h1>
     <div class="meta"><span>${fmtSize(d.size)}</span><span>${new Date(d.mtime * 1000).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}</span>
       ${d.cloud ? `<span class="pill cloud">${I.cloud}Solo en OneDrive</span>` : ''}</div>
     <div class="actions">
@@ -1896,7 +1896,7 @@ let searchSeq = 0;
 async function viewSearch(q) {
   const seq = ++searchSeq;
   if ($('#gq').value !== q && document.activeElement !== $('#gq')) $('#gq').value = q;
-  main.innerHTML = `<div class="page"><h1>Resultados <span class="sub">“${esc(q)}”</span></h1><div class="meta" id="sMeta">Buscando…</div><div id="sRes" style="margin-top:18px"></div></div>`;
+  main.innerHTML = `<div class="page"><h1>Resultados <span class="sub usr">“${esc(q)}”</span></h1><div class="meta" id="sMeta">Buscando…</div><div id="sRes" style="margin-top:18px"></div></div>`;
   let r;
   try { r = await api('/api/search?q=' + enc(q)); } catch (err) { $('#sMeta').textContent = err.message; return; }
   if (seq !== searchSeq) return;
@@ -2692,7 +2692,7 @@ function aplicarTema(t) {
 }
 /* Ajustes por secciones (07/11/2026, configurar.js). Todas las secciones están en el DOM; solo se ve la elegida.
    opts.sec: la que se abre (si no, la última vista). Se llama también como manejador de clic: un Event no trae .sec. */
-// (rediseño B2, 07/11/2026) por lo que se hace: «Al grabar» primero; las carpetas, en Proyectos; el idioma y las
+// Por lo que se hace: «Al grabar» primero; las carpetas, en Proyectos; el idioma y las
 // instrucciones del resumen, en Resumen; Outlook y Teams, en Calendario y Teams; OBS, en Avanzado.
 // las listas de vocabulario, en su sección: Proyectos ocupaba 2,5 pantallas
 const AJ_SECS = [['algrabar', 'Al grabar'], ['proyectos', 'Proyectos'], ['vocabulario', 'Vocabulario'], ['procesado', 'Procesado'],
@@ -3260,7 +3260,7 @@ function openSettings(opts) {
     $('[data-m="cerrar"]', d).onclick = () => closeModal(true);
   }, 'aj');
 }
-// ⚙ abre siempre en «Al grabar» (rediseño B2): lo que se usará al grabar, arriba. Volver de un subdiálogo (editar una
+// ⚙ abre siempre en «Al grabar»: lo que se usará al grabar, arriba. Volver de un subdiálogo (editar una
 // lista, el asistente…) sí vuelve a la sección en la que estabas (openSettings sin sección)
 $('#btnSettings').onclick = () => openSettings({ sec: 'algrabar' });
 
@@ -3449,7 +3449,9 @@ const TXT_MAC = [
   [/las apps de Windows/g, 'las apps del Mac'], [/al iniciar Windows/g, 'al iniciar sesión en el Mac'],
   [/instalada en Windows/g, 'instalada'], [/ o en Windows\?/g, ' o en el Mac?'], [/INSTALAR\.bat/g, 'la instalación'],
   [/el acceso directo del escritorio/g, 'su icono'], [/con el acceso directo\b/g, 'con su icono'],
-  [/\b(este|del|Tu|tu) PC\b/g, '$1 Mac'],
+  // todos masculinos: «el Mac», «al Mac», «un Mac»; con \p{L} (bandera u), «señal PC» no es «al PC». Lo de delante
+  // va capturado y no con lookbehind, que un WebKit anterior a Safari 16.4 no entiende (y tumbaría todo este fichero)
+  [/(^|[^\p{L}\p{N}_])(este|Este|del|Del|el|El|al|Al|otro|Otro|un|Un|Tu|tu) PC(?![\p{L}\p{N}_])/gu, '$1$2 Mac'],
   // la carpeta de datos (common.ruta_datos en el servidor) y cómo se cifran las huellas (mac_secretos: el Llavero)
   [/%LOCALAPPDATA%\\AudiosApp((?:\\[^\s\\<]+)*)/g, (m, resto) => MAC_DATOS + resto.replace(/\\/g, '/')],
   [/cifrado con (la|tu) cuenta de Windows/g, 'cifrado con una clave del Llavero de este Mac'],
@@ -3458,8 +3460,9 @@ const TXT_MAC = [
 let MAC_DATOS = '';  // ~/Library/Application Support/<nombre>/datos (mac_sistema.datos_dir): txtPlatVigilar la pone
 const TXT_ATRIBUTOS = ['title', 'placeholder', 'aria-label'];
 // lo que es del usuario: árbol, transcripción, resumen, notas, traducción en directo, resultados de búsqueda y de la
-// paleta, documentos y lo editable
-const TXT_DEL_USUARIO = '#tree, .tx-body, .sum, .nb, .directo-trad, #sRes, #palList, #docBody, [contenteditable], textarea';
+// paleta, documentos, lo editable y lo marcado con .usr donde se pinta (nombres de reunión, de carpeta, de documento,
+// de proyecto y de lista, rutas de carpeta, el contexto, lo buscado, las etiquetas, los asistentes)
+const TXT_DEL_USUARIO = '#tree, .tx-body, .sum, .nb, .directo-trad, #sRes, #palList, #docBody, [contenteditable], textarea, .usr';
 let txtObservador = null;
 function txtPlat(s) {
   return PLATAFORMA === 'mac' && typeof s === 'string' ? TXT_MAC.reduce((t, [re, por]) => t.replace(re, por), s) : s;
@@ -3591,5 +3594,5 @@ export {
   openSettings, pad, pathLabel, pollJobs, pollRec, provName, provOrden, recDialog, recDialogPoner, refreshTree,
   refreshView, remaining, renderAudioHead, renderJobsPanel, renderLiveHero, renderTree, renderTxBody, renderView,
   rootName, route, S, saveEdits, setConfig, shortTitle, statusOf, statusPill, stopRec, submitTx, sum, termsOf, toast,
-  toggleRec, transcriptText, txtPlat, updateLiveHero, verProyectos, whoFor,
+  toggleRec, transcriptText, txtPlat, txtPlatNodo, updateLiveHero, verProyectos, whoFor,
 };

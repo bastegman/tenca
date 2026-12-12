@@ -1290,6 +1290,27 @@ class VocesDirectoTests(Base):
         with mock.patch.object(self.a.jobs, "_voices_subprocess", self.subproceso, create=True):
             self.vd.paso()
         self.assertEqual(voices.read_sidecar(side)["parcial"], {"hasta": 2 * voices.BLOQUE_S})
+        self.assertNotIn("--niveles", c["args"])  # una linea que no es de la grabadora: la suma, como siempre
+
+    def test_en_dos_pistas_el_bloque_lleva_la_linea_de_la_grabadora(self):
+        """Con la línea de la grabadora (la que se guarda cada 30 s mientras graba), el bloque se identifica por
+        pistas, como al terminar: así lo de sus bloques sirve también entonces."""
+        side = voices.sidecar_path(os.path.join(self.root, self.rel))
+        mic = {"paso": 0.25, "activo": "0110", "desfase": 0.0, "fuente": "grabadora"}
+        voices.write_micro(side, mic)
+        self.job.recorded = voices.BLOQUE_S + 30
+        vistos = []
+
+        def sub(job, args, **kw):
+            ruta = args[args.index("--niveles") + 1]
+            with open(ruta, encoding="utf-8") as f:
+                vistos.append((ruta, json.load(f)))
+            return self.subproceso(job, args, **kw)
+        with mock.patch.object(self.a.jobs, "_voices_subprocess", sub, create=True):
+            self.vd.paso()
+        self.assertEqual([m for _, m in vistos], [mic])
+        self.assertFalse(os.path.exists(vistos[0][0]))  # el temporal no se queda
+        self.assertEqual(voices.read_sidecar(side)["micro"], mic)
 
     def test_se_corta_si_la_grabacion_termina_o_pasa_a_este_pc(self):
         self.job.recorded = voices.BLOQUE_S + 30

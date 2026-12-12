@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """El aviso de llamada nativo de macOS (mac_aviso.py) de verdad: un NSPanel arriba a la derecha que NO activa Tenca ni
 quita el foco a la app que estaba delante, fuera de lo que se comparte con «ocultar», que solo graba con «● Grabar»
-(POST /api/rec/toggle con el token de la sesión), se cierra a su tiempo y si ya se graba. Contra un servidor falso.
+(POST /api/rec/toggle con el token de la sesión), que con «Cambiar»/«Elegir» pide la tarjeta de Grabar de la app
+(POST /api/rec/elegir, como el de Windows), se cierra a su tiempo y si ya se graba. Contra un servidor falso.
 
 Solo en macOS con pyobjc (AppKit y Quartz): en la CI de Mac lo corre el paso «Sistema de Mac con las librerías de
 verdad» con el entorno del lock; con el Python sin pyobjc del paso de tests, se salta."""
@@ -31,6 +32,44 @@ def _hay_appkit():
         return False
 
 
+# Mide la línea de abajo del aviso sin enseñarlo (en otro proceso: el NSApplication no se crea en el de los tests).
+# Los mensajes que salen ahí tras un clic o una respuesta se pintan a mano, sin el bucle de eventos.
+_MEDIR = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import mac_aviso
+
+
+def args(*extra):
+    return mac_aviso.argumentos().parse_known_args(["--puerto", sys.argv[2], "--app", "Zoom", *extra])[0]
+
+
+def medir(a, paso):
+    e = a.estado()
+    return {"paso": paso, "sub": e["sub"], "enlace": e["enlace"], "ancho": float(a.l_sub.frame().size.width),
+            "necesita": float(a.l_sub.fittingSize().width),
+            "max": float(a.boton.frame().origin.x - a.l_sub.frame().origin.x)}
+
+
+out = []
+a = mac_aviso.AvisoMac(args())
+out.append(medir(a, "inicio"))
+a.grabar()
+out.append(medir(a, "grabar"))
+a._ok({"path": "Reuniones/x.wav"})
+out.append(medir(a, "ok"))
+b = mac_aviso.AvisoMac(args("--tema", "Alfa · General"))
+b._error("No se pudo hablar con la app (URLError)")
+out.append(medir(b, "error"))
+c = mac_aviso.AvisoMac(args("--tema", "Alfa · General"))
+c.elegir()
+out.append(medir(c, "elegir"))
+c.sub("La tarjeta está abierta en Tenca")
+out.append(medir(c, "elegir-abierta"))
+print(json.dumps(out, ensure_ascii=True), flush=True)
+"""
+
+
 class _Api(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -52,6 +91,8 @@ class _Api(BaseHTTPRequestHandler):
         with self.server.lock:
             self.server.posts.append({"path": self.path, "body": body, "token": self.headers.get("X-Chuleta-Token"),
                                       "x_audios": self.headers.get("X-Audios")})
+        if self.path == "/api/rec/elegir":  # la app sale delante con la tarjeta (app_grabar.rec_elegir)
+            return self._json({"ok": True, "tarjeta": 7})
         self._json({"path": "Reuniones/x.wav", "recording": True})
 
 
@@ -125,8 +166,8 @@ class AvisoMacTests(unittest.TestCase):
         self.assertGreaterEqual(e["nivel"], 3, e)  # encima de las ventanas normales (y de las flotantes)
         self.assertEqual(e["compartir"], 0, e)  # NSWindowSharingNone: no sale al compartir pantalla
         self.assertTrue(e["en_pantalla"], e)
-        self.assertEqual((e["cabecera"], e["titulo"], e["sub"]),
-                         ("Tenca · estás en una llamada", "Llamada de Zoom", "Pulsa Grabar para tomar notas"))
+        self.assertEqual((e["cabecera"], e["titulo"], e["sub"], e["enlace"]),
+                         ("Tenca · estás en una llamada", "Llamada de Zoom", "Sin proyecto", "Elegir"))
         res = self.resultado(p)
         self.assertEqual(res["resultado"], "grabar", res)
         self.assertEqual(res["path"], "Reuniones/x.wav")
@@ -146,6 +187,46 @@ class AvisoMacTests(unittest.TestCase):
         self.estado(est)
         self.assertEqual(self.resultado(p)["resultado"], "cerrar")
         self.assertEqual(len(self.srv.posts), 1)  # la ✕ no graba
+
+    def test_cambiar_pide_la_tarjeta_de_grabar(self):
+        """«Cambiar», con un clic de AppKit: POST /api/rec/elegir con el token, sin grabar ni activar la app; el aviso
+        se cierra con «elegir» (la app abre la tarjeta). En «Ya ha empezado «X»» no hay enlace, y la prueba que pide
+        un clic en él no pulsa otra cosa: ni «● Grabar» ni nada."""
+        p, est = self.abrir("elegir", "--tema", "Alfa · General", "--auto-clic-ms", "1500", "--auto-clic", "elegir")
+        e = self.estado(est)
+        self.assertEqual((e["sub"], e["enlace"]), ("Alfa · General", "Cambiar"), e)
+        self.assertFalse(e["propia_activa"], e)
+        res = self.resultado(p)
+        self.assertEqual(res["resultado"], "elegir", res)
+        self.assertEqual(res.get("tarjeta"), 7, res)
+        self.assertEqual([(q["path"], q["body"], q["token"], q["x_audios"]) for q in self.srv.posts],
+                         [("/api/rec/elegir", {"origen": "aviso"}, TOKEN, "1")])
+        p, est = self.abrir("siguiente", "--siguiente", "Comité", "--sub", "Ya ha empezado", "--auto-clic-ms", "800",
+                            "--auto-clic", "elegir", segundos=2)
+        self.assertEqual(self.estado(est)["enlace"], "")
+        self.assertEqual(self.resultado(p)["resultado"], "tiempo")
+        self.assertEqual([q["path"] for q in self.srv.posts], ["/api/rec/elegir"])  # ni grabar ni nada más
+
+    def test_sin_enlace_la_linea_de_abajo_se_lee_entera(self):
+        """Con «Elegir»/«Cambiar» la línea de abajo empieza con el ancho del proyecto; al grabar, al elegir, con el
+        resultado o con un error se va el enlace y la línea recupera todo su ancho: «Grabando · se para desde la barra
+        de menús» o por qué no graba se leen enteros, no recortados."""
+        env = dict(os.environ, CHULETA_DATOS=self.tmp)
+        r = subprocess.run([sys.executable, "-c", _MEDIR, os.path.dirname(SCRIPT), str(self.srv.server_address[1])],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env,
+                           timeout=60)
+        lineas = [x for x in r.stdout.splitlines() if x.startswith("[")]
+        self.assertTrue(lineas, (r.stdout, r.stderr))
+        pasos = {m["paso"]: m for m in json.loads(lineas[-1])}
+        self.assertEqual((pasos["inicio"]["sub"], pasos["inicio"]["enlace"]), ("Sin proyecto", "Elegir"), pasos)
+        esperado = {"grabar": "Empezando a grabar…", "ok": "Grabando · se para desde la barra de menús",
+                    "error": "No se pudo hablar con la app (URLError)", "elegir": "Abriendo la tarjeta de grabar…",
+                    "elegir-abierta": "La tarjeta está abierta en Tenca"}
+        for paso, texto in esperado.items():
+            m = pasos[paso]
+            self.assertEqual((m["sub"], m["enlace"]), (texto, ""), m)
+            self.assertLessEqual(m["necesita"], m["ancho"] + 0.5, m)  # cabe: no lo corta el «…» del final
+            self.assertLessEqual(m["ancho"], m["max"], m)  # y sin pisar el botón
 
     def test_sin_ocultar_si_se_comparte(self):
         p, est = self.abrir("compartir", segundos=2)

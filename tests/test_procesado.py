@@ -570,7 +570,6 @@ class InterfazProcesadoTests(unittest.TestCase):
         self.assertIn("S.config.procesado === 'api' ? S.config.cloud?.has_key : true", notas)
         # el permiso es por destino; sin config, el de por defecto (nada da la API por hecha)
         self.assertIn("'sumOk:' + (S.config?.procesado || 'local')", notas)
-        self.assertIn("Elige dónde se procesan tus reuniones", notas)
         self.assertIn("|| S.config.procesado !== 'api') return '';", app)  # el aviso heredado habla de la API
         css = static("app.css")
         for sel in (".procs {", ".proc.on {", "ol.pasos {"):

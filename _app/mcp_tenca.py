@@ -12,8 +12,10 @@ Reglas (las comprueban tests/test_mcp.py):
   no lee nada, aunque la app de IA siga con el proceso abierto.
 - Solo lectura: ninguna herramienta escribe, mueve ni borra nada de tus reuniones. Lo único que escribe es su propio
   registro de accesos (mcp-accesos.jsonl en la carpeta de datos), que Tenca enseña en ese mismo ajuste.
-- Lee lo mismo que el panel de reuniones (biblioteca.scan): lo que borraste (a la papelera) ya no está; las carpetas
-  que excluyas para los asistentes («mcp_excluidas») tampoco. Sin audio, sin claves, sin huellas de voz.
+- Respeta lo que excluyes: lee el disco con biblioteca.scan, como el panel de reuniones. Lo que borraste (a la
+  papelera) ya no está; las carpetas que excluyas para los asistentes («mcp_excluidas») tampoco, ni las de dentro, ni
+  a través de un enlace o de otra carpeta vinculada. Lo que solo escondes de la vista (carpetas ocultas en «Ordenar y
+  ocultar», proyectos sin mostrar) sí se lee. Sin audio, sin claves, sin huellas de voz.
 - Una reunión solo se pide por el id que dio una lista o una búsqueda (su ruta interna, como en la app); cada fichero
   que se lee tiene que estar, con los enlaces ya resueltos, dentro de la carpeta de Tenca o de una carpeta vinculada.
 - Los participantes que sugirió Outlook o Teams y no has confirmado no salen (la misma regla que el resumen en la nube).
@@ -358,7 +360,7 @@ def _reunion(a, durs):
             dur = None
     titulo = props.get("titulo") or a.get("label") or a.get("stem") or a["name"]
     return {"id": a["path"], "title": titulo, "date": fecha,
-            "duration": _hms(dur) if isinstance(dur, (int, float)) and dur > 0 else None,
+            "duration": _hms(max(dur, 1)) if isinstance(dur, (int, float)) and dur > 0 else None,  # 0,4 s: 0:00:01
             "project": props.get("proyecto") or None, "workstream": props.get("workstream") or None,
             "folder": carpeta_visible(a["folder"]), "folder_id": a["folder"],
             "tags": props.get("etiquetas") or [], "status": props.get("estado") or None,
@@ -692,15 +694,18 @@ def h_search_meetings(st, lib, args):
         if any(_solo_en_linea(stem + e) for e in (".srt", ".txt")):  # leerla la bajaría de OneDrive
             saltadas += 1
             continue
+        # el resumen y las notas «solo en línea», igual: se busca en lo demás de la reunión; si ahí no sale, se cuenta
+        # como saltada (como una transcripción «solo en línea»), y si sale va en los resultados, no en las saltadas
+        lejos = {k for k in ("_sum", "_md") if a.get(k) and _solo_en_linea(a[k])}
         hits = []
         try:
             if all(t in fold(r["title"]) for t in terms):
                 hits.append({"where": "title", "time": None, "text": r["title"]})
-            for l in _lineas_doc(a.get("_sum"), base):
+            for l in _lineas_doc(a.get("_sum") if "_sum" not in lejos else None, base):
                 if all(t in fold(l) for t in terms) and not l.startswith(("---", "modelo:", "proveedor:",
                                                                          "generado:", "voces")):
                     hits.append({"where": "summary", "time": None, "text": l[:400]})
-            for l in _lineas_notas(r):
+            for l in (_lineas_notas(r) if "_md" not in lejos else []):
                 if all(t in fold(l) for t in terms):
                     hits.append({"where": "notes", "time": None, "text": l[:400]})
             if r["has_transcript"]:
@@ -715,6 +720,8 @@ def h_search_meetings(st, lib, args):
         if hits:
             resultados.append({"id": r["id"], "title": r["title"], "date": r["date"], "project": r["project"],
                                "folder": r["folder"], "matches": len(hits), "hits": hits[:6]})
+        elif lejos:
+            saltadas += 1
     resultados.sort(key=lambda x: x["date"] or "", reverse=True)  # a igual número de coincidencias, la más nueva
     resultados.sort(key=lambda x: -x["matches"])
     out = {"results": resultados[:limit], "meetings_matched": len(resultados)}

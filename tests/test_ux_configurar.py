@@ -157,7 +157,7 @@ class AppJsTests(unittest.TestCase):
             self.assertNotRegex(src, r"\(\s*api\s*[,)=]", f)  # ni como parámetro
 
     def test_ningun_texto_manda_a_una_seccion_que_no_existe(self):
-        """Ajustes por lo que se hace (rediseño B2, 07/11/2026): Grabar, Vocabulario, Carpetas, Reuniones, Perfil de
+        """Ajustes por lo que se hace (07/11/2026): Grabar, Vocabulario, Carpetas, Reuniones, Perfil de
         reunión y Transcripción ya no son secciones. Ningún texto de la app ni de README/LEEME manda allí, y ningún
         test ni script entra por un `data-sec` o un `sec:` que no esté en AJ_SECS (esos
         fallos solo aparecían al fusionar con vocab-carpeta). El CHANGELOG cuenta lo que hubo, y se queda."""

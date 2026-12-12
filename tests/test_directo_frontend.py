@@ -106,7 +106,7 @@ if __name__ == "__main__":
 
 
 class AvisosFranjaTests(unittest.TestCase):
-    """B6, puntos 1-3: los avisos de la franja del directo (directo.js) y sus ganchos en app.js."""
+    """Los avisos de la franja del directo (directo.js) y sus ganchos en app.js."""
 
     def test_ganchos_en_app_js(self):
         app = read("app.js")

@@ -530,7 +530,7 @@ class Voces:
 
     def _voices_lock(self):
         """Quien corrige los hablantes de una reunion desde la interfaz coge el candado de las notas: mientras la
-        reunion se mueve (B1c, _move_now) espera y, al soltarlo, alias_of ya da su ruta nueva. Sin el, la correccion
+        reunion se mueve (_move_now) espera y, al soltarlo, alias_of ya da su ruta nueva. Sin el, la correccion
         se escribia en la ruta vieja y se perdia. Y el del sidecar
         (voices.SIDECAR_LOCK): lo identificado por bloques mientras se graba no lo pisa entre leerlo y
         escribirlo."""
@@ -626,7 +626,7 @@ class Voces:
         if path and not h:
             safe(path, "reunion")  # como siempre: una reunion que ya no existe se dice
         if path and h:
-            with self._voices_lock():  # si la reunion se esta moviendo (B1c), espera y lee la de la ruta nueva
+            with self._voices_lock():  # si la reunion se esta moviendo de carpeta, espera y lee la de la ruta nueva
                 abs_path = safe(alias_of(path), "reunion")
                 side = self._speaker_check(abs_path, h, b.get("creado"))  # antes de crear a nadie
             if b.get("recordar") and side.get("creado") and not b.get("creado"):  # guardar una huella: solo de la
@@ -738,6 +738,9 @@ class Voces:
         if keep != other and (a_.get("es_usuario") or b_.get("es_usuario")):
             raise ApiError("Tu persona no se fusiona con otras: si ese hablante no eres tú, ponle su nombre o pulsa "
                            "«No soy yo»; si eres tú, «Soy yo».")
+        # macOS con el Llavero sin contestar: la fusion no llegaria a disco. Se dice antes de tocar ninguna reunion
+        if keep != other and v.no_se_guardaria():
+            raise ApiError(self._merge_sin_llavero() + " No se ha cambiado ninguna reunión.")
         n, fallidas, hechas = 0, [], []
         if keep != other:
             self.library.refresh(max_age=5)
@@ -779,6 +782,12 @@ class Voces:
                            "ahí: ciérralas y vuelve a fusionar.")
         try:
             v.merge(keep, other)
+        except voices.NoSeGuarda:  # el Llavero dejo de contestar entretanto: las dos siguen, las reuniones vuelven
+            sin_deshacer = self._merge_deshacer(hechas, keep, other)
+            raise ApiError(self._merge_sin_llavero() + (
+                " No se ha cambiado ninguna reunión." if not sin_deshacer else
+                f" {sin_deshacer} {'reunión se ha' if sin_deshacer == 1 else 'reuniones se han'} quedado con la "
+                "persona elegida (¿abiertas en otro programa?)."))
         except (KeyError, ValueError) as e:  # cambio entretanto (otra pestaña)
             hay_keep, hay_other = v.find(keep) is not None, v.find(other) is not None
             if not hay_other:  # other ya no esta (olvidada o fusionada con otra): deshacer la dejaria huerfana
@@ -798,6 +807,13 @@ class Voces:
             self._resumen_nombres(rel)
         log(f"🗣 personas fusionadas ({n} reuniones actualizadas)")
         return {"id": keep, "reuniones": n, "personas": v.public()}
+
+    @staticmethod
+    def _merge_sin_llavero():
+        return (f"No se ha podido fusionar a estas dos personas: el Llavero de macOS no contesta y, sin él, {APP_NAME} "
+                "no puede guardar el cambio (las huellas de voz nunca se guardan sin cifrar). Siguen las dos en la "
+                f"lista. Vuelve a intentarlo cuando macOS deje a {APP_NAME} usar el Llavero (si lo pregunta, "
+                "«Permitir siempre»).")
 
     def _merge_deshacer(self, hechas, keep, other):
         """Vuelve a poner `other` en los hablantes a los que voices_merge acababa de poner `keep` (hechas: [(rel,
@@ -850,7 +866,7 @@ class Voces:
         if pid and not v.find(pid):
             raise ApiError("Esa persona ya no existe.")
         uid = (v.user() or {}).get("id")
-        with self._voices_lock():  # si la reunion se esta moviendo (B1c), espera y lee la de la ruta nueva
+        with self._voices_lock():  # si la reunion se esta moviendo de carpeta, espera y lee la de la ruta nueva
             abs_path = safe(alias_of(b.get("path")), "reunion")
             before = (self._speaker_check(abs_path, h, b.get("creado"))["hablantes"][h]).get("persona")
         abs_path, out = self._speaker_update(abs_path, h, lambda info, d: voices.assign(d, h, pid, uid),
@@ -862,7 +878,7 @@ class Voces:
     def speakers_join(self, b):
         """«Es el mismo que…»: dos hablantes de esta reunion son la misma voz (la app la partio en dos)."""
         h, con, v = b.get("h"), b.get("con"), self.jobs.voices
-        with self._voices_lock():  # dentro: si la reunion se acaba de mover (B1c), su ruta nueva
+        with self._voices_lock():  # dentro: si la reunion se acaba de mover de carpeta, su ruta nueva
             abs_path = safe(alias_of(b.get("path")), "reunion")
             data = self._speaker_check(abs_path, h, b.get("creado"))
             if not con or con == h or con not in (data.get("hablantes") or {}):

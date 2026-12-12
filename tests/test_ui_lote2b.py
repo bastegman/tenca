@@ -221,5 +221,44 @@ class QuienHablaParcialTests(Base):
         self.sin_errores()
 
 
+class QuienHablaParcialPistasTests(Base):
+    """El parcial de una grabación en dos pistas (voces_directo.py con la línea de la grabadora): sale como el de
+    siempre, con «Tú» en tus frases y los demás como personas."""
+
+    @classmethod
+    def preparar(cls, root):
+        now = datetime.now().replace(second=0, microsecond=0)
+        cls.base = reunion(root, "Alfa", now - timedelta(minutes=40), "Pistas", 32, {"titulo": "Pistas"})
+        with open(cls.base + ".srt", "w", encoding="utf-8") as f:
+            f.write(srt_text([(10.0, 15.0, "Lo digo yo desde mi micro."), (20.0, 25.0, "Contesta alguien de fuera."),
+                              (1850.0, 1855.0, "Esto ya es del segundo bloque.")]))
+        activo = "".join("1" if 40 <= i < 60 else "0" for i in range(7200))
+        with open(cls.base + ".hablantes.json", "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "creado": "2026-11-16T10:30:00", "tramos": [
+                {"inicio": 9.5, "fin": 15.5, "h": "h1"}, {"inicio": 19.5, "fin": 25.5, "h": "h2"}],
+                "hablantes": {"h1": {"segundos": 6.0, "pista": "micro", "nivel_db": -25.0},
+                              "h2": {"segundos": 6.0, "pista": "sistema"}},
+                "pistas": True, "tu": "h1", "parcial": {"hasta": 1800}, "rejilla": 1800,
+                "micro": {"paso": 0.25, "activo": activo, "desfase": 0.0, "fuente": "grabadora"}}, f)
+
+    def test_tu_y_los_demas_en_lo_identificado(self):
+        pg = self.pagina()
+        rel = os.path.relpath(self.base + ".wav", self.srv.root).replace(os.sep, "/")
+        pg.goto(f"{self.srv.base}/?t={self.srv.token}#/a/{quote(rel)}", wait_until="networkidle")
+        pg.wait_for_selector("#aTx :text('Esto ya es del segundo bloque')", timeout=15000)
+        pg.wait_for_selector("#aVoz .vz-st", timeout=10000)
+        self.assertIn("solo hasta el min 30", pg.inner_text("#aVoz .vz-st"))
+        pg.wait_for_selector("#aTx .spk", timeout=10000)
+        chips = pg.locator("#aTx .spk").all_inner_texts()
+        self.assertEqual(len(chips), 2, chips)
+        self.assertTrue(chips[1].startswith("Persona"), chips)
+        self.assertNotEqual(chips[0], chips[1])
+        self.assertIn("Tú", chips[0], chips)  # tu micro: «Tú», no una persona más
+        ultimo = pg.locator("#aTx p").last.inner_text()
+        self.assertNotIn("Persona", ultimo)
+        self.captura(pg, "quien_habla_parcial_pistas")
+        self.sin_errores()
+
+
 if __name__ == "__main__":
     unittest.main()

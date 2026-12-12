@@ -247,8 +247,8 @@ class SueloMic:
     """El ruido de fondo del micro (dB de cada bloque, en crudo): baja al momento con un bloque mas flojo y sube
     despacio (SUBE_S), asi que entre dos palabras vuelve a el. Un bloque cuenta para la linea de «Tú» solo si pasa de
     ese suelo SOBRE_DB: con un micro con ruido por encima de -50 dBFS (un ventilador) y cascos, el nivelador lo toma por
-    su voz (como antes del 14/11) y la linea salia toda «1»; despues «Tú» no salia (revision 1 de dos-pistas, P1-2:
-    ruido a -46/-43/-40 dBFS, con 67-98 % de pasos «1» sin su voz)."""
+    su voz (como antes del 14/11) y la linea salia toda «1»; despues «Tú» no salia (medido en dos pistas con
+    ruido a -46/-43/-40 dBFS: 67-98 % de pasos «1» sin su voz)."""
 
     SUBE_S, SOBRE_DB, CERO_DB = 20.0, 6.0, -90.0
 
@@ -257,7 +257,7 @@ class SueloMic:
 
     def __call__(self, db, dur):
         if db is None or db < self.CERO_DB:  # silencio digital (micro silenciado en el equipo, dispositivo reabierto):
-            return False                     # no es ruido de fondo; si lo fuese, tardaria ~70 s en volver (revision 2)
+            return False                     # no es ruido de fondo; si lo fuese, el suelo tardaria ~70 s en volver
         if self.suelo is None or db < self.suelo:
             self.suelo = db
         else:
@@ -343,7 +343,7 @@ class Source(threading.Thread):
     el MENOR desfase sigue por encima del umbral, se perdio audio justo antes (o el reloj del dispositivo va mas lento):
     esos bloques se mueven a su sitio y lo que falta se toma como silencio. Un retraso solo al leer no cuenta: soundcard
     da un paquete por llamada y los atrasados llegan luego seguidos, con el desfase bajando hasta 0 dentro de esa
-    ventana (si no, un bloqueo de 160 ms con paquetes de 10 ms se tomaba por un corte: refutador del 07/11/2026). Si
+    ventana (si no, un bloqueo de 160 ms con paquetes de 10 ms se tomaba por un corte que no habia). Si
     llegan todos adelantados (reloj mas rapido), se mueven hacia atras. Umbral: GAP con voz; GAP_QUIET si todo lo
     mirado es silencio (RMS < -40 dBFS: la deriva se corrige asi en pasos que no se oyen, y en ese silencio)."""
 
@@ -454,7 +454,7 @@ class Source(threading.Thread):
         last=None (con voz: un corte de verdad): los que llegaron con ese desfase, hasta el salto. last=k (todo lo
         mirado es silencio: deriva o un corte pequeño): solo los k ultimos, los de la ventana mirada, para que el
         silencio que se mete (o lo que se quita, de su principio) caiga en ese silencio y no en la voz de antes
-        (refutador del 07/11/2026: la ventana iba ~1 s por delante de la cabeza del bufer y la correccion caia en
+        (antes, la ventana iba ~1 s por delante de la cabeza del bufer y la correccion caia en
         plena voz)."""
         if last:
             chunks = list(self.buf)[-last:]
@@ -718,7 +718,7 @@ def main():
     levelers = {k: (MicLeveler if k == "mic" else Leveler)(*GAIN_RANGE[k]) for k in sources}
     # con micro y salida: el eco de los altavoces en el micro (B) y una salida que lleva el micro (A). Solo se MIDEN y
     # se avisan (recorder.log y el medidor), sin tocar el audio: decidir por niveles cuando hablan los dos (o con musica
-    # o un video sonando) se comia la voz (refutador del 07/11/2026: el 73 % de la voz del usuario bajaba > 10 dB con
+    # o un video sonando) se comia la voz (medido: el 73 % de la voz del usuario bajaba > 10 dB con
     # eco a -10 dB). Alineadas las fuentes, el eco de la sala queda a ~30 ms y no se oye «doble».
     both = "mic" in sources and "sys" in sources
     echo = eco.Gate("eco de los altavoces en el micro", 0.25, 0.003, log=elog, act=False) if both else None
@@ -798,8 +798,8 @@ def main():
                     w.write((mix * 32767).astype("<i2").tobytes())
                 if a.pistas and f and not eco_dicho[0] and getattr(levelers.get("mic"), "eco_visto", False):
                     # en cuanto la puerta ve el eco, eco=1 en la cabecera: asi lo sabe el reproductor tambien mientras
-                    # se graba o si se corta sin cerrar (revision 2: ahi quedaba «?» y se quitaba el eco con cascos).
-                    # Con OTRO descriptor: el del audio no se mueve nunca (revision 3, P0: si este write fallaba, el
+                    # se graba o si se corta sin cerrar (si no, ahi quedaba «?» y se quitaba el eco con cascos).
+                    # Con OTRO descriptor: el del audio no se mueve nunca (con el mismo, si este write fallaba, el
                     # seek de vuelta no se hacia y el audio seguia escribiendose sobre la cabecera). Si falla, se
                     # reintenta en la vuelta siguiente; al cerrar se escribe igual
                     eco_dicho[0] = marcar_eco(a.out)

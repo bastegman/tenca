@@ -350,6 +350,47 @@ class HerramientasTests(_Reuniones):
         self.assertEqual([x["id"] for x in r["results"]], [self.BETA])
         self.assertTrue(self.usar("search_meetings", {"query": "a"})[0])
 
+    def test_busqueda_sin_bajar_resumen_ni_notas_solo_en_linea(self):
+        """Un resumen o unas notas «solo en línea» (OneDrive) no se leen al buscar, porque leerlos los bajaría: se
+        busca en lo demás de la reunión. Si ahí no sale, se cuenta en skipped_online_only (como una transcripción
+        «solo en línea»); si sale, va en los resultados y no se cuenta como saltada."""
+        resumen = os.path.join(self.root, self.ALFA[:-4] + ".resumen.md")
+        notas = os.path.join(self.root, self.ALFA[:-4] + ".md")
+        mismo = lambda a, b: os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))  # noqa
+        for lejos, termino, donde in ((resumen, "precio", "summary"), (notas, "margen bruto", "notes")):
+            with self.subTest(donde):
+                leidos = []
+                leer = mcp_tenca.leer
+
+                def espia(path, base):
+                    leidos.append(path)
+                    return leer(path, base)
+                with mock.patch.object(mcp_tenca, "_solo_en_linea", lambda p, l=lejos: mismo(p, l)), \
+                        mock.patch.object(mcp_tenca, "leer", espia):
+                    self.s.lib.at = 0
+                    err, r = self.usar("search_meetings", {"query": termino})
+                    self.assertFalse(err)
+                    self.assertEqual(r["results"], [])  # solo estaba en ese fichero
+                    self.assertEqual(r.get("skipped_online_only"), 1)
+                    self.assertFalse([p for p in leidos if p and mismo(p, lejos)])
+                    r = self.usar("search_meetings", {"query": "margen"})[1]  # lo demás de Alfa sí se busca
+                    self.assertEqual([x["id"] for x in r["results"]], [self.ALFA])
+                    self.assertNotIn("skipped_online_only", r)  # sale en los resultados: no se saltó
+                    self.assertNotIn(donde, {h["where"] for h in r["results"][0]["hits"]})
+                    self.assertIn("transcript", {h["where"] for h in r["results"][0]["hits"]})
+        self.s.lib.at = 0
+        self.assertNotIn("skipped_online_only", self.usar("search_meetings", {"query": "precio"})[1])
+
+    def test_audio_de_menos_de_un_segundo_no_dura_cero(self):
+        """Un audio de 0,4 s dura «0:00:01», no «0:00:00» (que parecería vacío); los momentos de la transcripción
+        siguen truncando: un turno que empieza a los 0,4 s empieza en «0:00:00»."""
+        corta = "Gamma/2026-12-02 08-00 Prueba corta.wav"
+        self.wav(corta, seconds=0.4)
+        self.s.lib.at = 0
+        r = self.usar("get_meeting", {"meeting_id": corta})[1]
+        self.assertEqual(r["duration"], "0:00:01")
+        self.assertEqual(mcp_tenca._hms(0.4), "0:00:00")
+
     def test_secciones_del_resumen(self):
         """El formato del resumen de la app (engines): casillas en los próximos pasos y «Ninguna clara»."""
         r = mcp_tenca.secciones("## Resumen\nAlgo.\n\n## Decisiones\nNinguna clara\n\n## Próximos pasos\n"

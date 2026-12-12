@@ -82,31 +82,28 @@ function recentCards() {
   if (!r.length) return '';
   return `<h2>Visto recientemente</h2><div class="rgrid">${r.map(x => {
     const L = itemLabel(x.k, x.item);
-    return `<a class="card rcard" href="${href(x.k, x.p)}"><div class="ri">${L.icon}</div><div class="rt">${esc(L.text)}</div><div class="rs">${esc(L.sub || '')}</div></a>`;
+    return `<a class="card rcard usr" href="${href(x.k, x.p)}"><div class="ri">${L.icon}</div><div class="rt">${esc(L.text)}</div><div class="rs">${esc(L.sub || '')}</div></a>`;
   }).join('')}</div>`;
 }
 
-/* primer arranque (p. ej. en el PC de otra persona): elegir dónde se procesan las reuniones y grabar la primera.
-   Por defecto, «Solo en este PC»: no se sugiere ningún proveedor de la nube */
+/* Inicio sin reuniones, o con «Con una API externa» y sin clave. Una instalación nueva en la que nadie ha elegido
+   dónde se procesa (local sin procElegido) no llega aquí: la cubre arranqueHtml (configurar.js), que va antes */
 function welcomeCard(all) {
   const key = S.config.procesado === 'api' ? S.config.cloud?.has_key : true;  // sin API no hay nada que conectar
-  const elegir = S.config.procesado === 'local' && !localStorage.getItem('procElegido');  // nadie ha elegido aun
-  if (key && all.length && !elegir) return '';
-  // con el asistente (configurar.js): una frase y un botón; sin él, la lista de antes
-  if (elegir || !key) {
+  if (key && all.length) return '';
+  // sin clave, con el asistente (configurar.js): una frase y un botón; con clave, la lista de antes
+  if (!key) {
     return `<div class="card welcome"><div class="wi">${I.spark}</div><div>
-      <b>${elegir ? `Bienvenido a ${APP_NAME}` : 'Falta la clave de la API'}</b>
-      <div style="margin:4px 0 12px">${elegir ? 'Antes de tu primera reunión, elige dónde se transcriben y se resumen. Son tres pasos y al final lo pruebas todo.'
-    : `Elegiste «Con una API externa», pero aún no hay clave: sin ella no se transcribe nada. Son tres pasos y al final lo pruebas todo.`}</div>
+      <b>Falta la clave de la API</b>
+      <div style="margin:4px 0 12px">Elegiste «Con una API externa», pero aún no hay clave: sin ella no se transcribe nada. Son tres pasos y al final lo pruebas todo.</div>
       <button class="btn sm primary" data-act="cfg-abrir">${I.gear}Configurar ${esc(APP_NAME)}</button>
       ${all.length ? '' : '<div class="help" style="margin-top:10px">¿Ya tienes el audio (del móvil, de WhatsApp…)? Pulsa <b>Subir audio</b>, arriba, o arrástralo aquí.</div>'}</div></div>`;
   }
   return `<div class="card welcome"><div class="wi">${I.spark}</div><div>
     <b>${key ? `Bienvenido a ${APP_NAME}` : 'Falta la clave de la API'}</b>
     <ol>${key ? '' : '<li><b>Pega la clave de tu proveedor</b> en ⚙ Ajustes → Procesado: elegiste «API externa» y sin ella no se transcribe nada. Si prefieres no usar la nube, elige «Solo en este PC».</li>'}
-    ${elegir ? '<li><b>Elige dónde se procesan tus reuniones</b> en ⚙ Ajustes: solo en este PC (como ahora), con tu cuenta de Claude o con una API externa. Las dos últimas resumen con IA y avisan de lo que sale del PC.</li>' : ''}
     ${all.length ? '' : '<li><b>Graba</b> con el botón <b>● Grabar</b> de arriba o con <b>Ctrl+Alt+R</b> desde cualquier programa: graba tu micro y el sonido del ordenador (Teams, Zoom…). Si ya tienes el audio (del móvil, de WhatsApp…), pulsa <b>Subir audio</b> o arrástralo aquí. También puedes guardar en esta carpeta las grabaciones de OBS.</li>'}</ol>
-    ${key && !elegir ? '' : '<button class="btn sm primary" data-act="settings">' + I.gear + 'Abrir Ajustes</button>'}</div></div>`;
+    ${key ? '' : '<button class="btn sm primary" data-act="settings">' + I.gear + 'Abrir Ajustes</button>'}</div></div>`;
 }
 
 /* acciones nuevas (los botones llevan data-act y los recoge este manejador) */
@@ -1011,12 +1008,12 @@ function rowHtml(a, cols = { carpeta: true, tags: true, estado: true }) {
   // un workstream sin proyecto va en «Sin proyecto» (el grupo y el filtro), y así lo dice su celda
   const p = a.props || {}, d = aDate(a), proy = !cols.proy ? '' : tblProy(a) ? tblProyTxt(a) : p.workstream ? `Sin proyecto › ${p.workstream}` : '';
   return `<tr data-go="a" data-path="${esc(a.path)}" draggable="true" data-drag="${esc(a.path)}">
-    <td class="nm"><span class="ticon">${iconOf(a) || I.mic}</span>${esc(titleOf(a) || longTitle(a))}${titleOf(a) ? '' : (a.label ? ` <small class="muted">${esc(nfc(a.label))}</small>` : '')}</td>
+    <td class="nm usr"><span class="ticon">${iconOf(a) || I.mic}</span>${esc(titleOf(a) || longTitle(a))}${titleOf(a) ? '' : (a.label ? ` <small class="muted">${esc(nfc(a.label))}</small>` : '')}</td>
     <td class="nw">${d ? `${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}` : '—'}</td>
     <td class="nw num">${fmtDur(estDuration(a))}</td>
-    ${cols.proy ? `<td class="${tblProy(a) ? '' : 'muted'}">${esc(proy || 'Sin proyecto')}</td>` : ''}
-    ${cols.carpeta ? `<td class="muted">${esc(homeFolder(a) ? folderName(homeFolder(a)) : 'Sin clasificar')}</td>` : ''}
-    ${cols.tags ? `<td>${(p.etiquetas || []).map(x => `<span class="tag-chip sm">${esc(x)}</span>`).join('')}</td>` : ''}
+    ${cols.proy ? `<td class="${tblProy(a) ? '' : 'muted '}usr">${esc(proy || 'Sin proyecto')}</td>` : ''}
+    ${cols.carpeta ? `<td class="muted usr">${esc(homeFolder(a) ? folderName(homeFolder(a)) : 'Sin clasificar')}</td>` : ''}
+    ${cols.tags ? `<td>${(p.etiquetas || []).map(x => `<span class="tag-chip sm usr">${esc(x)}</span>`).join('')}</td>` : ''}
     ${cols.estado ? `<td>${p.estado ? `<span class="pill ${ESTADO_CLS[p.estado] || ''}">${esc(p.estado)}</span>` : ''}</td>` : ''}
     <td>${statusPill(a)}</td></tr>`;
 }
@@ -1024,7 +1021,7 @@ function citaRowHtml(x, cols) {
   const c = x.cita, d = new Date(c.start), e = new Date(c.end), min = Math.max(0, Math.round((e - d) / 60000));
   const empezada = d <= new Date(), prep = !empezada && (c.subject || '').trim();
   return `<tr class="tcita" title="${empezada ? 'De tu Outlook: ya ha empezado' : 'De tu Outlook: aún no ha empezado'}">
-    <td class="nm"><span class="ticon">${I.calendar}</span>${esc(c.subject || '(sin asunto)')}</td>
+    <td class="nm usr"><span class="ticon">${I.calendar}</span>${esc(c.subject || '(sin asunto)')}</td>
     <td class="nw">${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}</td>
     <td class="nw num">${min ? `${min} min` : ''}</td>
     ${cols.proy ? '<td></td>' : ''}${cols.carpeta ? '<td></td>' : ''}${cols.tags ? '<td></td>' : ''}${cols.estado ? '<td></td>' : ''}
@@ -1154,7 +1151,7 @@ function viewCalendar(ym) {
     const d = new Date(start); d.setDate(start.getDate() + k);
     const key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, list = byDay[key] || [];
     cells += `<div class="cday${d.getMonth() !== m - 1 ? ' out' : ''}${key === today ? ' today' : ''}"><div class="cnum">${d.getDate()}</div>`
-      + list.slice(0, 4).map(a => { const dd = aDate(a); return `<div class="cev st-${statusOf(a)}" data-go="a" data-path="${esc(a.path)}" title="${esc(fullTitle(a))}">`
+      + list.slice(0, 4).map(a => { const dd = aDate(a); return `<div class="cev usr st-${statusOf(a)}" data-go="a" data-path="${esc(a.path)}" title="${esc(fullTitle(a))}">`
         + `<span class="ct">${dd ? `${pad(dd.getHours())}:${pad(dd.getMinutes())}` : ''}</span>${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(titleOf(a) || nfc(a.label || '') || fmtDur(estDuration(a)))}</div>`; }).join('')
       + (list.length > 4 ? `<div class="cmore" data-act="cal-day" data-day="${key}">+${list.length - 4} más</div>` : '')
       + hoyCalDia(key) + '</div>';  // las citas de Outlook que vienen (hoy.js)

@@ -351,7 +351,7 @@ def protect(data):
                 log(f"   DPAPI no disponible ({e}): los secretos se guardan en claro (plain:base64)")
             EN_CLARO[:] = [f"DPAPI no disponible ({e.__class__.__name__})"]
             return "plain:" + base64.b64encode(data).decode("ascii")
-    if MAC and not os.environ.get("LOCALAPPDATA"):  # con LOCALAPPDATA (tests aislados: datos_base), nunca el Llavero
+    if llavero_activo():
         try:
             import mac_secretos
             return mac_secretos.proteger(data)
@@ -368,6 +368,32 @@ def protect(data):
         log("   sin DPAPI fuera de Windows: los secretos se guardan en claro (plain:base64)")
     EN_CLARO[:] = ["sin DPAPI fuera de Windows"]
     return "plain:" + base64.b64encode(data).decode("ascii")
+
+
+def llavero_activo():
+    """True si protect cifra con el Llavero: macOS, sin LOCALAPPDATA (con ella, tests aislados: datos_base)."""
+    return MAC and not os.environ.get("LOCALAPPDATA")
+
+
+def en_claro(valor):
+    """True si un secreto guardado (un texto o una lista de textos) lleva algo sin cifrar: «plain:» (versiones de Mac
+    anteriores al Llavero) o el texto tal cual. Lo cifrado con DPAPI no: aqui no se lee, pero no esta en claro."""
+    return any(isinstance(x, str) and x and (x.startswith("plain:") or not is_protected(x))
+               for x in (valor if isinstance(valor, list) else [valor]))
+
+
+def llavero_contesta():
+    """macOS: True si el Llavero contesta ahora (que aun no tenga la clave de la app tambien es contestar: se crea al
+    guardar). Sin tocar SIN_GUARDAR ni el log: para cifrar al arrancar lo que quedo en claro sin avisar de nada."""
+    try:
+        import mac_secretos
+        mac_secretos._aesgcm()
+        mac_secretos.clave()
+    except ImportError:
+        return False
+    except OSError as e:
+        return not secreto_no_disponible(e)
+    return True
 
 
 def secreto_no_disponible(e):

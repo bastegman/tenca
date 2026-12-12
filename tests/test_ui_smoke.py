@@ -35,6 +35,7 @@ SERVER = os.path.join(REPO, "_app", "server.py")
 # sistema y en Windows no se permitía: pasaba porque nadie esperaba esa respuesta (el diálogo de grabar se cerraba
 # antes de que llegara); Ajustes › Al grabar la pide al abrirse y espera lo bastante (f5366aa, run 42421762235)
 PERMITIDAS = ("/api/rec/devices",) if importlib.util.find_spec("soundcard") is None else ()
+BARRA = "/" if sys.platform == "darwin" else "\\"  # la ruta de una carpeta en la interfaz (plan.SEP del servidor)
 
 
 def servidor_no_arranco(log=None):
@@ -176,7 +177,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         nota = "document.querySelector('#sInicioWinNota').textContent.includes('solo con la app instalada')"
         pg.wait_for_function(nota, timeout=10000)
         self.assertTrue(pg.evaluate("document.querySelector('#sInicioWin').disabled"))
-        # Ajustes abre en «Al grabar», con el plan del servidor arriba (rediseño B2, 07/11/2026)
+        # Ajustes abre en «Al grabar», con el plan del servidor arriba
         pg.wait_for_selector(".aj-nav [data-sec='algrabar'].on", timeout=5000)
         pg.wait_for_selector("#agFilas .gr-fila[data-fila='carpeta']", timeout=10000)
         self.assertIn("Así se graba ahora", pg.text_content("[data-secc='algrabar']"))
@@ -337,7 +338,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         # (con setConfig: si no, el siguiente Ajustes ve otro config_rev y se repinta solo, como con otra ventana)
         pg.evaluate("n => api('/api/settings', {threads: n}).then(setConfig)", hilos)
         pg.keyboard.press("Escape")
-        # ⚙ abre en «Al grabar» (rediseño B2); volver de un subdiálogo (openSettings sin sección), en la última vista
+        # ⚙ abre en «Al grabar»; volver de un subdiálogo (openSettings sin sección), en la última vista
         pg.click("#btnSettings")
         pg.wait_for_selector("#modal:not(.hidden) .aj-nav [data-sec='algrabar'].on", timeout=5000)
         pg.click(".aj-nav [data-sec='avanzado']")
@@ -355,7 +356,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [])
 
     def test_tarjeta_de_grabar(self):
-        """La tarjeta «Así se va a grabar» (rediseño B1, 07/11/2026): cabe en 900×600, cada línea dice de dónde sale,
+        """La tarjeta «Así se va a grabar»: cabe en 900×600, cada línea dice de dónde sale,
         la reunión que llega tarde no pisa lo que has escrito, «Usarlo en» guarda para el proyecto y
         «Empezar a grabar» manda a /api/rec/start exactamente el plan que se ve."""
         pg, errores, red = self.pagina()
@@ -413,7 +414,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.select_option("[data-panel='idioma'] select", "pt")
         pg.wait_for_function("document.querySelector('[data-fila=idioma] .gr-origen').classList.contains('cambiado')",
                              timeout=5000)
-        # con un idioma fijo, la nota de que lo que se diga en otro se traduce a este (ítem 12)
+        # con un idioma fijo, la nota de que lo que se diga en otro se traduce a este
         pg.wait_for_selector("[data-fila='idioma'] .gr-nota", timeout=5000)
         self.assertIn("lo que se diga en otro se traduce a este", pg.inner_text("[data-fila='idioma'] .gr-nota"))
         pg.check("input[name='grAlc_idioma'][value='proyecto']")
@@ -437,7 +438,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [])
 
     def test_ajustes_ocultar_al_compartir(self):
-        """«Al compartir pantalla» en Ajustes › Calendario y Teams (ítem 18). Aquí no hay ventana propia (el
+        """«Al compartir pantalla» en Ajustes › Calendario y Teams. Aquí no hay ventana propia (el
         servidor va con --no-browser): el interruptor sale apagado y dice por qué. Con un servidor que sí puede
         (respuesta simulada), marcarlo lo aplica al momento y dice «Guardado ✓» a su lado."""
         pg, errores, red = self.pagina()
@@ -480,7 +481,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [])
 
     def test_ajustes_al_grabar_y_proyectos(self):
-        """Ajustes (rediseño B2, 07/11/2026): abre en «Al grabar» con el plan del servidor arriba, que cambia con lo
+        """Ajustes: abre en «Al grabar» con el plan del servidor arriba, que cambia con lo
         que se elige (y se guarda al momento); «Proyectos» guarda el idioma de un proyecto en su
         fila y lo dice como suyo;
         «Calendario y Teams» dice el estado de Teams en una frase."""
@@ -524,7 +525,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         # la carpeta, del mismo cálculo que la tarjeta: sin asignar, la suya del árbol (11a′), en gris
         celda = "document.querySelector('#pjTabla tr[data-pj=\"Proyecto\"] td:nth-child(2)')?.innerText || ''"
         pg.wait_for_function(f"({celda}).includes('su carpeta')", timeout=10000)
-        self.assertIn("Proyecto\\", pg.evaluate(celda))
+        self.assertIn("Proyecto" + BARRA, pg.evaluate(celda))
         self.assertNotIn("la última usada", pg.evaluate(celda))
         pg.click("#pjTabla [data-pj-editar='Proyecto']")
         self.assertTrue(pg.evaluate("document.activeElement.matches('#pjTabla tr.pj-ed select')"))  # foco en la fila
@@ -923,8 +924,56 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.select_option("#grProy", "")  # sin proyecto: se graba en la de Ajustes, que no está
         pg.wait_for_selector(".dialog.gr [data-fila='carpeta'] .gr-aviso", timeout=10000)
         # la ruta, con la raíz por su nombre en el disco: esta carpeta se llama «Chuleta» (test_rutas_con_el_nombre_…)
-        self.assertIn("No se encuentra la carpeta de las reuniones sin proyecto (Chuleta\\Fuera\\)",
+        self.assertIn(f"No se encuentra la carpeta de las reuniones sin proyecto (Chuleta{BARRA}Fuera{BARRA})",
                       pg.inner_text(".dialog.gr [data-fila='carpeta'] .gr-aviso"))
+        pg.keyboard.press("Escape")
+        err, red = self.limpiar(errores, red)
+        self.assertEqual(err, [], (err, red))
+
+    def test_tarjeta_dice_los_nombres_de_la_reunion(self):
+        """La línea del vocabulario dice qué nombres de la cita irán con él al transcribir; sin asistentes (al
+        quitarlos), nada; y si no caben todos, cuántos se quedan fuera."""
+        pg, errores, red = self.pagina()
+        nada = {"teams": None, "outlook": None, "reason": None, "sugerencia": {}}
+        pg.route("**/api/reunion/actual", lambda r: r.fulfill(json=nada))
+        pg.route("**/api/rec/monitor", lambda r: r.fulfill(json={"ok": True}))
+        gente = "Ana Pérez, Luis Gómez, Marta Ruiz"
+        fuera = []  # con algo dentro, el plan vuelve como si solo cupiera el primero
+
+        def plan(route):
+            b = json.loads(route.request.post_data or "{}")
+            if "participantes" not in b:  # los asistentes de una cita (la tarjeta los manda vacíos al quitarlos)
+                b["participantes"] = gente
+            if not fuera:
+                return route.continue_(post_data=json.dumps(b))
+            resp = route.fetch(post_data=json.dumps(b))
+            p = resp.json()
+            for l in p["lineas"]:
+                if l["clave"] == "vocab" and l.get("nombres"):
+                    l.update(nombres=l["nombres"][:1], nombres_fuera=len(l["nombres"]) - 1)
+            route.fulfill(response=resp, json=p)
+        pg.route("**/api/grabar/plan", plan)
+        pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
+        pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
+        pg.click("#btnRec")
+        pg.wait_for_selector(".dialog.gr [data-fila='vocab'] .gr-v b", timeout=10000)
+        pg.fill("#grNombre", "reunión semanal")  # un nombre sin nada útil: solo cuentan los asistentes
+        fila = ".dialog.gr [data-fila='vocab'] .gr-nombres"
+        pg.wait_for_function(f"document.querySelector(\"{fila}\")?.textContent === "
+                             "'Con los nombres de la reunión: Ana Pérez, Luis Gómez, Marta Ruiz'", timeout=10000)
+        self.assertTrue(pg.is_visible(fila))
+        self.assertTrue(pg.is_visible(".dialog.gr [data-fila='vocab']"))
+        # quitas los asistentes: la línea vuelve a ser solo la del vocabulario
+        pg.click("[data-gr-sin-asist]")
+        pg.wait_for_selector(fila, state="detached", timeout=10000)
+        self.assertNotIn("nombres de la reunión", pg.inner_text(".dialog.gr [data-fila='vocab']"))
+        pg.keyboard.press("Escape")
+        # si no caben todos, dice cuántos se quedan fuera
+        fuera.append(1)
+        pg.click("#btnRec")
+        pg.fill("#grNombre", "reunión semanal")
+        pg.wait_for_function(f"document.querySelector(\"{fila}\")?.textContent === "
+                             "'Con los nombres de la reunión: Ana Pérez · otros 2 no caben'", timeout=10000)
         pg.keyboard.press("Escape")
         err, red = self.limpiar(errores, red)
         self.assertEqual(err, [], (err, red))
@@ -982,16 +1031,16 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.wait_for_function("document.querySelector(\".dialog.gr [data-fila='carpeta'] .gr-v code\")"
                              ".textContent.startsWith('Chuleta')", timeout=10000)
         ruta = pg.inner_text(".dialog.gr [data-fila='carpeta'] .gr-v code")
-        self.assertRegex(ruta, r"^Chuleta\\[^\\]+\\$")  # la carpeta de la reunión, en la raíz
+        self.assertRegex(ruta, rf"^Chuleta{re.escape(BARRA)}[^\\/]+{re.escape(BARRA)}$")  # la de la reunión, en la raíz
         pg.select_option("#grProy", "Proyecto/Vocabulario/General.txt")
         pg.wait_for_function("document.querySelector(\".dialog.gr [data-fila='carpeta'] .gr-v code\")"
-                             ".textContent.startsWith('Chuleta\\\\Proyecto')", timeout=10000)
+                             f".textContent.startsWith({json.dumps('Chuleta' + BARRA + 'Proyecto')})", timeout=10000)
         pg.click(".dialog.gr [data-gr-cambiar='carpeta']")
         pg.wait_for_selector("#grSelCarpeta", timeout=5000)
         opciones = pg.evaluate("[...document.querySelectorAll('#grSelCarpeta option')].map(o => o.textContent)")
         self.assertIn("Chuleta (raíz)", opciones)
         self.assertFalse(any("Tenca" in o and "fuera de" not in o for o in opciones), opciones)
-        self.assertNotIn("Tenca\\", pg.inner_text(".dialog.gr"))
+        self.assertNotIn("Tenca" + BARRA, pg.inner_text(".dialog.gr"))
         pg.keyboard.press("Escape")
         err, red = self.limpiar(errores, red)
         self.assertEqual(err, [], (err, red))
@@ -1083,7 +1132,8 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         elegido = "(id => { const s = document.querySelector(id); return s.options[s.selectedIndex].textContent; })"
         pg.wait_for_function(f"{elegido}('#pfVocab').includes('no se encuentra')", timeout=5000)
         self.assertEqual(pg.evaluate(f"{elegido}('#pfVocab')"), "Omega › Gen (no se encuentra)")
-        self.assertEqual(pg.evaluate(f"{elegido}('#pfFolder')"), "Omega\\Clientes (no se encuentra)")
+        # con la barra del sistema, como la tarjeta de Grabar
+        self.assertEqual(pg.evaluate(f"{elegido}('#pfFolder')"), f"Omega{BARRA}Clientes (no se encuentra)")
         pg.click(".aj-nav [data-sec='resumen']")
         pg.fill("#sExtra", "Céntrate en fechas")
         self.guardado_junto_a(pg, "#sExtra")  # se guarda solo lo cambiado: lo demás no se toca
@@ -1260,7 +1310,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [], red)
 
     def test_tarjeta_con_listas_de_una_carpeta_conectada(self):
-        """Rama vocab-carpeta (B2b): si existe vocabConectar (perfil.js de esa rama), la tarjeta ofrece «Usar las
+        """Vocabulario desde una carpeta: si existe vocabConectar (perfil.js de esa rama), la tarjeta ofrece «Usar las
         listas de una carpeta…» en Proyecto y en el panel del vocabulario; elegirla no cambia el proyecto y, al volver,
         la tarjeta sigue con lo escrito. Aquí vocabConectar es de prueba, con su firma: vocabConectar(after)."""
         pg, errores, red = self.pagina()
@@ -1357,7 +1407,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         return json.load(urllib.request.urlopen(req, timeout=10))
 
     def test_vocabulario_desde_una_carpeta_conectada(self):
-        """Ajustes › Proyectos, Listas de vocabulario (B2b): la carpeta conectada sale con sus listas y lo que se
+        """Ajustes › Proyectos, Listas de vocabulario: la carpeta conectada sale con sus listas y lo que se
         salta; sus workstreams, con «carpeta conectada»; «quitar» la quita sin borrar nada. La conexión va por la API:
         el selector de carpetas de Windows no se puede pulsar desde aquí."""
         listas = os.path.join(self.tmp, "Listas de prueba")

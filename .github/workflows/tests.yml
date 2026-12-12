@@ -2,6 +2,10 @@ name: tests
 
 on:
   push:
+    # solo ramas: una etiqueta nueva (la de una Release, sobre un commit ya probado) no la lanza otra vez. Con solo
+    # tags-ignore, GitHub tampoco la lanzaría con las ramas: hacen falta las dos
+    branches: ["**"]
+    tags-ignore: ["**"]
   pull_request:
 
 permissions:

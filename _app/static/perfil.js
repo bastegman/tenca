@@ -155,7 +155,7 @@ function perfilIdiomaDirectoText(i) {
   return `Idioma cambiado: el directo lo usa ya y el texto nuevo sale en ~${perfilSegTxt(i.eta_s)}${rehace}`;
 }
 
-/* ---------------------------------------------------------------- Ajustes (rediseño B2, 07/11/2026)
+/* ---------------------------------------------------------------- Ajustes por secciones (07/11/2026)
    El «Perfil de reunión» de antes era un bloque de 466 palabras con grabar, resumir, motores y destinos mezclados.
    Ahora cada pieza va a su sección: las reglas de grabar a «Al grabar» (ajustes.js), los motores a «Procesado», el
    idioma y las instrucciones del resumen a «Resumen» y los destinos de salida a «Proyectos». Cada control se guarda al
@@ -165,7 +165,7 @@ const perfilOpt = (v, l, sel) => `<option value="${esc(v)}"${v === sel ? ' selec
 function perfilFolderOpts(sel) {
   const hay = sel === PERFIL_AUTO || flatFolders().some(f => f.path === sel);
   return perfilOpt(PERFIL_AUTO, 'Automática · la última usada', sel)
-    + (hay ? '' : `<option value="${esc(sel)}" selected>${esc(perfilCarpetaTxt(sel))}${S.tree ? ' (no se encuentra)' : ''}</option>`)
+    + (hay ? '' : `<option class="usr" value="${esc(sel)}" selected>${esc(perfilCarpetaTxt(sel))}${S.tree ? ' (no se encuentra)' : ''}</option>`)
     + folderOpts(sel);
 }
 function perfilVocabOpts(sel) {
@@ -186,11 +186,13 @@ function perfilVocabRedraw(d) {
   const vale = v.value === PERFIL_AUTO || v.value === '' || vocab.some(x => x.id === v.value);
   v.innerHTML = perfilVocabOpts(vale ? v.value : (p.vocab == null ? PERFIL_AUTO : p.vocab));
 }
-/* Una carpeta guardada, en palabras: la vinculada por su nombre y el resto de la ruta con «\». */
-function perfilCarpetaTxt(rel) {
+/* Una carpeta guardada, en palabras (solo para leer: nunca para hacer una ruta): la vinculada por su nombre y el resto
+   con la barra del sistema, la de la tarjeta de Grabar (plan.SEP: «/» en Mac, «\» en Windows), o con `sep` */
+function perfilCarpetaTxt(rel, sep) {
   const l = (S.config?.links || []).find(x => rel === x.rel || rel.startsWith(x.rel + '/'));
   const resto = l ? rel.slice(l.rel.length) : rel;
-  return (l ? nfc(l.name) : '') + resto.replace(/\//g, '\\');
+  const barra = sep ?? (S.config?.plataforma === 'mac' ? '/' : '\\');
+  return (l ? nfc(l.name) : '') + resto.split('/').join(barra);
 }
 /* Una lista guardada que ya no sale entre las listas, en palabras: «Proyecto › Workstream». */
 function perfilListaTxt(id) {

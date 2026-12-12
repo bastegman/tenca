@@ -2,15 +2,15 @@
 """Los enganches en el servidor ya partido de lo que dejaron preparado motor-lote1, interfaz-lote2 y reunion-b5-b8
 (15/11/2026):
 
-- 36: las huellas de voz del modelo anterior (tests/voces_titanet/voces.json, escrito por el codigo de antes del
+- huellas: las huellas de voz del modelo anterior (tests/voces_titanet/voces.json, escrito por el codigo de antes del
   cambio a CAM++) se rehacen al arrancar desde el audio de sus reuniones, sin perder nombres, «Soy yo» ni
   consentimiento, y nunca con la grabadora en marcha; una persona que solo tiene huellas por rehacer no cuenta como
   «sin huellas»; las lineas nuevas del log salen en el diagnostico.
-- 54: la mezcla es-en-pt en todo el servidor (IDIOMA_RE, idioma del repaso, frase de estilo, diagnostico).
-- 35: el repaso final en la nube recibe los tramos de idioma del directo.
-- 11: un 500 responde {error: frase, detalle}; quien ya se fue (el aviso flotante) no deja traza.
-- 38: sin_proyecto en la cabecera del .md, agenda.ocupado en /api/hoy y la ✕ del aviso de la siguiente reunion.
-- B8/B5: la muestra de una voz para «Oír» y el proveedor en la cabecera del resumen.
+- idiomas: la mezcla es-en-pt en todo el servidor (IDIOMA_RE, idioma del repaso, frase de estilo, diagnostico).
+- repaso: el repaso final en la nube recibe los tramos de idioma del directo.
+- errores: un 500 responde {error: frase, detalle}; quien ya se fue (el aviso flotante) no deja traza.
+- Hoy: sin_proyecto en la cabecera del .md, agenda.ocupado en /api/hoy y la ✕ del aviso de la siguiente reunion.
+- voces y resumen: la muestra de una voz para «Oír» y el proveedor en la cabecera del resumen.
 """
 import ast
 import http.client

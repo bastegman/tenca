@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Plan de grabación (plan.py y /api/grabar/plan, rediseño B1, 07/11/2026): un solo cálculo para la tarjeta de Grabar,
+"""Plan de grabación (plan.py y /api/grabar/plan): un solo cálculo para la tarjeta de Grabar,
 Ctrl+Alt+R y el aviso flotante. Capas (esta reunión › workstream › proyecto › Ajustes), el origen de cada valor, el
 proyecto por la misma reunión grabada antes (D2), «Usarlo en» (D1) y la prueba de paridad: Ctrl+Alt+R graba con
 exactamente lo que enseña la tarjeta para la misma reunión."""
 import os
+import sys
 import threading
 import types
 import unittest
@@ -12,6 +13,18 @@ from unittest import mock
 from support import TempTree, bare_jobs, server, codigo_del_servidor  # noqa: F401  (support prepara sys.path)
 import plan  # noqa: E402
 from test_perfil import FakeRec, settings_store  # noqa: E402
+
+
+# cómo escribe una carpeta este sistema (antes de fijarla abajo): «/» en Mac, «\» en Windows
+SEP_DEL_SISTEMA = getattr(plan, "SEP", None)
+
+
+def setUpModule():
+    # las rutas que se esperan aquí son las de Windows, también al correr en un Mac (el Mac va en RutaMacTests)
+    p = mock.patch.object(plan, "SEP", "\\", create=True)
+    p.start()
+    unittest.addModuleCleanup(p.stop)
+
 
 LISTAS = [{"id": "Alfa/Vocabulario/General.txt", "project": "Alfa", "name": "General", "n": 41},
           {"id": "Alfa/Vocabulario/Infra.txt", "project": "Alfa", "name": "Infra", "n": 28},
@@ -235,6 +248,22 @@ class HistorialTests(unittest.TestCase):
         self.assertEqual(plan.idioma_txt("auto"), "Detectar el idioma")
 
 
+class RutaMacTests(unittest.TestCase):
+    """En un Mac la ruta de la tarjeta de grabar (y de los avisos) va con «/», como en el Finder; en Windows, con
+    la barra invertida."""
+
+    def test_el_separador_del_sistema(self):
+        self.assertEqual(SEP_DEL_SISTEMA, "/" if sys.platform == "darwin" else "\\")
+
+    def test_en_mac_con_barras(self):
+        with mock.patch.object(plan, "SEP", "/", create=True):
+            self.assertEqual(plan.ruta_txt(""), "Tenca/")
+            self.assertEqual(plan.ruta_txt("Alfa\\Reuniones/2026-12-09 01-16"),
+                             "Tenca/Alfa/Reuniones/2026-12-09 01-16/")
+            self.assertEqual(plan.ruta_txt(":abc/Actas", {"abc": "Alfa en iCloud"}), "Alfa en iCloud/Actas/")
+            self.assertEqual(plan.ruta_txt("Alfa", raiz="Chuleta"), "Chuleta/Alfa/")
+
+
 # ----------------------------------------------------------------------------- el servidor
 
 class ServidorPlanTests(TempTree):
@@ -379,7 +408,7 @@ class ServidorPlanTests(TempTree):
                 mock.patch.object(server.App, "rec_folder_for", lambda s, v, st, vs=None: origin(v, st)[0])]
 
     def test_con_la_regla_de_la_rama_de_carpetas(self):
-        """Contrato con `carpetas` (B1b y B1c): su regla decide la carpeta y su origen (sin el arreglo 11a′ de aquí,
+        """Contrato con `carpetas`: su regla decide la carpeta y su origen (sin repetir aquí el arreglo
         que ella ya hace), y la tarjeta enseña la carpeta de la reunión que creará rec_start, con el nombre limpio
         como lo limpia rec_start. rec.folder sigue siendo la principal."""
         os.makedirs(os.path.join(self.root, "Beta", "Actas"))
@@ -633,6 +662,92 @@ class ServidorPlanTests(TempTree):
         self.assertEqual(p["recientes"], [])
         self.assertEqual([l["clave"] for l in p["lineas"]],
                          ["carpeta", "idioma", "vocab", "contexto", "transcribe", "resume", "audio", "conservar"])
+
+    def test_la_linea_del_vocabulario_dice_los_nombres_de_la_reunion(self):
+        """La línea del vocabulario dice qué nombres de la cita irán con él al transcribir (los que entran tras el
+        recorte de build_prompt) y cuántos no caben; a la nube, como al transcribir, solo los confirmados."""
+        gente = ["Ana Pérez", "Luis Gómez", "Marta Ruiz"]
+        self.sug.update(source="outlook", participants=gente)
+        voc = lineas(self.app(live_preset="medium").grabar_plan_api({"vocab": A}))["vocab"]
+        self.assertEqual((voc.get("nombres"), voc.get("nombres_fuera")), (gente, 0))
+        self.assertEqual(voc["valor"], "General de Alfa · 3 términos")  # la línea, como siempre
+        # sin asistentes (la tarjeta los quita) y con un nombre sin nada útil: la línea queda como estaba
+        voc = lineas(self.app().grabar_plan_api({"vocab": A, "participantes": ""}))["vocab"]
+        self.assertNotIn("nombres", voc)
+        self.assertNotIn("nombres_fuera", voc)
+        # en la nube, los sugeridos por Outlook no salen del PC: no se enseñan; los escritos en la tarjeta, sí
+        nube = self.app(procesado="api", live_preset="nube")
+        self.assertNotIn("nombres", lineas(nube.grabar_plan_api({"vocab": A}))["vocab"])
+        voc = lineas(nube.grabar_plan_api({"vocab": A, "participantes": ", ".join(gente)}))["vocab"]
+        self.assertEqual(voc.get("nombres"), gente)
+        # con «Solo grabar» transcribe la cola al terminar: cuenta su motor (aquí local), no el del directo
+        cola = self.app(procesado="api", live_preset="nube",
+                        rec_directo=False, preset="rapido")
+        self.assertEqual(lineas(cola.grabar_plan_api({"vocab": A}))["vocab"].get("nombres"), gente)
+
+    def test_la_linea_del_vocabulario_dice_los_nombres_que_no_caben(self):
+        """Con un vocabulario largo los nombres de la cita son lo primero que cede: la línea dice los que entran."""
+        import engines
+        self.write("Alfa/Vocabulario/General.txt", ", ".join(f"t{i:03d}" for i in range(218)) + "\n")
+        self.sug.update(source="outlook", participants=["Ana Pérez", "Luis Gómez", "Marta Ruiz"])
+        # una palabra, un token: 218 términos + 2 nombres de 2 palabras = 222, y el tercero ya no cabe en 223
+        with mock.patch.object(engines, "count_tokens", lambda t: len(str(t or "").split())):
+            cola = self.app(rec_directo=False, preset="medium", language="")
+            voc = lineas(cola.grabar_plan_api({"vocab": A}))["vocab"]
+        self.assertEqual((voc.get("nombres"), voc.get("nombres_fuera")), (["Ana Pérez", "Luis Gómez"], 1))
+        # en directo, lo último dicho ocupa hasta CONTEXT_TOKENS (60): 158 términos + 2 nombres = 162 en 223 - 60
+        self.write("Alfa/Vocabulario/General.txt", ", ".join(f"t{i:03d}" for i in range(158)) + "\n")
+        with mock.patch.object(engines, "count_tokens", lambda t: len(str(t or "").split())):
+            directo = self.app(rec_directo=True, live_preset="medium", language="")
+            voc = lineas(directo.grabar_plan_api({"vocab": A}))["vocab"]
+        self.assertEqual((voc.get("nombres"), voc.get("nombres_fuera")), (["Ana Pérez", "Luis Gómez"], 1))
+
+    def test_a_la_nube_cuenta_su_tope_de_bytes(self):
+        """A la nube el prompt también tiene tope de bytes: con términos y nombres con tildes y símbolos, es el que
+        corta antes que el de tokens, y la tarjeta dice los mismos nombres que llevará el prompt."""
+        import engines
+        terminos = [f"ñandú{i:02d}€€€" for i in range(41)]  # 18 bytes y un token cada uno
+        gente = ["Ana Martín", "Íñigo Núñez", "Begoña Ibáñez", "Jesús Peña", "Ramón Muñoz", "Sofía Güell"]
+        self.write("Alfa/Vocabulario/General.txt", ", ".join(terminos) + "\n")
+        vocab = engines.con_nombres(", ".join(terminos), gente)
+        with mock.patch.object(engines, "count_tokens", lambda t: len(str(t or "").split())):
+            nube = self.app(procesado="api", rec_directo=False, preset="nube", language="es")
+            voc = lineas(nube.grabar_plan_api({"vocab": A, "participantes": ", ".join(gente)}))["vocab"]
+            prompt = engines.build_prompt("", vocab, count=engines.count_tokens,
+                                          max_bytes=engines.CLOUD_PROMPT_BYTES)[0]
+            self.assertLess(engines.count_tokens(engines.partir_nombres(vocab)[0] + ", " + ", ".join(gente)),
+                            engines.PROMPT_TOKENS)  # por tokens cabrían todos
+        self.assertEqual(voc.get("nombres"), [n for n in gente if n in prompt])
+        self.assertTrue(0 < len(voc["nombres"]) < len(gente))
+        self.assertEqual(voc.get("nombres_fuera"), len(gente) - len(voc["nombres"]))
+
+    def test_en_directo_solo_los_nombres_que_caben_en_cada_trozo(self):
+        """En directo, cada trozo desde el segundo lleva además lo último dicho, y build_prompt quita antes los
+        últimos nombres: la tarjeta solo dice los que caben también así (20 términos y 6 asistentes, en la nube).
+        Con el contador estimado: si otro test ya cargó el tokenizador de un modelo descargado, esos 20 términos
+        ocupan otra cosa y puede que no quepa ningún nombre (la tarjeta lo dice bien, pero el caso no prueba nada)."""
+        import engines
+        tok = mock.patch.dict(engines._TOKENIZER, {"t": None})
+        tok.start()
+        self.addCleanup(tok.stop)
+        terminos = [f"termino{i} tecnico" for i in range(20)]
+        gente = ["Ana Martín", "Luis Fernández", "Carmen Rodríguez", "Jorge Sánchez", "Beatriz Gómez", "Ricardo Ortega"]
+        self.write("Alfa/Vocabulario/General.txt", ", ".join(terminos) + "\n")
+        nube = self.app(procesado="api", live_preset="nube", language="es")
+        voc = lineas(nube.grabar_plan_api({"vocab": A, "participantes": ", ".join(gente)}))["vocab"]
+        dentro = voc.get("nombres") or []
+        self.assertEqual(len(dentro) + voc.get("nombres_fuera", 0), len(gente))
+        self.assertTrue(dentro)  # alguno cabe siempre
+        vocab = engines.con_nombres(", ".join(terminos), gente)
+        for dicho in ("palabra " * 120, "acción también " * 80, "y a la " * 150, "€ñ " * 200):
+            trozo = engines.CloudEngine.prompt_for("es", vocab, context=dicho)[1]
+            self.assertEqual([n for n in dentro if n not in trozo], [], dicho[:16])
+        # en local y en directo, con el contador de tokens de la tarjeta
+        local = self.app(live_preset="medium", language="es")
+        voc = lineas(local.grabar_plan_api({"vocab": A, "participantes": ", ".join(gente)}))["vocab"]
+        for dicho in ("palabra " * 120, "y a la " * 150):
+            trozo = engines.build_prompt("", vocab, count=engines.count_tokens, context=dicho)[0]
+            self.assertEqual([n for n in voc.get("nombres") or [] if n not in trozo], [], dicho[:16])
 
 
 class RutasPlanTests(unittest.TestCase):
