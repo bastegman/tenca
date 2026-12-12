@@ -539,12 +539,15 @@ def meeting_setup(abs_audio, st):
             "nombres_nube": nombres_reunion(abs_audio, props, nube=True)}
 
 
-def nombres_del_plan(rec, st, preset):
+def nombres_del_plan(rec, st, preset, directo=False):
     """(entran, no caben): los nombres de la reunion (nombres_reunion) que iran en el prompt al grabar con `rec` (el
     cuerpo de /api/rec/start que da el plan) y `preset` (el de engines.PRESETS que transcribe). Es el mismo calculo que
     al transcribir: el vocabulario del tema o el general, el contexto libre, la frase de estilo del idioma y
     build_prompt con su recorte (a la nube, con su tope de bytes y solo los participantes confirmados). Un nombre que
-    ya esta en el vocabulario cuenta como dentro si su termino entra. Sin nombres, ([], [])."""
+    ya esta en el vocabulario cuenta como dentro si su termino entra. Sin nombres, ([], []).
+    directo: cada trozo, desde el segundo, lleva ademas lo ultimo dicho (hasta engines.CONTEXT_TOKENS y, a la nube,
+    hasta la cuarta parte de su tope de bytes), y build_prompt quita antes los ultimos nombres: se cuenta con ese hueco
+    lleno, para no prometer nombres que en el directo no caben."""
     nube = (preset or {}).get("engine") == "cloud"
     props = {"titulo": " ".join(str(rec.get("name") or "").split()),
              "participantes": " ".join(str(rec.get("participantes") or "").split())[:500]}
@@ -558,13 +561,15 @@ def nombres_del_plan(rec, st, preset):
     vocab = engines.con_nombres(", ".join(read_vocab(v["_abs"])[1]) if v else (st.get("prompt") or ""), nombres)
     lang = str(rec.get("language") or "")
     about = " ".join(str(rec.get("contexto") or "").split())[:engines.ABOUT_CHARS] or None
+    limite = engines.PROMPT_TOKENS - (engines.CONTEXT_TOKENS if directo else 0)
     if nube:  # engines.CloudEngine.prompt_for
         style = engines.style_for(lang) if engines.lang_pair(lang) else ""
-        prompt = engines.build_prompt(style, vocab, count=engines.count_tokens, max_bytes=engines.CLOUD_PROMPT_BYTES,
+        tope = engines.CLOUD_PROMPT_BYTES - (engines.CLOUD_PROMPT_BYTES // 4 + 1 if directo else 0)  # +1: el espacio
+        prompt = engines.build_prompt(style, vocab, count=engines.count_tokens, max_bytes=tope, limit=limite,
                                       about=about)[0]
     else:  # el trabajador local (worker.style)
         prompt = engines.build_prompt(engines.style_for(lang) if lang else "", vocab, count=engines.count_tokens,
-                                      about=about)[0]
+                                      limit=limite, about=about)[0]
     lista = engines.partir_nombres(vocab)[1]  # con el tope de con_nombres
     dentro = [n for n in lista if prompt and n in prompt]  # la regla de engines.terminos_del_prompt
     return dentro, [n for n in lista if n not in dentro]

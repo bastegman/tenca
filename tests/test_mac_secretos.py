@@ -460,6 +460,48 @@ class EnClaroDeAntesTests(ConLlaveroFalso):
         self.assertNotIn("plain:", leer(self.p).decode("utf-8"))
         self.assertEqual(self.cloud()["api_key"], "gsk_VIEJA")
 
+    def test_ajustes_con_un_llavero_que_lee_pero_no_deja_guardar(self):
+        """El Llavero contesta (aun sin la clave de la app) pero no deja crearla: se quedan como estaban, sin aviso de
+        «sin guardar» (no se ha cambiado nada) y sin un log que diga que quedan cifradas."""
+        antes = json.loads(leer(self.p))["cloud"]
+        llavero = self.llavero
+
+        class SoloLee:
+            def get_password(self, servicio, cuenta):
+                return llavero.get_password(servicio, cuenta)
+
+            def set_password(self, servicio, cuenta, valor):
+                raise RuntimeError("errSecInteractionNotAllowed")
+        with mock.patch.object(mac_secretos, "_keyring", lambda: SoloLee()):
+            s = ajustes.Store(self.p, DEF)
+        disco = json.loads(leer(self.p))["cloud"]
+        self.assertEqual({k: disco[k] for k in antes}, antes)  # en disco, lo de antes
+        self.assertEqual((s.sin_guardar, s.sin_guardar_texto(), common.SIN_GUARDAR), ({}, None, []))
+        logs = " | ".join(str(c.args[0]) for c in ajustes.log.call_args_list)
+        self.assertNotIn("quedan cifradas", logs)
+        self.assertIn("no se pudieron cifrar", logs)
+        self.assertEqual(s.get()["cloud"]["api_key"], "gsk_VIEJA")
+        s.update(lambda x: x.__setitem__("tema", "claro"))  # con el Llavero bien, el primer guardado las cifra
+        self.assertNotIn("plain:", leer(self.p).decode("utf-8"))
+        self.assertEqual(self.cloud()["api_key"], "gsk_VIEJA")
+
+    def test_una_clave_de_windows_no_se_pisa_al_arrancar(self):
+        """Un settings.json traído de Windows: las claves «dpapi:» no se leen en el Mac, pero cifrar al arrancar las
+        que estaban en claro no las pisa con "" (no se ha tocado nada); las que estaban en claro, sí se cifran."""
+        with open(self.p, "w", encoding="utf-8") as f:
+            json.dump({"cloud": {"api_key": "dpapi:QUJD", "extra_keys": [en_claro("gsk_otra"), "dpapi:REVG"]},
+                       "tema": "oscuro"}, f)
+        s = ajustes.Store(self.p, DEF)
+        disco = json.loads(leer(self.p))["cloud"]
+        self.assertEqual(disco["api_key"], "dpapi:QUJD")
+        self.assertEqual(disco["extra_keys"][0], "dpapi:REVG")
+        self.assertEqual(len(disco["extra_keys"]), 2)
+        self.assertTrue(disco["extra_keys"][1].startswith("keychain:"))
+        self.assertNotIn("plain:", leer(self.p).decode("utf-8"))
+        self.assertEqual(sorted(s.lost), ["cloud.api_key", "cloud.extra_keys"])  # la interfaz pide pegarlas
+        self.assertEqual((s.get()["cloud"]["api_key"], s.get()["cloud"]["extra_keys"]), ("", ["gsk_otra"]))
+        self.assertEqual(self.cloud()["extra_keys"], ["gsk_otra"])
+
     def test_ya_cifrados_no_se_reescriben(self):
         ajustes.Store(self.p, DEF)  # los cifra
         os.utime(self.p, (1, 1))
@@ -474,6 +516,18 @@ class EnClaroDeAntesTests(ConLlaveroFalso):
             self.assertTrue(leer(ruta).startswith(b"keychain:"), ruta)
         mac_secretos.olvidar()
         self.assertEqual([p["nombre"] for p in voices.Voices(self.v).data["personas"]], ["Ana"])
+
+    def test_voces_ya_cifradas_no_se_reescriben(self):
+        """Abrir un voces.json ya cifrado no lo vuelve a guardar: ni lo reescribe ni pisa su copia .bak (que es la
+        del estado anterior)."""
+        voices.Voices(self.v)  # lo cifra, con su copia
+        antes = (leer(self.v), leer(self.v + ".bak"))
+        for ruta in (self.v, self.v + ".bak"):
+            os.utime(ruta, (1, 1))
+        mac_secretos.olvidar()  # otro arranque
+        self.assertEqual([p["nombre"] for p in voices.Voices(self.v).data["personas"]], ["Ana"])
+        self.assertEqual((leer(self.v), leer(self.v + ".bak")), antes)
+        self.assertEqual([os.stat(r).st_mtime for r in (self.v, self.v + ".bak")], [1, 1])
 
     def test_voces_con_el_llavero_caido_se_deja_y_se_cifra_al_volver(self):
         antes = leer(self.v)
