@@ -217,7 +217,7 @@ function grValorHtml(l) {
   // el aviso de una línea (la carpeta que no se encuentra, un proyecto sin carpeta propia, la API key que falta…), en
   // la tarjeta como en Ajustes: es al grabar cuando importa
   const aviso = l.aviso ? `<span class="gr-aviso">${esc(l.aviso)}</span>` : '';
-  if (l.clave === 'carpeta') return `<code class="gr-ruta" title="${esc(l.valor)}">${esc(l.valor)}</code>${aviso}`;
+  if (l.clave === 'carpeta') return `<code class="gr-ruta usr" title="${esc(l.valor)}">${esc(l.valor)}</code>${aviso}`;
   if (l.clave === 'audio') {
     const nom = (list, id) => (list || []).find(x => x.id === id)?.name;
     const mic = l.mic === 'none' ? 'Sin micrófono' : 'Tu micro', pc = l.sys === 'none' ? 'sin el audio del PC' : 'el PC';
@@ -226,7 +226,7 @@ function grValorHtml(l) {
     return `<span class="gr-audio" title="${esc(t)}"><b>${mic}</b>${l.mic === 'none' ? '' : grMedidor('mic')}<b>· ${pc}</b>${l.sys === 'none' ? '' : grMedidor('sys')}</span>`
       + (G.devsErr ? grDevsAviso(G.devsErr) : '') + aviso;
   }
-  if (l.clave === 'contexto') return esc(l.valor) + aviso;
+  if (l.clave === 'contexto') return `<span class="usr">${esc(l.valor)}</span>${aviso}`;
   // la nota del idioma fijo (plan.NOTA_IDIOMA_FIJO): lo que se diga en otro idioma sale traducido a ese
   const nota = l.nota ? `<span class="gr-nota">${esc(l.nota)}</span>` : '';
   return `<b>${esc(l.valor)}</b>${aviso}${nota}${l.clave === 'vocab' ? grNombresHtml(l) : ''}`;

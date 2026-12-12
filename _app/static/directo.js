@@ -463,14 +463,14 @@ function destinoSig(a) {
 function destinoPendienteHtml(a) {
   const p = S.movs.pendientes[a.path];
   if (!p) return '';
-  return `<div class="dest-line pend" data-dest="${esc(a.path)}">${I.folder}<span>Se moverá a</span><code>${esc(p.display)}</code>`
+  return `<div class="dest-line pend" data-dest="${esc(a.path)}">${I.folder}<span>Se moverá a</span><code class="usr">${esc(p.display)}</code>`
     + `<span>al terminar</span><button class="btn ghost sm" type="button" data-dest-act="deshacer" data-path="${esc(a.path)}">Deshacer</button>`
     + (p.error ? `<div class="dest-err">No se ha podido mover todavía: ${esc(p.error)} Se sigue intentando.</div>`
       : '<div class="dest-sub">Audio, texto, notas, resumen y voces: la reunión entera, cuando acabe todo.</div>') + '</div>';
 }
 function destinoHtml(a) {
   return destinoPendienteHtml(a) || `<div class="dest-line" data-dest="${esc(a.path)}">${I.folder}<span>Se guarda en</span>`
-    + `<code>${esc(destinoRel(a.folder))}</code><button class="btn ghost sm" type="button" data-dest-act="cambiar" data-path="${esc(a.path)}">Cambiar</button></div>`;
+    + `<code class="usr">${esc(destinoRel(a.folder))}</code><button class="btn ghost sm" type="button" data-dest-act="cambiar" data-path="${esc(a.path)}">Cambiar</button></div>`;
 }
 /* a dónde se puede mandar: la de ahora, la carpeta principal de cada proyecto y la de cada workstream con la suya */
 function destinoOpciones(a) {
@@ -500,7 +500,7 @@ function openDestino(btn, path) {
   pop.className = 'dest-pop';
   pop.dataset.path = path;
   pop.innerHTML = '<div class="dp-t">Guardar esta reunión en</div>'
-    + out.map(o => `<button class="dp-it${o.folder === sel ? ' on' : ''}" type="button" data-dest-folder="${esc(o.folder)}" title="${esc(destinoRel(o.folder))}">`
+    + out.map(o => `<button class="dp-it usr${o.folder === sel ? ' on' : ''}" type="button" data-dest-folder="${esc(o.folder)}" title="${esc(destinoRel(o.folder))}">`
       + `${o.folder === sel ? I.check : I.folder}<span>${esc(nfc(o.label))}</span>${o.folder === cur ? '<small>ahora</small>' : ''}</button>`).join('')
     + `<button class="dp-it" type="button" data-dest-otra="1">${I.ext}<span>Otra carpeta…</span><small>selector de Windows</small></button>`
     + '<div class="dp-n">La grabación sigue sin cortes. Al terminar la transcripción y el resumen, se mueve sola.</div>';

@@ -29,6 +29,15 @@ def bloque_plataforma():
     return m.group(0)
 
 
+def funcion(fichero, nombre):
+    """El código de `function nombre(…) {…}` de static/<fichero>, tal cual (hasta la «}» de principio de línea)."""
+    with open(os.path.join(STATIC, fichero), encoding="utf-8") as f:
+        src = f.read()
+    m = re.search(r"^function " + re.escape(nombre) + r"\(.*?^}\n", src, re.M | re.S)
+    assert m, f"{fichero}: falta function {nombre}"
+    return m.group(0)
+
+
 class AvisosDeArranqueTests(unittest.TestCase):
     """Los avisos del arranque (otra copia que no contesta, otra version abierta) salen en Mac con
     display alert (common.alert): con las palabras del Mac (Monitor de Actividad, la barra de menus), no las de
@@ -87,6 +96,9 @@ CASOS = [
     ("en el PC de otra persona, en un PC nuevo", "en el Mac de otra persona, en un Mac nuevo"),
     ("Tu PC transcribe las reuniones. No hay resumen con IA y nada sale del PC.",
      "Tu Mac transcribe las reuniones. No hay resumen con IA y nada sale del Mac."),
+    # también a principio de frase (explicar.py, el «qué ha pasado» de un fallo)
+    ("Al PC le ha faltado memoria para terminar.", "Al Mac le ha faltado memoria para terminar."),
+    ("Un PC nuevo. Otro PC. Del PC.", "Un Mac nuevo. Otro Mac. Del Mac."),
     ("A la papelera de Windows", "A la Papelera"),
     ("Se manda a la <b>papelera de Windows</b>. Se puede recuperar desde ahí.",
      "Se manda a la <b>Papelera</b>. Se puede recuperar desde ahí."),
@@ -111,6 +123,7 @@ CASOS = [
 # verdad también en Mac: no se tocan
 IGUALES = ["Solo en Windows", "Lee el título de la ventana de la reunión de Teams en Windows.",
            "el atajo global solo existe en Windows", "Copiar ruta", "un papel PCB", "Nivel PC", "elPC", "los PC",
+           "sin señal PC", "PC del portal PC",
            "Ctrl"]
 
 
@@ -247,6 +260,69 @@ class ObservadorEnNavegadorTests(unittest.TestCase):
         }""")
         self.assertEqual(out, {"b": "Abrir en el Finder", "bt": "A la Papelera", "s": "Solo en este Mac",
                                "lat": "Parar la grabación (⌃⌥R)"})
+
+    def test_mac_no_cambia_lo_que_escribio_el_usuario_fuera_del_arbol(self):
+        """Lo que pintan Inicio (Visto recientemente), la tarjeta de Grabar (carpeta y contexto) y el directo (dónde se
+        guarda, a dónde se puede mover) con los nombres del usuario: una reunión «Comprar un PC», una carpeta «Este
+        PC», sigue igual en Mac, texto y title. Lo de la interfaz de al lado sí cambia. Con las funciones de verdad."""
+        pg = self.pagina("mac")
+        pg.add_script_tag(content="\n".join([
+            "const esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;',"
+            " '\"': '&quot;'})[c]);",
+            "const nfc = s => s, I = {folder: '', check: '', ext: '', mic: ''};",
+            "const S = {config: {plataforma: 'mac'}, movs: {pendientes: {}}};",
+            "const rootName = () => 'Tenca', nodeName = p => p.split('/').pop();",
+            "const recents = () => [{k: 'a', p: 'x', item: {}}], href = () => '#';",
+            "const itemLabel = () => ({icon: '', text: 'Comprar un PC para Ana', sub: 'Formatear el PC'});",
+            funcion("grabar.js", "grValorHtml"), funcion("directo.js", "destinoRel"),
+            funcion("directo.js", "destinoPendienteHtml"), funcion("directo.js", "destinoHtml"),
+            funcion("notas.js", "recentCards")]))
+        out = pg.evaluate("""() => {
+            const ruta = 'Tenca/Este PC/2026-12-12 Copia al PC/';
+            main.insertAdjacentHTML('beforeend', recentCards()
+              + '<div id="gr1">' + grValorHtml({clave: 'carpeta', valor: ruta}) + '</div>'
+              + '<div id="gr2">' + grValorHtml({clave: 'contexto', valor: 'Migrar otro PC de la oficina'}) + '</div>'
+              + '<div id="d1">' + destinoHtml({path: 'a', folder: 'Este PC/Copia al PC'}) + '</div>'
+              + '<span id="ui">Solo en este PC</span>');
+            S.movs.pendientes.b = {display: ruta};
+            main.insertAdjacentHTML('beforeend', '<div id="d2">' + destinoHtml({path: 'b'}) + '</div>');
+            const q = sel => document.querySelector(sel);
+            return new Promise(r => queueMicrotask(() => r({
+              rt: q('.rcard .rt').textContent, rs: q('.rcard .rs').textContent,
+              ruta: q('#gr1 code').textContent, ruta_t: q('#gr1 code').title, ctx: q('#gr2').textContent,
+              d1: q('#d1 code').textContent, d2: q('#d2 code').textContent, ui: q('#ui').textContent})));
+        }""")
+        self.assertEqual(out, {
+            "rt": "Comprar un PC para Ana", "rs": "Formatear el PC",
+            "ruta": "Tenca/Este PC/2026-12-12 Copia al PC/", "ruta_t": "Tenca/Este PC/2026-12-12 Copia al PC/",
+            "ctx": "Migrar otro PC de la oficina", "d1": "Tenca/Este PC/Copia al PC/",
+            "d2": "Tenca/Este PC/2026-12-12 Copia al PC/", "ui": "Solo en este Mac"})
+
+    def test_carpetas_de_ajustes_con_la_barra_del_sistema(self):
+        """Las carpetas guardadas en Ajustes (la que ya no se encuentra, una de una carpeta vinculada) con la barra de
+        cada sistema, la misma que la tarjeta de Grabar: «/» en Mac, «\\» en Windows. Las opciones del desplegable de
+        Proyectos siguen con «›». Con las funciones de verdad."""
+        js = "\n".join([
+            "const esc = s => String(s ?? ''), nfc = s => s, fold = s => s.toLowerCase(), PERFIL_AUTO = '__auto__';",
+            "const flatFolders = () => [{name: 'Reuniones', path: 'Alfa/Reuniones'}, {name: 'Vocabulario', "
+            "path: 'Alfa/Vocabulario'}, {name: 'Equipo', path: ':l1/Equipo'}];",
+            funcion("perfil.js", "perfilCarpetaTxt"), funcion("ajustes.js", "ajCarpetaOpts")])
+        out = {}
+        for plataforma in ("mac", "windows"):
+            pg = self.browser.new_page()
+            self.addCleanup(pg.close)
+            pg.set_content("<select id='s'></select>")
+            pg.add_script_tag(content=js + f"\nconst S = {{config: {{plataforma: {json.dumps(plataforma)}, links: "
+                              "[{rel: ':l1', name: 'Compartida'}]}, folders: new Map([['Alfa/Reuniones', {}]])};")
+            out[plataforma] = pg.evaluate("""() => {
+                s.innerHTML = ajCarpetaOpts('Beta/Actas/2026', 'La del proyecto');
+                return {txt: perfilCarpetaTxt('Beta/Actas'), vinc: perfilCarpetaTxt(':l1/Equipo/Q4'),
+                        opts: [...s.options].map(o => o.textContent)};
+            }""")
+        self.assertEqual(out["mac"], {"txt": "Beta/Actas", "vinc": "Compartida/Equipo/Q4", "opts": [
+            "La del proyecto", "Beta/Actas/2026 (no se encuentra)", "Alfa › Reuniones", "Compartida › Equipo"]})
+        self.assertEqual(out["windows"], {"txt": "Beta\\Actas", "vinc": "Compartida\\Equipo\\Q4", "opts": [
+            "La del proyecto", "Beta\\Actas\\2026 (no se encuentra)", "Alfa › Reuniones", "Compartida › Equipo"]})
 
     def test_windows_no_cambia_nada(self):
         pg = self.pagina("windows")

@@ -1132,7 +1132,8 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         elegido = "(id => { const s = document.querySelector(id); return s.options[s.selectedIndex].textContent; })"
         pg.wait_for_function(f"{elegido}('#pfVocab').includes('no se encuentra')", timeout=5000)
         self.assertEqual(pg.evaluate(f"{elegido}('#pfVocab')"), "Omega › Gen (no se encuentra)")
-        self.assertEqual(pg.evaluate(f"{elegido}('#pfFolder')"), "Omega\\Clientes (no se encuentra)")
+        # con la barra del sistema, como la tarjeta de Grabar
+        self.assertEqual(pg.evaluate(f"{elegido}('#pfFolder')"), f"Omega{BARRA}Clientes (no se encuentra)")
         pg.click(".aj-nav [data-sec='resumen']")
         pg.fill("#sExtra", "Céntrate en fechas")
         self.guardado_junto_a(pg, "#sExtra")  # se guarda solo lo cambiado: lo demás no se toca
