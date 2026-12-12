@@ -694,10 +694,9 @@ def h_search_meetings(st, lib, args):
         if any(_solo_en_linea(stem + e) for e in (".srt", ".txt")):  # leerla la bajaría de OneDrive
             saltadas += 1
             continue
-        # el resumen y las notas «solo en línea», igual: se busca en lo demás de la reunión y se cuenta como saltada
+        # el resumen y las notas «solo en línea», igual: se busca en lo demás de la reunión; si ahí no sale, se cuenta
+        # como saltada (como una transcripción «solo en línea»), y si sale va en los resultados, no en las saltadas
         lejos = {k for k in ("_sum", "_md") if a.get(k) and _solo_en_linea(a[k])}
-        if lejos:
-            saltadas += 1
         hits = []
         try:
             if all(t in fold(r["title"]) for t in terms):
@@ -721,6 +720,8 @@ def h_search_meetings(st, lib, args):
         if hits:
             resultados.append({"id": r["id"], "title": r["title"], "date": r["date"], "project": r["project"],
                                "folder": r["folder"], "matches": len(hits), "hits": hits[:6]})
+        elif lejos:
+            saltadas += 1
     resultados.sort(key=lambda x: x["date"] or "", reverse=True)  # a igual número de coincidencias, la más nueva
     resultados.sort(key=lambda x: -x["matches"])
     out = {"results": resultados[:limit], "meetings_matched": len(resultados)}

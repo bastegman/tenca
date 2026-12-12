@@ -352,7 +352,8 @@ class HerramientasTests(_Reuniones):
 
     def test_busqueda_sin_bajar_resumen_ni_notas_solo_en_linea(self):
         """Un resumen o unas notas «solo en línea» (OneDrive) no se leen al buscar, porque leerlos los bajaría: se
-        busca en lo demás de la reunión y se cuenta en skipped_online_only."""
+        busca en lo demás de la reunión. Si ahí no sale, se cuenta en skipped_online_only (como una transcripción
+        «solo en línea»); si sale, va en los resultados y no se cuenta como saltada."""
         resumen = os.path.join(self.root, self.ALFA[:-4] + ".resumen.md")
         notas = os.path.join(self.root, self.ALFA[:-4] + ".md")
         mismo = lambda a, b: os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))  # noqa
@@ -374,6 +375,7 @@ class HerramientasTests(_Reuniones):
                     self.assertFalse([p for p in leidos if p and mismo(p, lejos)])
                     r = self.usar("search_meetings", {"query": "margen"})[1]  # lo demás de Alfa sí se busca
                     self.assertEqual([x["id"] for x in r["results"]], [self.ALFA])
+                    self.assertNotIn("skipped_online_only", r)  # sale en los resultados: no se saltó
                     self.assertNotIn(donde, {h["where"] for h in r["results"][0]["hits"]})
                     self.assertIn("transcript", {h["where"] for h in r["results"][0]["hits"]})
         self.s.lib.at = 0
