@@ -249,7 +249,7 @@ class Grabar:
         presets = motores.get("presets") or {}
         preset = presets.get(tx.get("preset") if tx.get("live") or subir else st.get("preset") or "rapido")
         try:
-            dentro, fuera = nombres_del_plan(p["rec"], st, preset)
+            dentro, fuera = nombres_del_plan(p["rec"], st, preset, directo=bool(tx.get("live")) and not subir)
         except Exception:  # la tarjeta se pinta igual, sin la frase de los nombres
             log_exc()
             return

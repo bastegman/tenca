@@ -692,8 +692,38 @@ class ServidorPlanTests(TempTree):
         self.sug.update(source="outlook", participants=["Ana Pérez", "Luis Gómez", "Marta Ruiz"])
         # una palabra, un token: 218 términos + 2 nombres de 2 palabras = 222, y el tercero ya no cabe en 223
         with mock.patch.object(engines, "count_tokens", lambda t: len(str(t or "").split())):
-            voc = lineas(self.app(live_preset="medium", language="").grabar_plan_api({"vocab": A}))["vocab"]
+            cola = self.app(rec_directo=False, preset="medium", language="")
+            voc = lineas(cola.grabar_plan_api({"vocab": A}))["vocab"]
         self.assertEqual((voc.get("nombres"), voc.get("nombres_fuera")), (["Ana Pérez", "Luis Gómez"], 1))
+        # en directo, lo último dicho ocupa hasta CONTEXT_TOKENS (60): 158 términos + 2 nombres = 162 en 223 - 60
+        self.write("Alfa/Vocabulario/General.txt", ", ".join(f"t{i:03d}" for i in range(158)) + "\n")
+        with mock.patch.object(engines, "count_tokens", lambda t: len(str(t or "").split())):
+            directo = self.app(rec_directo=True, live_preset="medium", language="")
+            voc = lineas(directo.grabar_plan_api({"vocab": A}))["vocab"]
+        self.assertEqual((voc.get("nombres"), voc.get("nombres_fuera")), (["Ana Pérez", "Luis Gómez"], 1))
+
+    def test_en_directo_solo_los_nombres_que_caben_en_cada_trozo(self):
+        """En directo, cada trozo desde el segundo lleva además lo último dicho, y build_prompt quita antes los
+        últimos nombres: la tarjeta solo dice los que caben también así (20 términos y 6 asistentes, en la nube)."""
+        import engines
+        terminos = [f"termino{i} tecnico" for i in range(20)]
+        gente = ["Ana Martín", "Luis Fernández", "Carmen Rodríguez", "Jorge Sánchez", "Beatriz Gómez", "Ricardo Ortega"]
+        self.write("Alfa/Vocabulario/General.txt", ", ".join(terminos) + "\n")
+        nube = self.app(procesado="api", live_preset="nube", language="es")
+        voc = lineas(nube.grabar_plan_api({"vocab": A, "participantes": ", ".join(gente)}))["vocab"]
+        dentro = voc.get("nombres") or []
+        self.assertEqual(len(dentro) + voc.get("nombres_fuera", 0), len(gente))
+        self.assertTrue(dentro)  # alguno cabe siempre
+        vocab = engines.con_nombres(", ".join(terminos), gente)
+        for dicho in ("palabra " * 120, "acción también " * 80, "y a la " * 150, "€ñ " * 200):
+            trozo = engines.CloudEngine.prompt_for("es", vocab, context=dicho)[1]
+            self.assertEqual([n for n in dentro if n not in trozo], [], dicho[:16])
+        # en local y en directo, con el contador de tokens de la tarjeta
+        local = self.app(live_preset="medium", language="es")
+        voc = lineas(local.grabar_plan_api({"vocab": A, "participantes": ", ".join(gente)}))["vocab"]
+        for dicho in ("palabra " * 120, "y a la " * 150):
+            trozo = engines.build_prompt("", vocab, count=engines.count_tokens, context=dicho)[0]
+            self.assertEqual([n for n in voc.get("nombres") or [] if n not in trozo], [], dicho[:16])
 
 
 class RutasPlanTests(unittest.TestCase):
