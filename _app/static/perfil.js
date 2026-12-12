@@ -186,11 +186,13 @@ function perfilVocabRedraw(d) {
   const vale = v.value === PERFIL_AUTO || v.value === '' || vocab.some(x => x.id === v.value);
   v.innerHTML = perfilVocabOpts(vale ? v.value : (p.vocab == null ? PERFIL_AUTO : p.vocab));
 }
-/* Una carpeta guardada, en palabras: la vinculada por su nombre y el resto de la ruta con «\». */
-function perfilCarpetaTxt(rel) {
+/* Una carpeta guardada, en palabras (solo para leer: nunca para hacer una ruta): la vinculada por su nombre y el resto
+   con la barra del sistema, la de la tarjeta de Grabar (plan.SEP: «/» en Mac, «\» en Windows), o con `sep` */
+function perfilCarpetaTxt(rel, sep) {
   const l = (S.config?.links || []).find(x => rel === x.rel || rel.startsWith(x.rel + '/'));
   const resto = l ? rel.slice(l.rel.length) : rel;
-  return (l ? nfc(l.name) : '') + resto.replace(/\//g, '\\');
+  const barra = sep ?? (S.config?.plataforma === 'mac' ? '/' : '\\');
+  return (l ? nfc(l.name) : '') + resto.split('/').join(barra);
 }
 /* Una lista guardada que ya no sale entre las listas, en palabras: «Proyecto › Workstream». */
 function perfilListaTxt(id) {

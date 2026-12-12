@@ -298,6 +298,32 @@ class ObservadorEnNavegadorTests(unittest.TestCase):
             "ctx": "Migrar otro PC de la oficina", "d1": "Tenca/Este PC/Copia al PC/",
             "d2": "Tenca/Este PC/2026-12-12 Copia al PC/", "ui": "Solo en este Mac"})
 
+    def test_carpetas_de_ajustes_con_la_barra_del_sistema(self):
+        """Las carpetas guardadas en Ajustes (la que ya no se encuentra, una de una carpeta vinculada) con la barra de
+        cada sistema, la misma que la tarjeta de Grabar: «/» en Mac, «\\» en Windows. Las opciones del desplegable de
+        Proyectos siguen con «›». Con las funciones de verdad."""
+        js = "\n".join([
+            "const esc = s => String(s ?? ''), nfc = s => s, fold = s => s.toLowerCase(), PERFIL_AUTO = '__auto__';",
+            "const flatFolders = () => [{name: 'Reuniones', path: 'Alfa/Reuniones'}, {name: 'Vocabulario', "
+            "path: 'Alfa/Vocabulario'}, {name: 'Equipo', path: ':l1/Equipo'}];",
+            funcion("perfil.js", "perfilCarpetaTxt"), funcion("ajustes.js", "ajCarpetaOpts")])
+        out = {}
+        for plataforma in ("mac", "windows"):
+            pg = self.browser.new_page()
+            self.addCleanup(pg.close)
+            pg.set_content("<select id='s'></select>")
+            pg.add_script_tag(content=js + f"\nconst S = {{config: {{plataforma: {json.dumps(plataforma)}, links: "
+                              "[{rel: ':l1', name: 'Compartida'}]}, folders: new Map([['Alfa/Reuniones', {}]])};")
+            out[plataforma] = pg.evaluate("""() => {
+                s.innerHTML = ajCarpetaOpts('Beta/Actas/2026', 'La del proyecto');
+                return {txt: perfilCarpetaTxt('Beta/Actas'), vinc: perfilCarpetaTxt(':l1/Equipo/Q4'),
+                        opts: [...s.options].map(o => o.textContent)};
+            }""")
+        self.assertEqual(out["mac"], {"txt": "Beta/Actas", "vinc": "Compartida/Equipo/Q4", "opts": [
+            "La del proyecto", "Beta/Actas/2026 (no se encuentra)", "Alfa › Reuniones", "Compartida › Equipo"]})
+        self.assertEqual(out["windows"], {"txt": "Beta\\Actas", "vinc": "Compartida\\Equipo\\Q4", "opts": [
+            "La del proyecto", "Beta\\Actas\\2026 (no se encuentra)", "Alfa › Reuniones", "Compartida › Equipo"]})
+
     def test_windows_no_cambia_nada(self):
         pg = self.pagina("windows")
         antes = {"k": "Ctrl K", "lat": "Mostrar u ocultar el lateral (Ctrl+\\ o Ctrl+º)",

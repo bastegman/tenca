@@ -311,7 +311,7 @@ function ajCarpetaOpts(sel, heredadaTxt) {
   const falta = sel !== PERFIL_AUTO && S.folders.size > 0 && !S.folders.has(sel);  // sin árbol aún, no se sabe
   // con la ruta entera («Alfa › Reuniones»): cerrado, el desplegable solo enseña la opción elegida, y «Reuniones» a
   // secas no decía de qué proyecto era
-  const ruta = f => f.path ? perfilCarpetaTxt(f.path).split('\\').join(' › ') : f.name;
+  const ruta = f => f.path ? perfilCarpetaTxt(f.path, ' › ') : f.name;
   return `<option value="${PERFIL_AUTO}"${sel === PERFIL_AUTO ? ' selected' : ''}>${esc(heredadaTxt)}</option>`
     + (falta ? `<option value="${esc(sel)}" selected>${esc(perfilCarpetaTxt(sel))} (no se encuentra)</option>` : '')
     + flatFolders().filter(f => fold(f.name) !== 'vocabulario')
