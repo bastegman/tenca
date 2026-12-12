@@ -358,7 +358,7 @@ def _reunion(a, durs):
             dur = None
     titulo = props.get("titulo") or a.get("label") or a.get("stem") or a["name"]
     return {"id": a["path"], "title": titulo, "date": fecha,
-            "duration": _hms(dur) if isinstance(dur, (int, float)) and dur > 0 else None,
+            "duration": _hms(max(dur, 1)) if isinstance(dur, (int, float)) and dur > 0 else None,  # 0,4 s: 0:00:01
             "project": props.get("proyecto") or None, "workstream": props.get("workstream") or None,
             "folder": carpeta_visible(a["folder"]), "folder_id": a["folder"],
             "tags": props.get("etiquetas") or [], "status": props.get("estado") or None,

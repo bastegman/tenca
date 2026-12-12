@@ -379,6 +379,16 @@ class HerramientasTests(_Reuniones):
         self.s.lib.at = 0
         self.assertNotIn("skipped_online_only", self.usar("search_meetings", {"query": "precio"})[1])
 
+    def test_audio_de_menos_de_un_segundo_no_dura_cero(self):
+        """Un audio de 0,4 s dura «0:00:01», no «0:00:00» (que parecería vacío); los momentos de la transcripción
+        siguen truncando: un turno que empieza a los 0,4 s empieza en «0:00:00»."""
+        corta = "Gamma/2026-12-02 08-00 Prueba corta.wav"
+        self.wav(corta, seconds=0.4)
+        self.s.lib.at = 0
+        r = self.usar("get_meeting", {"meeting_id": corta})[1]
+        self.assertEqual(r["duration"], "0:00:01")
+        self.assertEqual(mcp_tenca._hms(0.4), "0:00:00")
+
     def test_secciones_del_resumen(self):
         """El formato del resumen de la app (engines): casillas en los próximos pasos y «Ninguna clara»."""
         r = mcp_tenca.secciones("## Resumen\nAlgo.\n\n## Decisiones\nNinguna clara\n\n## Próximos pasos\n"
