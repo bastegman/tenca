@@ -738,6 +738,9 @@ class Voces:
         if keep != other and (a_.get("es_usuario") or b_.get("es_usuario")):
             raise ApiError("Tu persona no se fusiona con otras: si ese hablante no eres tú, ponle su nombre o pulsa "
                            "«No soy yo»; si eres tú, «Soy yo».")
+        # macOS con el Llavero sin contestar: la fusion no llegaria a disco. Se dice antes de tocar ninguna reunion
+        if keep != other and v.no_se_guardaria():
+            raise ApiError(self._merge_sin_llavero() + " No se ha cambiado ninguna reunión.")
         n, fallidas, hechas = 0, [], []
         if keep != other:
             self.library.refresh(max_age=5)
@@ -779,6 +782,12 @@ class Voces:
                            "ahí: ciérralas y vuelve a fusionar.")
         try:
             v.merge(keep, other)
+        except voices.NoSeGuarda:  # el Llavero dejo de contestar entretanto: las dos siguen, las reuniones vuelven
+            sin_deshacer = self._merge_deshacer(hechas, keep, other)
+            raise ApiError(self._merge_sin_llavero() + (
+                " No se ha cambiado ninguna reunión." if not sin_deshacer else
+                f" {sin_deshacer} {'reunión se ha' if sin_deshacer == 1 else 'reuniones se han'} quedado con la "
+                "persona elegida (¿abiertas en otro programa?)."))
         except (KeyError, ValueError) as e:  # cambio entretanto (otra pestaña)
             hay_keep, hay_other = v.find(keep) is not None, v.find(other) is not None
             if not hay_other:  # other ya no esta (olvidada o fusionada con otra): deshacer la dejaria huerfana
@@ -798,6 +807,13 @@ class Voces:
             self._resumen_nombres(rel)
         log(f"🗣 personas fusionadas ({n} reuniones actualizadas)")
         return {"id": keep, "reuniones": n, "personas": v.public()}
+
+    @staticmethod
+    def _merge_sin_llavero():
+        return (f"No se ha podido fusionar a estas dos personas: el Llavero de macOS no contesta y, sin él, {APP_NAME} "
+                "no puede guardar el cambio (las huellas de voz nunca se guardan sin cifrar). Siguen las dos en la "
+                f"lista. Vuelve a intentarlo cuando macOS deje a {APP_NAME} usar el Llavero (si lo pregunta, "
+                "«Permitir siempre»).")
 
     def _merge_deshacer(self, hechas, keep, other):
         """Vuelve a poner `other` en los hablantes a los que voices_merge acababa de poner `keep` (hechas: [(rel,

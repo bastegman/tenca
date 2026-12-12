@@ -35,7 +35,8 @@ import uuid
 import numpy as np
 
 import pistas
-from common import log, protect, read_text, secreto_no_disponible, unprotect, write_bytes
+from common import (llavero_activo, llavero_contesta, log, protect, read_text, secreto_no_disponible, unprotect,
+                    write_bytes)
 
 # Modelo de huellas desde el 15/11/2026: CAM++ zh_en de 3D-Speaker (Apache 2.0). Medido
 # con scripts/banco_voces.py + scripts/eval_voces.py: series del AMI de 2 h, reuniones montadas de 6-8 voces en español
@@ -1458,6 +1459,23 @@ class Voices:
                 pass
             return
         self._migrar(saved.get("modelo"), recuperado=path != self.path, origen=path)
+        if not raw.startswith(("dpapi:", "keychain:")):
+            self._cifrar_lo_de_antes()
+
+    def _cifrar_lo_de_antes(self):
+        """macOS: un voces.json con personas sin cifrar («plain:» de una version anterior al Llavero) se cifra al
+        abrirlo si el Llavero contesta. Dos veces: la segunda deja cifrada tambien la copia .bak (la primera copia ahi
+        la de antes). Si no contesta, se queda como esta, sin avisar (no se ha cambiado nada): se cifra al guardar."""
+        if not (llavero_activo() and self.data.get("personas") and llavero_contesta()):
+            return
+        try:
+            for _ in range(2):
+                if not self.save():
+                    self.sin_guardar = None  # en memoria lo mismo que en disco: no hay cambios sin guardar
+                    return
+            log("   voces.json: estaba sin cifrar; queda cifrado con el Llavero")
+        except OSError as e:
+            log(f"   voces.json: no se pudo cifrar ({e.__class__.__name__})")
 
     def _migrar(self, anterior, recuperado=False, origen=None):
         """Huellas de otro modelo (hasta el 15/11/2026, TitaNet small): sus vectores no se pueden comparar con los del
@@ -1770,9 +1788,16 @@ class Voices:
                 p.pop("proyecto", None)
             self.save()
 
+    def no_se_guardaria(self):
+        """True si ahora un cambio con personas no llegaria a disco: macOS con el Llavero sin contestar (save() lo
+        rechaza). Abierto sin poder descifrarlo (solo_lectura) no cuenta: como en forget, lo de memoria se creo despues
+        y no esta en disco."""
+        return not self.solo_lectura and llavero_activo() and not llavero_contesta()
+
     def merge(self, keep, other):
         """Dos «Personas» eran la misma: las huellas de other pasan a keep (las 5 mas recientes) y other desaparece.
-        Devuelve el id eliminado (para reescribir los sidecars que lo citen)."""
+        Devuelve el id eliminado (para reescribir los sidecars que lo citen). NoSeGuarda si el Llavero no contesta
+        (como forget): no llegaria a disco y other volveria al arrancar, asi que todo se queda como estaba."""
         if keep == other:
             return None
         with self.lock:
@@ -1781,6 +1806,7 @@ class Voices:
                 raise KeyError(other if a else keep)
             if a.get("es_usuario") or b.get("es_usuario"):  # dentro de otra la haria «Tu» con sus huellas; al reves,
                 raise ValueError("Tu persona no se puede fundir con otra")  # tu persona se quedaria con otra voz
+            antes, a_antes = self.data["personas"], json.loads(json.dumps(a))
             both = (a.get("huellas") or []) + (b.get("huellas") or [])
             a["huellas"] = sorted(both, key=lambda h: h.get("fecha") or "")
             del a["huellas"][:-MAX_HUELLAS]
@@ -1791,7 +1817,11 @@ class Voices:
             if (a.get("proyecto") or None) != (b.get("proyecto") or None):  # de dos proyectos (o una general): general
                 a.pop("proyecto", None)
             self.data["personas"] = [p for p in self.data["personas"] if p["id"] != other]
-            self.save(backup=False)
+            if not self.save(backup=False) and not self.solo_lectura:
+                a.clear()
+                a.update(a_antes)
+                self.data["personas"] = antes
+                raise NoSeGuarda(self.sin_guardar or "no se ha podido guardar voces.json")
             return other
 
     def forget(self, pid):

@@ -14,8 +14,8 @@ import threading
 import time
 
 import engines
-from common import (APP_NAME, ApiError, default_threads, fold, is_protected, log, protect, secreto_no_disponible,
-                    unprotect)
+from common import (APP_NAME, ApiError, default_threads, en_claro, fold, is_protected, llavero_activo,
+                    llavero_contesta, log, protect, secreto_no_disponible, unprotect)
 from rutas import AUDIO_EXT, is_link_root, root_name, safe
 
 
@@ -91,6 +91,16 @@ class Store:
             d[keys[-1]] = list(dict.fromkeys(x for x in out if x)) if isinstance(v, list) else out[0]
             if pasajero:
                 self._cifrados[keys] = (copy.deepcopy(v), copy.deepcopy(d[keys[-1]]), ilegibles)
+        # macOS: secretos en claro que dejo una version anterior al Llavero («plain:»): se cifran ya si el Llavero
+        # contesta. Si no, se quedan como estan (sin avisar: no se ha cambiado nada) hasta el primer guardado en que
+        # conteste. Ni con el fichero ilegible (lo rescatado se guarda con el primer cambio, como siempre)
+        if (llavero_activo() and not self.broken and not self.frozen
+                and any(en_claro(v) for v in self._en_disco.values()) and llavero_contesta()):
+            try:
+                self.update(lambda d: None)
+                log("   settings.json: las claves que estaban sin cifrar quedan cifradas con el Llavero")
+            except OSError as e:
+                log(f"   settings.json: no se pudieron cifrar las claves sin cifrar ({e.__class__.__name__})")
 
     def _load(self):
         """Lo guardado ({} si no hay fichero). Con BOM tambien (el Bloc de notas lo pone). Si el fichero existe pero no
@@ -201,19 +211,36 @@ class Store:
 
     def update(self, fn, rev=False):
         with self.lock:
-            fn(self.data)
+            # un texto que no se pudo leer al arrancar vale "" en memoria, igual que si se vacia a mano: mientras corre
+            # fn va marcado (_SinTocar) y, si al acabar ya no lo esta, fn lo ha escrito (tambien con "")
+            marcas = []
+            for keys in self._cifrados:
+                d = _padre(self.data, keys)
+                if isinstance(d, dict) and isinstance(d.get(keys[-1]), str):
+                    d[keys[-1]] = _SinTocar(d[keys[-1]])
+                    marcas.append(keys)
+            tocados = set()
+            try:
+                fn(self.data)
+            finally:
+                for keys in marcas:
+                    d = _padre(self.data, keys)
+                    if isinstance(d, dict) and type(d.get(keys[-1])) is _SinTocar:
+                        d[keys[-1]] = str(d[keys[-1]])
+                    else:
+                        tocados.add(keys)
+            for keys in tocados:  # cambiado en Ajustes: manda lo nuevo, tambien en los siguientes cambios
+                self._cifrados.pop(keys, None)
             if rev:
                 self.rev += 1
             out = copy.deepcopy(self.data)
             for keys in self.SECRETS:
-                d = out
-                for k in keys[:-1]:
-                    d = d.get(k) if isinstance(d, dict) else None
+                d = _padre(out, keys)
                 if not isinstance(d, dict):
                     continue
                 valor, guardado = d.get(keys[-1]), self._cifrados.get(keys)
                 ilegibles = []
-                if guardado and valor == guardado[1]:
+                if guardado and (keys in marcas or valor == guardado[1]):
                     d[keys[-1]] = copy.deepcopy(guardado[0])  # sin tocar en Ajustes: lo de disco, tal cual
                     continue
                 try:
@@ -267,6 +294,19 @@ class Store:
                                  for k in sorted(self.sin_guardar)))
         return (f"No se ha podido guardar {' ni '.join(que)} en el Llavero de macOS: se conserva lo de antes. Vuelve "
                 f"a guardarlo cuando macOS deje a {APP_NAME} usar el Llavero (si lo pregunta, «Permitir siempre»).")
+
+
+class _SinTocar(str):
+    """Store.update: un secreto que no se pudo leer al arrancar, mientras corre la funcion que cambia los ajustes. Se
+    comporta como su texto; si al acabar ya no es de esta clase, alguien lo ha escrito."""
+
+
+def _padre(data, keys):
+    """El diccionario que guarda keys[-1] (None si en el camino falta algo o no es un diccionario)."""
+    d = data
+    for k in keys[:-1]:
+        d = d.get(k) if isinstance(d, dict) else None
+    return d
 
 
 def _legible(cifrada):
