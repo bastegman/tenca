@@ -634,6 +634,38 @@ class ServidorPlanTests(TempTree):
         self.assertEqual([l["clave"] for l in p["lineas"]],
                          ["carpeta", "idioma", "vocab", "contexto", "transcribe", "resume", "audio", "conservar"])
 
+    def test_la_linea_del_vocabulario_dice_los_nombres_de_la_reunion(self):
+        """La línea del vocabulario dice qué nombres de la cita irán con él al transcribir (los que entran tras el
+        recorte de build_prompt) y cuántos no caben; a la nube, como al transcribir, solo los confirmados."""
+        gente = ["Ana Pérez", "Luis Gómez", "Marta Ruiz"]
+        self.sug.update(source="outlook", participants=gente)
+        voc = lineas(self.app(live_preset="medium").grabar_plan_api({"vocab": A}))["vocab"]
+        self.assertEqual((voc.get("nombres"), voc.get("nombres_fuera")), (gente, 0))
+        self.assertEqual(voc["valor"], "General de Alfa · 3 términos")  # la línea, como siempre
+        # sin asistentes (la tarjeta los quita) y con un nombre sin nada útil: la línea queda como estaba
+        voc = lineas(self.app().grabar_plan_api({"vocab": A, "participantes": ""}))["vocab"]
+        self.assertNotIn("nombres", voc)
+        self.assertNotIn("nombres_fuera", voc)
+        # en la nube, los sugeridos por Outlook no salen del PC: no se enseñan; los escritos en la tarjeta, sí
+        nube = self.app(procesado="api", live_preset="nube")
+        self.assertNotIn("nombres", lineas(nube.grabar_plan_api({"vocab": A}))["vocab"])
+        voc = lineas(nube.grabar_plan_api({"vocab": A, "participantes": ", ".join(gente)}))["vocab"]
+        self.assertEqual(voc.get("nombres"), gente)
+        # con «Solo grabar» transcribe la cola al terminar: cuenta su motor (aquí local), no el del directo
+        cola = self.app(procesado="api", live_preset="nube",
+                        rec_directo=False, preset="rapido")
+        self.assertEqual(lineas(cola.grabar_plan_api({"vocab": A}))["vocab"].get("nombres"), gente)
+
+    def test_la_linea_del_vocabulario_dice_los_nombres_que_no_caben(self):
+        """Con un vocabulario largo los nombres de la cita son lo primero que cede: la línea dice los que entran."""
+        import engines
+        self.write("Alfa/Vocabulario/General.txt", ", ".join(f"t{i:03d}" for i in range(218)) + "\n")
+        self.sug.update(source="outlook", participants=["Ana Pérez", "Luis Gómez", "Marta Ruiz"])
+        # una palabra, un token: 218 términos + 2 nombres de 2 palabras = 222, y el tercero ya no cabe en 223
+        with mock.patch.object(engines, "count_tokens", lambda t: len(str(t or "").split())):
+            voc = lineas(self.app(live_preset="medium", language="").grabar_plan_api({"vocab": A}))["vocab"]
+        self.assertEqual((voc.get("nombres"), voc.get("nombres_fuera")), (["Ana Pérez", "Luis Gómez"], 1))
+
 
 class RutasPlanTests(unittest.TestCase):
     def test_rutas_en_el_servidor(self):

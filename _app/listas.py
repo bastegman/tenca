@@ -14,7 +14,8 @@ import calendario
 import engines
 import salidas
 from ajustes import DEFAULT_SETTINGS
-from biblioteca import IDIOMA_RE, VOCAB_FOLDER, parse_notes, participantes_confirmados, temas
+from biblioteca import (IDIOMA_RE, PARTICIPANTES_ORIGENES, VOCAB_FOLDER, parse_notes, participantes_confirmados,
+                        temas)
 from common import APP_NAME, ApiError, clean_name, fold, log, log_exc, natural_key, read_text
 from rutas import (APP_DIR, AUDIO_EXT, CLOUD_ONLY, LINKS, ROOT, VLINK, VOCAB_LINKS, _inside, in_app_dir, link_id,
                    rel_of, root_name, safe)
@@ -536,6 +537,37 @@ def meeting_setup(abs_audio, st):
             "language": idioma_de(props, st),
             "nombres": nombres_reunion(abs_audio, props, nube=False),
             "nombres_nube": nombres_reunion(abs_audio, props, nube=True)}
+
+
+def nombres_del_plan(rec, st, preset):
+    """(entran, no caben): los nombres de la reunion (nombres_reunion) que iran en el prompt al grabar con `rec` (el
+    cuerpo de /api/rec/start que da el plan) y `preset` (el de engines.PRESETS que transcribe). Es el mismo calculo que
+    al transcribir: el vocabulario del tema o el general, el contexto libre, la frase de estilo del idioma y
+    build_prompt con su recorte (a la nube, con su tope de bytes y solo los participantes confirmados). Un nombre que
+    ya esta en el vocabulario cuenta como dentro si su termino entra. Sin nombres, ([], [])."""
+    nube = (preset or {}).get("engine") == "cloud"
+    props = {"titulo": " ".join(str(rec.get("name") or "").split()),
+             "participantes": " ".join(str(rec.get("participantes") or "").split())[:500]}
+    origen = str(rec.get("sugerido") or "").strip().lower()
+    if props["participantes"] and origen in PARTICIPANTES_ORIGENES:  # sin confirmar, como los guarda rec_start
+        props["participantes_origen"] = origen
+    nombres = nombres_reunion("", props, nube)
+    if not nombres:
+        return [], []
+    v = find_vocab(None, None, rec["vocab"]) if rec.get("vocab") else None
+    vocab = engines.con_nombres(", ".join(read_vocab(v["_abs"])[1]) if v else (st.get("prompt") or ""), nombres)
+    lang = str(rec.get("language") or "")
+    about = " ".join(str(rec.get("contexto") or "").split())[:engines.ABOUT_CHARS] or None
+    if nube:  # engines.CloudEngine.prompt_for
+        style = engines.style_for(lang) if engines.lang_pair(lang) else ""
+        prompt = engines.build_prompt(style, vocab, count=engines.count_tokens, max_bytes=engines.CLOUD_PROMPT_BYTES,
+                                      about=about)[0]
+    else:  # el trabajador local (worker.style)
+        prompt = engines.build_prompt(engines.style_for(lang) if lang else "", vocab, count=engines.count_tokens,
+                                      about=about)[0]
+    lista = engines.partir_nombres(vocab)[1]  # con el tope de con_nombres
+    dentro = [n for n in lista if prompt and n in prompt]  # la regla de engines.terminos_del_prompt
+    return dentro, [n for n in lista if n not in dentro]
 
 
 def resolve_perfil(st, sug=None, elegido=None, auto_folder=None):
