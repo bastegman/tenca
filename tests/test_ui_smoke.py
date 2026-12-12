@@ -35,6 +35,7 @@ SERVER = os.path.join(REPO, "_app", "server.py")
 # sistema y en Windows no se permitía: pasaba porque nadie esperaba esa respuesta (el diálogo de grabar se cerraba
 # antes de que llegara); Ajustes › Al grabar la pide al abrirse y espera lo bastante (f5366aa, run 42421762235)
 PERMITIDAS = ("/api/rec/devices",) if importlib.util.find_spec("soundcard") is None else ()
+BARRA = "/" if sys.platform == "darwin" else "\\"  # la ruta de una carpeta en la interfaz (plan.SEP del servidor)
 
 
 def servidor_no_arranco(log=None):
@@ -524,7 +525,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         # la carpeta, del mismo cálculo que la tarjeta: sin asignar, la suya del árbol (11a′), en gris
         celda = "document.querySelector('#pjTabla tr[data-pj=\"Proyecto\"] td:nth-child(2)')?.innerText || ''"
         pg.wait_for_function(f"({celda}).includes('su carpeta')", timeout=10000)
-        self.assertIn("Proyecto\\", pg.evaluate(celda))
+        self.assertIn("Proyecto" + BARRA, pg.evaluate(celda))
         self.assertNotIn("la última usada", pg.evaluate(celda))
         pg.click("#pjTabla [data-pj-editar='Proyecto']")
         self.assertTrue(pg.evaluate("document.activeElement.matches('#pjTabla tr.pj-ed select')"))  # foco en la fila
@@ -923,7 +924,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.select_option("#grProy", "")  # sin proyecto: se graba en la de Ajustes, que no está
         pg.wait_for_selector(".dialog.gr [data-fila='carpeta'] .gr-aviso", timeout=10000)
         # la ruta, con la raíz por su nombre en el disco: esta carpeta se llama «Chuleta» (test_rutas_con_el_nombre_…)
-        self.assertIn("No se encuentra la carpeta de las reuniones sin proyecto (Chuleta\\Fuera\\)",
+        self.assertIn(f"No se encuentra la carpeta de las reuniones sin proyecto (Chuleta{BARRA}Fuera{BARRA})",
                       pg.inner_text(".dialog.gr [data-fila='carpeta'] .gr-aviso"))
         pg.keyboard.press("Escape")
         err, red = self.limpiar(errores, red)
@@ -1030,16 +1031,16 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.wait_for_function("document.querySelector(\".dialog.gr [data-fila='carpeta'] .gr-v code\")"
                              ".textContent.startsWith('Chuleta')", timeout=10000)
         ruta = pg.inner_text(".dialog.gr [data-fila='carpeta'] .gr-v code")
-        self.assertRegex(ruta, r"^Chuleta\\[^\\]+\\$")  # la carpeta de la reunión, en la raíz
+        self.assertRegex(ruta, rf"^Chuleta{re.escape(BARRA)}[^\\/]+{re.escape(BARRA)}$")  # la de la reunión, en la raíz
         pg.select_option("#grProy", "Proyecto/Vocabulario/General.txt")
         pg.wait_for_function("document.querySelector(\".dialog.gr [data-fila='carpeta'] .gr-v code\")"
-                             ".textContent.startsWith('Chuleta\\\\Proyecto')", timeout=10000)
+                             f".textContent.startsWith({json.dumps('Chuleta' + BARRA + 'Proyecto')})", timeout=10000)
         pg.click(".dialog.gr [data-gr-cambiar='carpeta']")
         pg.wait_for_selector("#grSelCarpeta", timeout=5000)
         opciones = pg.evaluate("[...document.querySelectorAll('#grSelCarpeta option')].map(o => o.textContent)")
         self.assertIn("Chuleta (raíz)", opciones)
         self.assertFalse(any("Tenca" in o and "fuera de" not in o for o in opciones), opciones)
-        self.assertNotIn("Tenca\\", pg.inner_text(".dialog.gr"))
+        self.assertNotIn("Tenca" + BARRA, pg.inner_text(".dialog.gr"))
         pg.keyboard.press("Escape")
         err, red = self.limpiar(errores, red)
         self.assertEqual(err, [], (err, red))

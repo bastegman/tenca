@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """El aviso de llamada nativo de macOS (mac_aviso.py) de verdad: un NSPanel arriba a la derecha que NO activa Tenca ni
-quita el foco a la app que estaba delante, fuera de lo que se comparte con «ocultar», que solo graba con «● Grabar»
-(POST /api/rec/toggle con el token de la sesión), se cierra a su tiempo y si ya se graba. Contra un servidor falso.
+quitar el foco a la app que estaba delante, fuera de lo que se comparte con «ocultar», que solo graba con «● Grabar»
+(POST /api/rec/toggle con el token de la sesión), que con «Cambiar»/«Elegir» pide la tarjeta de Grabar de la app
+(POST /api/rec/elegir, como el de Windows), se cierra a su tiempo y si ya se graba. Contra un servidor falso.
 
 Solo en macOS con pyobjc (AppKit y Quartz): en la CI de Mac lo corre el paso «Sistema de Mac con las librerías de
 verdad» con el entorno del lock; con el Python sin pyobjc del paso de tests, se salta."""
@@ -52,6 +53,8 @@ class _Api(BaseHTTPRequestHandler):
         with self.server.lock:
             self.server.posts.append({"path": self.path, "body": body, "token": self.headers.get("X-Chuleta-Token"),
                                       "x_audios": self.headers.get("X-Audios")})
+        if self.path == "/api/rec/elegir":  # la app sale delante con la tarjeta (app_grabar.rec_elegir)
+            return self._json({"ok": True, "tarjeta": 7})
         self._json({"path": "Reuniones/x.wav", "recording": True})
 
 
@@ -125,8 +128,8 @@ class AvisoMacTests(unittest.TestCase):
         self.assertGreaterEqual(e["nivel"], 3, e)  # encima de las ventanas normales (y de las flotantes)
         self.assertEqual(e["compartir"], 0, e)  # NSWindowSharingNone: no sale al compartir pantalla
         self.assertTrue(e["en_pantalla"], e)
-        self.assertEqual((e["cabecera"], e["titulo"], e["sub"]),
-                         ("Tenca · estás en una llamada", "Llamada de Zoom", "Pulsa Grabar para tomar notas"))
+        self.assertEqual((e["cabecera"], e["titulo"], e["sub"], e["enlace"]),
+                         ("Tenca · estás en una llamada", "Llamada de Zoom", "Sin proyecto", "Elegir"))
         res = self.resultado(p)
         self.assertEqual(res["resultado"], "grabar", res)
         self.assertEqual(res["path"], "Reuniones/x.wav")
@@ -146,6 +149,22 @@ class AvisoMacTests(unittest.TestCase):
         self.estado(est)
         self.assertEqual(self.resultado(p)["resultado"], "cerrar")
         self.assertEqual(len(self.srv.posts), 1)  # la ✕ no graba
+
+    def test_cambiar_pide_la_tarjeta_de_grabar(self):
+        """«Cambiar», con un clic de AppKit: POST /api/rec/elegir con el token, sin grabar ni activar la app; el aviso
+        se cierra con «elegir» (la app abre la tarjeta). En «Ya ha empezado «X»» no hay enlace."""
+        p, est = self.abrir("elegir", "--tema", "Alfa · General", "--auto-clic-ms", "1500", "--auto-clic", "elegir")
+        e = self.estado(est)
+        self.assertEqual((e["sub"], e["enlace"]), ("Alfa · General", "Cambiar"), e)
+        self.assertFalse(e["propia_activa"], e)
+        res = self.resultado(p)
+        self.assertEqual(res["resultado"], "elegir", res)
+        self.assertEqual(res.get("tarjeta"), 7, res)
+        self.assertEqual([(q["path"], q["body"], q["token"], q["x_audios"]) for q in self.srv.posts],
+                         [("/api/rec/elegir", {"origen": "aviso"}, TOKEN, "1")])
+        p, est = self.abrir("siguiente", "--siguiente", "Comité", "--sub", "Ya ha empezado", segundos=2)
+        self.assertEqual(self.estado(est)["enlace"], "")
+        self.assertEqual(self.resultado(p)["resultado"], "tiempo")
 
     def test_sin_ocultar_si_se_comparte(self):
         p, est = self.abrir("compartir", segundos=2)

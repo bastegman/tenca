@@ -443,11 +443,12 @@ S.movsDesde = Date.now() / 1000;
 })();
 
 /* Chuleta\Proyecto Alfa\2026-11-07 Comité\: la raíz con el nombre que tiene en el disco y las vinculadas con el
-   suyo, igual que la tarjeta de Grabar y los avisos (server.ruta_txt) */
+   suyo, igual que la tarjeta de Grabar y los avisos (server.ruta_txt); en Mac con «/», como allí (plan.SEP) */
 function destinoRel(rel) {
   const parts = rel ? rel.split('/') : [];
-  const raiz = parts.length && parts[0].startsWith(':') ? '' : rootName() + '\\';
-  return raiz + parts.map((_, i) => nodeName(parts.slice(0, i + 1).join('/')) + '\\').join('');
+  const sep = S.config?.plataforma === 'mac' ? '/' : '\\';
+  const raiz = parts.length && parts[0].startsWith(':') ? '' : rootName() + sep;
+  return raiz + parts.map((_, i) => nodeName(parts.slice(0, i + 1).join('/')) + sep).join('');
 }
 /* la carpeta principal donde está ahora: la que contiene su carpeta (una carpeta por reunión) o la suya */
 function destinoActual(a) {

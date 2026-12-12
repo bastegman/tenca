@@ -14,6 +14,9 @@ principal, encima de las demás ventanas y también sobre una llamada a pantalla
   - «● Grabar» hace POST /api/rec/toggle {source: "aviso", start_only: true, name, vocab} (o /api/rec/siguiente en
     «Ya ha empezado «X»»), con las cabeceras de la sesión. Nunca graba solo: solo con el clic (o --auto-grabar-ms, que
     es para las pruebas).
+  - «Cambiar» (o «Elegir», sin proyecto), junto al proyecto, como en Windows: POST /api/rec/elegir, la app sale
+    delante con la tarjeta de Grabar abierta para elegir otro proyecto › lista antes de empezar. En «Ya ha empezado
+    «X»» no: esa reunión se graba con su plan.
   - Sin permisos: ni Accesibilidad, ni notificaciones, ni pantalla. Solo pyobjc (AppKit), que ya trae Tenca para su
     ventana.
 
@@ -21,8 +24,8 @@ principal, encima de las demás ventanas y también sobre una llamada a pantalla
                         [--tema "Alfa · General"] [--segundos 20] [--ocultar-captura] [--siguiente X --sub …]
                         [--estado fichero.json] [--auto-grabar-ms N]   (estos dos, para las pruebas)
 
-Al salir escribe una línea JSON en stdout, como aviso.py: {"resultado": "grabar" | "cerrar" | "tiempo" | "grabando" |
-"sin-servidor" | "error", ...}.
+Al salir escribe una línea JSON en stdout, como aviso.py: {"resultado": "grabar" | "elegir" | "cerrar" | "tiempo" |
+"grabando" | "sin-servidor" | "error", ...}.
 """
 import argparse
 import json
@@ -68,13 +71,22 @@ def tema_mac(aspecto):
 
 
 def textos(args):
-    """(cabecera, título, subtítulo) del aviso, como los de aviso.py."""
+    """(cabecera, título, subtítulo) del aviso, como los de aviso.py: con «Cambiar»/«Elegir» al lado (enlace), el
+    proyecto › lista o «Sin proyecto»."""
     siguiente = bool(getattr(args, "siguiente", ""))
     modo = "siguiente" if siguiente else "llamada"
     titulo = limpiar_texto(args.titulo) or titulo_llamada(getattr(args, "app", ""))
     tema = limpiar_texto(args.tema)
-    sub = limpiar_texto(getattr(args, "sub", "")) or (tema if tema else "Pulsa Grabar para tomar notas")
+    sub = limpiar_texto(getattr(args, "sub", "")) or (tema if tema else (
+        "Sin proyecto" if enlace(args) else "Pulsa Grabar para tomar notas"))
     return f"{APP_NAME} · {CABECERA[modo]}", titulo, sub
+
+
+def enlace(args):
+    """El enlace junto al proyecto: «Cambiar» si hay proyecto, «Elegir» si no; ninguno en «Ya ha empezado «X»»."""
+    if getattr(args, "siguiente", ""):
+        return ""
+    return "Cambiar" if limpiar_texto(args.tema) else "Elegir"
 
 
 def pedir(url, path, body=None, timeout=15):
@@ -200,6 +212,18 @@ class AvisoMac:
         self.l_sub = _etiqueta(sub, x0, 47, texto_w, 18, 11.5, self.c["suave"])
         for t in (self.l_cab, self.l_tit, self.l_sub):
             v.addSubview_(t)
+        # «Cambiar»/«Elegir» detrás del proyecto, con el subtítulo recortado para que quepa (como en aviso.py)
+        self.cambiar_btn, self.enlace = None, enlace(args)
+        if self.enlace:
+            et = _etiqueta(self.enlace, 0, 0, 80, 18, 11.5, self.c["boton"], 0.3)
+            ew = min(80.0, float(et.fittingSize().width) + 2)
+            sw = min(float(self.l_sub.fittingSize().width) + 2, texto_w - ew - 6)
+            self.l_sub.setFrame_(((x0, 47), (sw, 18)))
+            ev = self.cambiar_btn = cls["boton"].alloc().initWithFrame_(((x0 + sw + 6, 47), (ew, 18)))
+            et.setFrame_(((0, 0), (ew, 18)))
+            ev.addSubview_(et)
+            ev.accion = self.elegir
+            v.addSubview_(ev)
         bx, by = ANCHO - 12 - BOTON_W, 30
         b = self.boton = cls["boton"].alloc().initWithFrame_(((bx, by), (BOTON_W, BOTON_H)))
         b.setWantsLayer_(True)
@@ -241,6 +265,32 @@ class AvisoMac:
             except Exception:
                 msg = f"HTTP {e.code}"
             self.helper.callAfter(self._error, msg)
+        except Exception as e:
+            self.helper.callAfter(self._error, f"No se pudo hablar con la app ({e.__class__.__name__})")
+
+    def elegir(self):
+        """«Cambiar»: la tarjeta de Grabar de la app con la reunión de ahora, para elegir el proyecto › lista (y lo
+        demás) antes de empezar; el aviso se cierra."""
+        if self.enviando or self.resultado:
+            return
+        self.enviando = True
+        if self.cambiar_btn is not None:
+            self.cambiar_btn.setHidden_(True)
+        self.sub("Abriendo la tarjeta de grabar…")
+        threading.Thread(target=self._elegir, daemon=True).start()
+
+    def _elegir(self):
+        try:
+            r = pedir(self.url, "/api/rec/elegir", {"origen": "aviso"})
+            if r.get("recording"):  # alguien se adelantó (la barra de menús): ya no hay nada que elegir
+                return self.helper.callAfter(self.cerrar, "grabando")
+            self.datos = {"tarjeta": r.get("tarjeta")}
+            if r.get("abierta") and not r.get("delante"):  # abierta en el navegador sin poder traerlo: se dice
+                self.helper.callAfter(self.sub, f"La tarjeta está abierta en {APP_NAME}", self.c["ok"])
+                return self.helper.callAfter(self.helper.callLater, 2.5, self.cerrar, "elegir")
+            self.helper.callAfter(self.cerrar, "elegir")
+        except urllib.error.HTTPError as e:
+            self.helper.callAfter(self._error, f"HTTP {e.code}")
         except Exception as e:
             self.helper.callAfter(self._error, f"No se pudo hablar con la app ({e.__class__.__name__})")
 
@@ -337,7 +387,8 @@ class AvisoMac:
                 "politica": int(self.app.activationPolicy()), "activa_antes": self.activa_antes,
                 "activa_despues": int(delante.processIdentifier()) if delante is not None else None,
                 "pid": os.getpid(), "cabecera": str(self.l_cab.stringValue()), "titulo": str(self.l_tit.stringValue()),
-                "sub": str(self.l_sub.stringValue()), "tema": self.tema, "pajaro": self.pajaro}
+                "sub": str(self.l_sub.stringValue()), "tema": self.tema, "pajaro": self.pajaro,
+                "enlace": self.enlace if self.cambiar_btn is not None and not self.cambiar_btn.isHidden() else ""}
 
     def escribir_estado(self):
         if self.resultado:
@@ -359,8 +410,8 @@ class AvisoMac:
         if a.auto_grabar_ms:
             self.helper.callLater(a.auto_grabar_ms / 1000.0, self.grabar)
         if getattr(a, "auto_clic_ms", 0):
-            self.helper.callLater(a.auto_clic_ms / 1000.0, self.clic,
-                                  self.cerrar_btn if getattr(a, "auto_clic", "") == "cerrar" else self.boton)
+            vista = {"cerrar": self.cerrar_btn, "elegir": self.cambiar_btn}.get(getattr(a, "auto_clic", ""))
+            self.helper.callLater(a.auto_clic_ms / 1000.0, self.clic, vista or self.boton)
         if a.estado:
             self.helper.callLater(0.4, self.escribir_estado)
         self.app.run()
@@ -379,7 +430,8 @@ def argumentos():
     p.add_argument("--estado", default="")
     p.add_argument("--auto-grabar-ms", dest="auto_grabar_ms", type=int, default=0)
     p.add_argument("--auto-clic-ms", dest="auto_clic_ms", type=int, default=0)  # pruebas: un clic de AppKit en…
-    p.add_argument("--auto-clic", dest="auto_clic", choices=("grabar", "cerrar"), default="grabar")  # …este botón
+    p.add_argument("--auto-clic", dest="auto_clic", choices=("grabar", "cerrar", "elegir"),  # …este botón
+                   default="grabar")
     p.add_argument("--ocultar-captura", dest="ocultar_captura", action="store_true")
     p.add_argument("--siguiente", default="")
     p.add_argument("--sub", default="")

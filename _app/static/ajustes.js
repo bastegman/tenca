@@ -4,7 +4,8 @@
    cada proyecto y workstream y si son suyos o heredados. «Calendario y Teams» dice el estado en una frase. */
 // orden de arranque: este fichero se evalúa justo después de recibir.js (la cadena, en main.js)
 import './recibir.js';
-import { $, $$, api, APP_NAME, copy, esc, flatFolders, fold, I, LANGS, nfc, openSettings, S, setConfig, toast } from './app.js';
+import { $, $$, api, APP_NAME, copy, esc, flatFolders, fold, I, LANGS, nfc, openSettings, S, setConfig, toast,
+  txtPlatNodo } from './app.js';
 import { loadVocab, openVocabEditor } from './notas.js';
 import { reunionEstadoHtml, reunionFieldsetHtml } from './reunion.js';
 import {
@@ -135,7 +136,8 @@ function bindAjAlGrabar(d) {
       return `<div class="gr-fila" data-fila="${l.clave}"><span class="gr-ic">${icon ? I[icon] : ''}</span><span class="gr-et">${esc(l.etiqueta)}</span><span class="gr-v">${v}</span>${origen}<span></span></div>`;
     }).join('');
     // solo se cambian las filas que cambian: con aria-live, un lector de pantalla dice lo que ha cambiado, no el plan
-    // entero tras cada pausa al escribir
+    // entero tras cada pausa al escribir. Lo nuevo, con los textos del sistema (en Mac, txtPlat), como lo que ya se ve
+    txtPlatNodo(tmp);
     const ant = [...box.children], nue = [...tmp.children];
     if (ant.length !== nue.length || ant.some((x, i) => !x.dataset.fila || x.dataset.fila !== nue[i].dataset.fila)) {
       box.replaceChildren(...nue);

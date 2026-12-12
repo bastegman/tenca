@@ -34,6 +34,14 @@ from rutas import AUDIO_EXT, DATA_DIR, LINK, LINKS, ROOT, TEXT_EXT, VERSION, ali
 from common import MAC, datos_base, ruta_datos  # noqa: E402,I100 (aparte: la carpeta de datos de Mac en el diagnostico)
 
 
+def outlook_aviso(st):
+    """/api/config → outlook_aviso: el aviso de una vez de Inicio (Outlook de serie) y, si Outlook pregunta antes de
+    dejar leer los asistentes («pregunta»), decirlo en claro. Solo en Windows, donde se lee el calendario de Outlook:
+    fuera de Windows calendario.estado da «no_windows» y avisar de que se lee seria contradecirse."""
+    return {"pendiente": sys.platform == "win32" and bool(st.get("aviso_outlook")) and bool(st.get("outlook_on")),
+            "asistentes": st.get("outlook_asistentes") or ""}
+
+
 class Reuniones:
     def acerca_abrir(self, b):
         """Ajustes > Acerca de: abre la carpeta de datos (DATA_DIR: ajustes, API key cifrada, registros) en el
@@ -211,10 +219,7 @@ class Reuniones:
                 "ocultar_captura": captura_estado(st),
                 "mcp": mcp_tenca.estado(st, DATA_DIR),  # asistentes de IA (MCP): Ajustes › Avanzado
                 "outlook_on": bool(st.get("outlook_on")), "rec_aviso": bool(st.get("rec_aviso", True)),
-                # el aviso de una vez: Outlook se lee de serie; y si Outlook pregunta antes de dejar leer
-                # los asistentes («pregunta»), decirlo en claro
-                "outlook_aviso": {"pendiente": bool(st.get("aviso_outlook")) and bool(st.get("outlook_on")),
-                                  "asistentes": st.get("outlook_asistentes") or ""},
+                "outlook_aviso": outlook_aviso(st),  # el aviso de una vez: Outlook se lee de serie (solo Windows)
                 "parar_al_colgar": st.get("parar_al_colgar", True) is not False,
                 # proyectos y destinos en la interfaz: True, False o None (automático: los hay o no; app.js)
                 "mostrar_proyectos": st.get("mostrar_proyectos") if isinstance(st.get("mostrar_proyectos"), bool)

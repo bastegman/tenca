@@ -791,7 +791,9 @@ class Ronda1129Tests(unittest.TestCase):
         pg, errores, red = self.pagina({"**/api/config": config, "**/api/settings": settings})
         pg.wait_for_selector("#avisoOutlook", timeout=8000)
         txt = pg.inner_text("#avisoOutlook")
-        for t in ("calendario de Outlook", "No sale del PC", "te pedirá permiso", "Ajustes › Calendario y Teams"):
+        # (en un Mac el servidor no lo ofrece, pero aquí se fuerza: allí la interfaz dice «del Mac»)
+        sale = "No sale del Mac" if sys.platform == "darwin" else "No sale del PC"
+        for t in ("calendario de Outlook", sale, "te pedirá permiso", "Ajustes › Calendario y Teams"):
             self.assertIn(t, txt)
         self.captura(pg, "14_aviso_outlook")
         with pg.expect_response(lambda r: "/api/settings" in r.url):

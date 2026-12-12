@@ -78,6 +78,13 @@ CASOS = [
     ("Parar la grabación (Ctrl+Alt+R)", "Parar la grabación (⌃⌥R)"),
     ("«/marca» o Ctrl+Shift+M: minuto actual", "«/marca» o ⇧⌘M: minuto actual"),
     ("Solo en este PC", "Solo en este Mac"),
+    ("Este PC, en directo · Normal", "Este Mac, en directo · Normal"),
+    ("Tu micro y el PC", "Tu micro y el Mac"),
+    ("El PC ha contestado algo raro.", "El Mac ha contestado algo raro."),
+    ("Comprobando en el PC…", "Comprobando en el Mac…"),
+    ("No llega al PC.", "No llega al Mac."),
+    ("o es de otro PC o de antes de reinstalar", "o es de otro Mac o de antes de reinstalar"),
+    ("en el PC de otra persona, en un PC nuevo", "en el Mac de otra persona, en un Mac nuevo"),
     ("Tu PC transcribe las reuniones. No hay resumen con IA y nada sale del PC.",
      "Tu Mac transcribe las reuniones. No hay resumen con IA y nada sale del Mac."),
     ("A la papelera de Windows", "A la Papelera"),
@@ -103,7 +110,8 @@ CASOS = [
 ]
 # verdad también en Mac: no se tocan
 IGUALES = ["Solo en Windows", "Lee el título de la ventana de la reunión de Teams en Windows.",
-           "el atajo global solo existe en Windows", "Copiar ruta", "Ctrl"]
+           "el atajo global solo existe en Windows", "Copiar ruta", "un papel PCB", "Nivel PC", "elPC", "los PC",
+           "Ctrl"]
 
 
 @unittest.skipUnless(shutil.which("node"), "node no instalado")
@@ -139,7 +147,8 @@ class TxtPlatTests(unittest.TestCase):
                 with open(os.path.join(STATIC, n), encoding="utf-8") as f:
                     todo += f.read()
         for antes in ("<kbd>Ctrl K</kbd>", "<kbd>Ctrl P</kbd>", "(Ctrl F)", "(Ctrl+\\ o Ctrl+º)", "(Ctrl+Alt+R)",
-                      "Solo en este PC", "papelera de Windows", "Abrir en el Explorador",
+                      "Solo en este PC", "Comprobando en el PC…", "No llega al PC.", "'el PC'",
+                      "es de otro PC o de antes de reinstalar", "papelera de Windows", "Abrir en el Explorador",
                       "ventana de Windows que se acaba de abrir", "predeterminado de Windows", "'Como Windows'",
                       "%LOCALAPPDATA%\\\\AudiosApp\\\\models\\\\voces",
                       "cifrado con la cuenta de Windows y fuera de OneDrive",
@@ -158,12 +167,38 @@ class PlataformaEnConfigTests(unittest.TestCase):
             self.assertEqual(eval(expr, {"p": p}), esperado)
 
 
+class AvisoOutlookTests(unittest.TestCase):
+    """El aviso de una vez de Inicio («Tenca lee tu calendario de Outlook…», /api/config → outlook_aviso) solo se
+    ofrece donde Outlook se lee: en Windows. En Mac la Agenda dice que el calendario de Outlook solo se lee en Windows,
+    así que avisar de que se lee sería contradecirse."""
+
+    # unos ajustes como los deja la versión anterior al arrancar (Outlook de serie): aviso pendiente y Outlook encendido
+    GUARDADOS = {"outlook_on": True, "outlook_de_serie": True, "aviso_outlook": True, "outlook_asistentes": "pregunta"}
+
+    def aviso(self, plataforma, st):
+        import app_reuniones
+        with mock.patch.object(app_reuniones.sys, "platform", plataforma):
+            return app_reuniones.outlook_aviso(st)
+
+    def test_en_mac_no_se_ofrece(self):
+        self.assertEqual(self.aviso("darwin", dict(self.GUARDADOS)), {"pendiente": False, "asistentes": "pregunta"})
+        self.assertFalse(self.aviso("linux", dict(self.GUARDADOS))["pendiente"])
+
+    def test_en_windows_como_siempre(self):
+        self.assertEqual(self.aviso("win32", dict(self.GUARDADOS)), {"pendiente": True, "asistentes": "pregunta"})
+        for st in ({**self.GUARDADOS, "aviso_outlook": False}, {**self.GUARDADOS, "outlook_on": False}, {}):
+            self.assertEqual(self.aviso("win32", st)["pendiente"], False, st)
+        self.assertEqual(self.aviso("win32", {})["asistentes"], "")
+
+
 PAGINA = """<!doctype html><meta charset="utf-8"><body>
 <header><kbd id="k">Ctrl K</kbd><button id="lat" title="Mostrar u ocultar el lateral (Ctrl+\\ o Ctrl+º)">x</button>
 <input id="tq" placeholder="Buscar en esta transcripción  (Ctrl F)"></header>
 <nav id="tree"><a id="arbol">Notas en este PC</a></nav>
+<div id="gr"><span id="tr">Este PC, en directo · Normal</span> <span id="au" title="Tu micro y el PC">el PC</span></div>
 <main id="main"><div class="tx-body"><p id="dicho">lo tengo en este PC, en la papelera de Windows</p></div>
-<div id="nota" contenteditable="true">Ctrl K en este PC</div><textarea id="ta">en este PC</textarea></main>
+<div id="nota" contenteditable="true">Ctrl K en este PC</div><textarea id="ta">en este PC</textarea>
+<div class="tx-body"><p id="dicho2">Este PC es el PC de otro PC, llévalo al PC</p></div></main>
 </body>"""
 
 
@@ -190,14 +225,17 @@ class ObservadorEnNavegadorTests(unittest.TestCase):
 
     def leer(self, pg):
         return pg.evaluate("""() => ({k: k.textContent, lat: lat.title, tq: tq.placeholder,
-            arbol: arbol.textContent, dicho: dicho.textContent, nota: nota.textContent, ta: ta.value})""")
+            arbol: arbol.textContent, dicho: dicho.textContent, nota: nota.textContent, ta: ta.value,
+            tr: tr.textContent, au: au.textContent, aut: au.title, dicho2: dicho2.textContent})""")
 
     def test_mac_cambia_lo_de_la_app_y_no_lo_del_usuario(self):
         pg = self.pagina("mac")
         self.assertEqual(self.leer(pg), {
             "k": "⌘K", "lat": "Mostrar u ocultar el lateral (⌘\\ o ⌘º)", "tq": "Buscar en esta transcripción  (⌘F)",
             "arbol": "Notas en este PC", "dicho": "lo tengo en este PC, en la papelera de Windows",
-            "nota": "Ctrl K en este PC", "ta": "en este PC"})
+            "nota": "Ctrl K en este PC", "ta": "en este PC",
+            "tr": "Este Mac, en directo · Normal", "au": "el Mac", "aut": "Tu micro y el Mac",
+            "dicho2": "Este PC es el PC de otro PC, llévalo al PC"})
         # lo que se pinta después (una vista, un aviso, un title que cambia) también, antes de verse
         out = pg.evaluate("""() => {
             main.insertAdjacentHTML('beforeend', '<div id="v"><button id="b" title="A la papelera de Windows">'
@@ -215,7 +253,8 @@ class ObservadorEnNavegadorTests(unittest.TestCase):
         antes = {"k": "Ctrl K", "lat": "Mostrar u ocultar el lateral (Ctrl+\\ o Ctrl+º)",
                  "tq": "Buscar en esta transcripción  (Ctrl F)", "arbol": "Notas en este PC",
                  "dicho": "lo tengo en este PC, en la papelera de Windows", "nota": "Ctrl K en este PC",
-                 "ta": "en este PC"}
+                 "ta": "en este PC", "tr": "Este PC, en directo · Normal", "au": "el PC", "aut": "Tu micro y el PC",
+                 "dicho2": "Este PC es el PC de otro PC, llévalo al PC"}
         self.assertEqual(self.leer(pg), antes)
         out = pg.evaluate("""() => { main.insertAdjacentHTML('beforeend', '<b id="n">Solo en este PC</b>');
             return new Promise(r => queueMicrotask(() => r(n.textContent))); }""")
