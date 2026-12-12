@@ -6,13 +6,16 @@ Cada vez que la grabación completa un bloque de 30 min (voices.BLOQUE_S), se id
 ahí con el mismo subproceso de siempre (voices.py), en bloques fijos (--rejilla) y guardando lo de cada bloque
 (--cache): solo se diariza el bloque nuevo. El resultado va al sidecar de la reunión marcado como parcial, y la página
 del directo enseña quién habla en lo ya identificado. Al terminar, la identificación de siempre (trabajos._run_voices)
-usa esos bloques y solo diariza el último: «Quién habla» llega antes.
+usa esos bloques y solo diariza el último: «Quién habla» llega antes. En una grabación en dos pistas, el bloque va con
+la línea del micro que la grabadora guarda mientras graba (--niveles): se identifica por pistas, como al terminar, y lo
+de sus bloques sirve también entonces.
 
 El directo es la prioridad (no puede ir más lento por esto): con el directo en este PC no se hace
 nada (Whisper ya usa la CPU), y en la nube el subproceso va en prioridad de reposo (Windows; nice 19 fuera), con un
 solo hilo, y se corta en cuanto la grabación termina, el directo pasa a este PC o la app se cierra. Se mide con
 scripts/directo_voces_bench.py (rondas con y sin «Quién habla»)."""
 import hashlib
+import json
 import os
 import shutil
 import threading
@@ -123,14 +126,22 @@ class VocesDirecto:
         except Exception:
             return False
         tmp = os.path.join(DATA_DIR, "tmp", f"voces-parcial-{uuid.uuid4().hex[:8]}.json")
+        niveles = tmp[:-len(".json")] + "-niveles.json"
         os.makedirs(os.path.dirname(tmp), exist_ok=True)
         t0 = time.time()
         self.en_curso = (rel, hasta)
         try:
-            res = jobs._voices_subprocess(None, ["--diarize", abs_path, "--out", tmp, "--rejilla", "--cache",
-                                                 cache_dir(abs_path), "--hasta", str(hasta)],
-                                          idle_timeout=1800, cancel=lambda: not self.sigue(job), reposo=True,
-                                          hilos=HILOS)
+            args = ["--diarize", abs_path, "--out", tmp, "--rejilla", "--cache", cache_dir(abs_path),
+                    "--hasta", str(hasta)]
+            # en dos pistas, por pistas como al terminar (con la suma, sus bloques no servirian entonces)
+            with voices.SIDECAR_LOCK:  # la grabadora la reescribe cada 30 s (en el sitio): no leerla a medias
+                micro = (voices.read_sidecar(voices.sidecar_path(abs_path)) or {}).get("micro")
+            if voices.micro_de_grabadora(micro):
+                with open(niveles, "w", encoding="utf-8") as f:
+                    json.dump(micro, f)
+                args += ["--niveles", niveles]
+            res = jobs._voices_subprocess(None, args, idle_timeout=1800, cancel=lambda: not self.sigue(job),
+                                          reposo=True, hilos=HILOS)
             data = voices.read_sidecar(tmp)
         except engines.Cancelled:
             log(f"🗣 quién habla en directo: cortado ({hasta // 60:.0f} min; la grabación ha terminado o el directo "
@@ -142,10 +153,11 @@ class VocesDirecto:
             return False
         finally:
             self.en_curso = None
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
+            for f in (tmp, niveles):
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
         if not data or not data.get("tramos"):
             self.hechos[rel] = hasta
             return False
