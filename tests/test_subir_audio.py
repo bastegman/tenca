@@ -166,7 +166,11 @@ class FormatosTests(unittest.TestCase):
                 f.write(b"#!AMR\n" + inicio + b"".join(voz() for _ in range(250)))
             with self.subTest(nombre=nombre):
                 self.assertIsNotNone(engines.probar_audio(p))
-                self.assertAlmostEqual(len(engines.decode_16k(p)) / 16000, (n + 250) * 0.02, delta=0.1)
+                audio = engines.decode_16k(p)
+                self.assertAlmostEqual(len(audio) / 16000, (n + 250) * 0.02, delta=0.1)
+                # las tramas de silencio son silencio con cualquier PyAV (el de 19.1 las decodifica con ruido de
+                # confort); se mira lejos del primer trozo de voz, donde el remuestreo ya mezcla
+                self.assertEqual(float(abs(audio[:(n - 10) * 320]).max()), 0.0)
         p = os.path.join(self.tmp, "solo_sid.amr")  # todo silencio de tramas: no hay nada que transcribir
         with open(p, "wb") as f:
             f.write(b"#!AMR\n" + b"".join(sid() for _ in range(100)))

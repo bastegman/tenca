@@ -471,6 +471,11 @@ DEMASIADO_LARGO = (f"dura más de {AUDIO_MAX_S / 3600:.0f} horas y no cabe de un
                    "partes (por ejemplo, con Audacity) y súbelas con «Subir audio»")
 
 
+# primer tipo de trama AMR que no es voz: SID (8 en AMR-NB, 9 en AMR-WB) y, por encima, reservadas, voz perdida y
+# NO_DATA (15)
+AMR_TRAMA_SILENCIO = {"amrnb": 8, "amrwb": 9}
+
+
 def _paquetes(c, s, av):
     """Los fotogramas del audio, paquete a paquete. Un paquete que no se puede decodificar (danado, o de un tipo que
     FFmpeg no implementa, como algunos de los AMR de los moviles Android antiguos) se cambia por silencio de su
@@ -480,7 +485,18 @@ def _paquetes(c, s, av):
     400 bytes danados a mitad, en menos de la mitad)."""
     cc = s.codec_context
     paso = cc.frame_size / cc.sample_rate if getattr(cc, "frame_size", 0) and getattr(cc, "sample_rate", 0) else 0.0
+    # AMR: las tramas de silencio (SID), las vacías (NO_DATA) y las reservadas pasan a silencio sin decodificarlas.
+    # El FFmpeg de PyAV 19.0 no las decodifica (error, y abajo silencio), pero el de PyAV 19.1 sí, con ruido de confort,
+    # y entonces un AMR que solo trae tramas de silencio pasaba por audio al subirlo. Así da igual la versión de PyAV.
+    # El tipo de trama va en los bits 3-6 del primer byte del paquete (RFC 4867, formato de fichero)
+    amr_desde = AMR_TRAMA_SILENCIO.get(getattr(cc, "name", "") or "")
     for pk in c.demux(s):
+        if amr_desde is not None:
+            b = bytes(pk)
+            if b and (b[0] >> 3) & 0x0F >= amr_desde:
+                seg = float(pk.duration * pk.time_base) if pk.duration and pk.time_base else paso
+                yield min(max(seg, 0.0), SILENCIO_MAX_S)
+                continue
         try:
             frames = s.decode(pk)
         except av.error.FFmpegError:
