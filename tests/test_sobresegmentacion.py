@@ -901,6 +901,20 @@ class FusionarPersonasMasTests(Reunion):
         self.assertEqual((hs["h3"]["persona"], hs["h1"]["persona"]), (luis, ana))
         self.assertIsNotNone(self.v.find(luis))
 
+    def test_si_no_se_puede_guardar_se_deshace(self):
+        """El Llavero de macOS deja de contestar justo al guardar la fusion (voices.NoSeGuarda): las reuniones ya
+        reescritas vuelven a la que iba a desaparecer, las dos siguen y el error lo explica."""
+        luis, ana = self.preparar()
+        with mock.patch.object(self.v, "merge", side_effect=voices.NoSeGuarda("LlaveroNoDisponible: bloqueado")), \
+                mock.patch.object(server, "log"):
+            with self.assertRaises(server.ApiError) as e:
+                self.app.voices_merge({"id_a": ana, "id_b": luis})
+        self.assertIn("el Llavero de macOS no contesta", e.exception.msg)
+        self.assertIn("No se ha cambiado ninguna reunión", e.exception.msg)
+        hs = self.leer()["hablantes"]
+        self.assertEqual((hs["h3"]["persona"], hs["h1"]["persona"]), (luis, ana))
+        self.assertIsNotNone(self.v.find(luis))
+
     def test_si_no_se_puede_deshacer_lo_dice(self):
         luis, ana = self.preparar()
         real = voices.write_sidecar

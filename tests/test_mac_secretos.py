@@ -167,6 +167,29 @@ class LlaveroTransitorioVocesTests(ConLlaveroFalso):
         self.assertIsNone(v.sin_guardar)
         self.assertEqual([p["nombre"] for p in self.vuelve().data["personas"]], ["Ana"])
 
+    def test_fusionar_con_el_llavero_caido_no_hace_como_que_fusiona(self):
+        """Como olvidar: la fusion no llegaria a disco (la que desaparece volveria al arrancar, y las huellas que se
+        lleva la que se queda se perderian). Se queda todo como estaba, en memoria y en disco, y lo dice
+        (NoSeGuarda)."""
+        v = voices.Voices(self.path)
+        bea = v.create("Bea")["id"]
+        v.find(bea).update(huellas=[{"fecha": "2026-12-01", "reunion": "x.wav", "modelo": voices.MODEL_ID}],
+                           consentimiento="2026-12-01")
+        v.save()
+        antes, disco = v.personas(), leer(self.path)
+        mac_secretos.olvidar()
+        self.llavero.falla = RuntimeError("errSecInteractionNotAllowed")
+        with self.assertRaises(voices.NoSeGuarda) as cm:
+            v.merge(1, bea)
+        self.assertIn("LlaveroNoDisponible", str(cm.exception))
+        self.assertEqual(v.personas(), antes)  # Ana sin las huellas de Bea, y Bea sigue
+        self.assertEqual(leer(self.path), disco)
+        self.assertEqual(sorted(os.listdir(self.d)), ["voces.json", "voces.json.bak"])
+        self.llavero.falla = None
+        self.assertEqual(v.merge(1, bea), bea)  # con el Llavero de vuelta, si
+        ana = self.vuelve().personas()
+        self.assertEqual([(p["nombre"], len(p["huellas"])) for p in ana], [("Ana", 1)])
+
     def test_olvidar_a_la_ultima_con_el_llavero_caido_si(self):
         """Sin nadie mas no queda nada personal que cifrar: se olvida de verdad (y no vuelve al arrancar)."""
         v = voices.Voices(self.path)
@@ -582,6 +605,26 @@ class AvisoDeVocesTests(ConLlaveroFalso):
         self.assertIsNone(a.voices_state()["sin_guardar"])
         mac_secretos.olvidar()
         self.assertEqual([p["nombre"] for p in voices.Voices(self.path).data["personas"]], ["Bea"])
+
+    def test_fusionar_caido_al_guardar(self):
+        """«Fusionar» con el Llavero sin contestar: un error que lo explica antes de tocar ninguna reunion, y las dos
+        personas siguen (en la lista y en disco). Cuando vuelve, si."""
+        a = self.app()  # se lee bien
+        a.library = types.SimpleNamespace(at=1, flat=[], refresh=lambda max_age=0: None)
+        mac_secretos.olvidar()
+        self.llavero.falla = RuntimeError("errSecInteractionNotAllowed")
+        with self.assertRaises(common.ApiError) as cm:
+            a.voices_merge({"id_a": self.ana, "id_b": self.bea})
+        self.assertIn("No se ha podido fusionar a estas dos personas: el Llavero de macOS no contesta",
+                      str(cm.exception))
+        self.assertIn("No se ha cambiado ninguna reunión", str(cm.exception))
+        self.assertEqual(len(a.voices_state()["personas"]), 2)
+        self.llavero.falla = None
+        mac_secretos.olvidar()
+        self.assertEqual(len(voices.Voices(self.path).data["personas"]), 2)
+        self.assertEqual(len(a.voices_merge({"id_a": self.ana, "id_b": self.bea})["personas"]), 1)
+        mac_secretos.olvidar()
+        self.assertEqual([p["nombre"] for p in voices.Voices(self.path).data["personas"]], ["Ana"])
 
     def test_caido_al_abrir(self):
         self.llavero.falla = RuntimeError("errSecInteractionNotAllowed")

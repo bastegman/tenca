@@ -234,6 +234,28 @@ class VocesEnNavegadorTests(unittest.TestCase):
         errores, red = self.limpio(errores, [r for r in red if "/api/voces/fusionar" not in r])
         self.assertEqual((errores, red), ([], []))
 
+    def test_fusionar_sin_llavero_lo_explica(self):
+        """macOS con el Llavero sin contestar: «Fusionar con…» da el error del servidor (su texto de verdad) en el
+        aviso, y el hablante sigue con la persona de antes."""
+        import app_voces
+        rel = self.reunion("R fusionar llavero")
+        ana = self.api("/api/voces/persona", {"nombre": "Ana Llavero"})["id"]
+        luis = self.api("/api/voces/persona", {"nombre": "Luis Llavero"})["id"]
+        self.api("/api/voces/reasignar", {"path": rel, "h": "h1", "persona": luis})
+        pg, errores, red = self.abrir(rel)
+        texto = app_voces.Voces._merge_sin_llavero() + " No se ha cambiado ninguna reunión."
+        pg.route("**/api/voces/fusionar", lambda route: route.fulfill(
+            status=409, content_type="application/json", body=json.dumps({"error": texto})))
+        pg.click("#txBody .spk[data-spk='h1']")
+        pg.wait_for_selector(".spk-pop #spMerge", timeout=5000)
+        pg.select_option(".spk-pop #spMerge", ana)
+        pg.wait_for_function("document.querySelector('#toasts').innerText.includes('el Llavero de macOS no contesta')",
+                             timeout=5000)
+        self.assertIn("«Permitir siempre»", pg.inner_text("#toasts"))
+        self.assertEqual(pg.inner_text("#txBody .spk[data-spk='h1']"), "Luis Llavero")
+        errores, red = self.limpio(errores, [r for r in red if "/api/voces/fusionar" not in r])
+        self.assertEqual((errores, red), ([], []))
+
     def nueva(self, nombre, segundos, md=None, resumen=None):
         """Reunión con una frase de 9 s por hablante (en el orden de `segundos`) y sus voces sin nombre."""
         base = os.path.join(self.root, nombre)

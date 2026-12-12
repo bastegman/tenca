@@ -1788,9 +1788,16 @@ class Voices:
                 p.pop("proyecto", None)
             self.save()
 
+    def no_se_guardaria(self):
+        """True si ahora un cambio con personas no llegaria a disco: macOS con el Llavero sin contestar (save() lo
+        rechaza). Abierto sin poder descifrarlo (solo_lectura) no cuenta: como en forget, lo de memoria se creo despues
+        y no esta en disco."""
+        return not self.solo_lectura and llavero_activo() and not llavero_contesta()
+
     def merge(self, keep, other):
         """Dos «Personas» eran la misma: las huellas de other pasan a keep (las 5 mas recientes) y other desaparece.
-        Devuelve el id eliminado (para reescribir los sidecars que lo citen)."""
+        Devuelve el id eliminado (para reescribir los sidecars que lo citen). NoSeGuarda si el Llavero no contesta
+        (como forget): no llegaria a disco y other volveria al arrancar, asi que todo se queda como estaba."""
         if keep == other:
             return None
         with self.lock:
@@ -1799,6 +1806,7 @@ class Voices:
                 raise KeyError(other if a else keep)
             if a.get("es_usuario") or b.get("es_usuario"):  # dentro de otra la haria «Tu» con sus huellas; al reves,
                 raise ValueError("Tu persona no se puede fundir con otra")  # tu persona se quedaria con otra voz
+            antes, a_antes = self.data["personas"], json.loads(json.dumps(a))
             both = (a.get("huellas") or []) + (b.get("huellas") or [])
             a["huellas"] = sorted(both, key=lambda h: h.get("fecha") or "")
             del a["huellas"][:-MAX_HUELLAS]
@@ -1809,7 +1817,11 @@ class Voices:
             if (a.get("proyecto") or None) != (b.get("proyecto") or None):  # de dos proyectos (o una general): general
                 a.pop("proyecto", None)
             self.data["personas"] = [p for p in self.data["personas"] if p["id"] != other]
-            self.save(backup=False)
+            if not self.save(backup=False) and not self.solo_lectura:
+                a.clear()
+                a.update(a_antes)
+                self.data["personas"] = antes
+                raise NoSeGuarda(self.sin_guardar or "no se ha podido guardar voces.json")
             return other
 
     def forget(self, pid):
