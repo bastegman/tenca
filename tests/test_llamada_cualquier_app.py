@@ -117,6 +117,15 @@ class AvisoTextosYSitioTests(unittest.TestCase):
         self.assertEqual(mac_aviso.textos(a), ("Tenca · ya ha empezado", "Ya ha empezado «Daily»",
                                                "10:00–10:15 · Pulsa Grabar"))
 
+    def test_mac_cambiar_o_elegir_como_en_windows(self):
+        # «Cambiar» con proyecto; sin él, «Sin proyecto · Elegir»; en «Ya ha empezado «X»», ninguno (aviso.py igual)
+        a = types.SimpleNamespace(titulo="", app="Zoom", tema="Alfa · General", sub="", siguiente="")
+        self.assertEqual(mac_aviso.enlace(a), "Cambiar")
+        a = types.SimpleNamespace(titulo="", app="Zoom", tema="", sub="", siguiente="")
+        self.assertEqual((mac_aviso.enlace(a), mac_aviso.textos(a)[2]), ("Elegir", "Sin proyecto"))
+        a = types.SimpleNamespace(titulo="", app="", tema="Alfa · General", sub="Ya ha empezado", siguiente="Daily")
+        self.assertEqual(mac_aviso.enlace(a), "")
+
     def test_mac_aviso_fuera_de_mac_sale_sin_ruido(self):
         if sys.platform == "darwin":
             self.skipTest("en Mac abre el aviso de verdad (test_mac_aviso.py)")
