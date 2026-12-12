@@ -525,7 +525,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         # la carpeta, del mismo cálculo que la tarjeta: sin asignar, la suya del árbol (11a′), en gris
         celda = "document.querySelector('#pjTabla tr[data-pj=\"Proyecto\"] td:nth-child(2)')?.innerText || ''"
         pg.wait_for_function(f"({celda}).includes('su carpeta')", timeout=10000)
-        self.assertIn("Proyecto\\", pg.evaluate(celda))
+        self.assertIn("Proyecto" + BARRA, pg.evaluate(celda))
         self.assertNotIn("la última usada", pg.evaluate(celda))
         pg.click("#pjTabla [data-pj-editar='Proyecto']")
         self.assertTrue(pg.evaluate("document.activeElement.matches('#pjTabla tr.pj-ed select')"))  # foco en la fila
