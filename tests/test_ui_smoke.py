@@ -929,6 +929,54 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         err, red = self.limpiar(errores, red)
         self.assertEqual(err, [], (err, red))
 
+    def test_tarjeta_dice_los_nombres_de_la_reunion(self):
+        """La línea del vocabulario dice qué nombres de la cita irán con él al transcribir; sin asistentes (al
+        quitarlos), nada; y si no caben todos, cuántos se quedan fuera."""
+        pg, errores, red = self.pagina()
+        nada = {"teams": None, "outlook": None, "reason": None, "sugerencia": {}}
+        pg.route("**/api/reunion/actual", lambda r: r.fulfill(json=nada))
+        pg.route("**/api/rec/monitor", lambda r: r.fulfill(json={"ok": True}))
+        gente = "Ana Pérez, Luis Gómez, Marta Ruiz"
+        fuera = []  # con algo dentro, el plan vuelve como si solo cupiera el primero
+
+        def plan(route):
+            b = json.loads(route.request.post_data or "{}")
+            if "participantes" not in b:  # los asistentes de una cita (la tarjeta los manda vacíos al quitarlos)
+                b["participantes"] = gente
+            if not fuera:
+                return route.continue_(post_data=json.dumps(b))
+            resp = route.fetch(post_data=json.dumps(b))
+            p = resp.json()
+            for l in p["lineas"]:
+                if l["clave"] == "vocab" and l.get("nombres"):
+                    l.update(nombres=l["nombres"][:1], nombres_fuera=len(l["nombres"]) - 1)
+            route.fulfill(response=resp, json=p)
+        pg.route("**/api/grabar/plan", plan)
+        pg.goto(f"{self.base}/?t={self.token}", wait_until="networkidle")
+        pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
+        pg.click("#btnRec")
+        pg.wait_for_selector(".dialog.gr [data-fila='vocab'] .gr-v b", timeout=10000)
+        pg.fill("#grNombre", "reunión semanal")  # un nombre sin nada útil: solo cuentan los asistentes
+        fila = ".dialog.gr [data-fila='vocab'] .gr-nombres"
+        pg.wait_for_function(f"document.querySelector(\"{fila}\")?.textContent === "
+                             "'Con los nombres de la reunión: Ana Pérez, Luis Gómez, Marta Ruiz'", timeout=10000)
+        self.assertTrue(pg.is_visible(fila))
+        self.assertTrue(pg.is_visible(".dialog.gr [data-fila='vocab']"))
+        # quitas los asistentes: la línea vuelve a ser solo la del vocabulario
+        pg.click("[data-gr-sin-asist]")
+        pg.wait_for_selector(fila, state="detached", timeout=10000)
+        self.assertNotIn("nombres de la reunión", pg.inner_text(".dialog.gr [data-fila='vocab']"))
+        pg.keyboard.press("Escape")
+        # si no caben todos, dice cuántos se quedan fuera
+        fuera.append(1)
+        pg.click("#btnRec")
+        pg.fill("#grNombre", "reunión semanal")
+        pg.wait_for_function(f"document.querySelector(\"{fila}\")?.textContent === "
+                             "'Con los nombres de la reunión: Ana Pérez · otros 2 no caben'", timeout=10000)
+        pg.keyboard.press("Escape")
+        err, red = self.limpiar(errores, red)
+        self.assertEqual(err, [], (err, red))
+
     def test_reunion_de_la_raiz_con_un_nombre_anterior_sigue_con_su_lista(self):
         """El proyecto de las listas de la raíz se llama como su carpeta («Chuleta» aquí);
         una reunión de la raíz guardada con otro de sus nombres («Tenca», con 4553b9c, o «Notas») sigue con su lista en
