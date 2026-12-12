@@ -324,6 +324,51 @@ class LlaveroTransitorioAjustesTests(ConLlaveroFalso):
         s.update(lambda x: x.__setitem__("tema", "oscuro"))  # otro cambio no las vuelve a perder
         self.assertEqual(self.recargar()["extra_keys"], ["gsk_otra", "gsk_tercera", "gsk_cuarta"])
 
+    def test_vaciar_la_que_no_se_pudo_leer_la_borra(self):
+        """Arranque con el Llavero sin contestar: la API key queda "" en memoria y, mientras no se toque, se conserva
+        la de disco. Vaciarla («clear_key») tambien es tocarla, aunque en memoria ya fuera "": al recargar ya no esta,
+        con el Llavero de vuelta o sin el. Un cambio de otra cosa, en cambio, la sigue conservando."""
+        original = leer(self.p)
+        for vuelve in (True, False):
+            with self.subTest(vuelve=vuelve):
+                with open(self.p, "wb") as f:
+                    f.write(original)
+                mac_secretos.olvidar()
+                self.llavero.falla = RuntimeError("errSecAuthFailed")
+                s = ajustes.Store(self.p, DEF)
+                if vuelve:
+                    self.llavero.falla = None
+                s.update(lambda x: x.__setitem__("tema", "oscuro"))  # sin tocarla: se conserva
+                self.assertEqual(self.en_disco()["api_key"], self.disco["api_key"])
+                s.update(lambda x: x["cloud"].__setitem__("api_key", ""))  # lo que hace «clear_key»
+                self.assertEqual(self.en_disco()["api_key"], "")
+                s.update(lambda x: x.__setitem__("tema", "claro"))  # y no vuelve con el siguiente cambio
+                self.assertEqual(self.en_disco()["api_key"], "")
+                self.assertEqual(s.sin_guardar, {})
+                c = self.recargar()
+                self.assertEqual((c["api_key"], c["extra_keys"]), ("", ["gsk_otra"]))
+
+    def test_pegada_con_el_llavero_caido_se_guarda_cuando_vuelve(self):
+        """Pegada con el Llavero sin contestar desde el arranque: cuenta como tocada tambien en los cambios siguientes,
+        asi que, cuando el Llavero vuelve, el siguiente guardado la cifra (no vuelve a escribir la del arranque)."""
+        self.llavero.falla = RuntimeError("errSecAuthFailed")
+        s = ajustes.Store(self.p, DEF)
+        s.update(lambda x: x["cloud"].__setitem__("api_key", "gsk_NUEVA"))
+        s.update(lambda x: x.__setitem__("tema", "oscuro"))
+        self.assertEqual(self.en_disco()["api_key"], self.disco["api_key"])
+        self.llavero.falla = None
+        s.update(lambda x: x.__setitem__("tema", "claro"))
+        self.assertEqual(s.sin_guardar, {})
+        self.assertEqual(self.recargar()["api_key"], "gsk_NUEVA")
+
+    def test_vaciar_con_update_de_varias_claves_tambien(self):
+        """Lo mismo si se escribe con dict.update (no pasa por __setitem__ del diccionario)."""
+        self.llavero.falla = RuntimeError("errSecAuthFailed")
+        s = ajustes.Store(self.p, DEF)
+        self.llavero.falla = None
+        s.update(lambda x: x["cloud"].update(api_key="", provider="groq"))
+        self.assertEqual(self.recargar()["api_key"], "")
+
     def test_windows_y_lo_ilegible_siguen_igual(self):
         """Un error que no es del Llavero (DPAPI, otra clave): "" como siempre, nada que conservar."""
         self.assertFalse(common.secreto_no_disponible(OSError("DPAPI: CryptUnprotectData fallo (13)")))

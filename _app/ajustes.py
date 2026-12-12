@@ -201,19 +201,36 @@ class Store:
 
     def update(self, fn, rev=False):
         with self.lock:
-            fn(self.data)
+            # un texto que no se pudo leer al arrancar vale "" en memoria, igual que si se vacia a mano: mientras corre
+            # fn va marcado (_SinTocar) y, si al acabar ya no lo esta, fn lo ha escrito (tambien con "")
+            marcas = []
+            for keys in self._cifrados:
+                d = _padre(self.data, keys)
+                if isinstance(d, dict) and isinstance(d.get(keys[-1]), str):
+                    d[keys[-1]] = _SinTocar(d[keys[-1]])
+                    marcas.append(keys)
+            tocados = set()
+            try:
+                fn(self.data)
+            finally:
+                for keys in marcas:
+                    d = _padre(self.data, keys)
+                    if isinstance(d, dict) and type(d.get(keys[-1])) is _SinTocar:
+                        d[keys[-1]] = str(d[keys[-1]])
+                    else:
+                        tocados.add(keys)
+            for keys in tocados:  # cambiado en Ajustes: manda lo nuevo, tambien en los siguientes cambios
+                self._cifrados.pop(keys, None)
             if rev:
                 self.rev += 1
             out = copy.deepcopy(self.data)
             for keys in self.SECRETS:
-                d = out
-                for k in keys[:-1]:
-                    d = d.get(k) if isinstance(d, dict) else None
+                d = _padre(out, keys)
                 if not isinstance(d, dict):
                     continue
                 valor, guardado = d.get(keys[-1]), self._cifrados.get(keys)
                 ilegibles = []
-                if guardado and valor == guardado[1]:
+                if guardado and (keys in marcas or valor == guardado[1]):
                     d[keys[-1]] = copy.deepcopy(guardado[0])  # sin tocar en Ajustes: lo de disco, tal cual
                     continue
                 try:
@@ -267,6 +284,19 @@ class Store:
                                  for k in sorted(self.sin_guardar)))
         return (f"No se ha podido guardar {' ni '.join(que)} en el Llavero de macOS: se conserva lo de antes. Vuelve "
                 f"a guardarlo cuando macOS deje a {APP_NAME} usar el Llavero (si lo pregunta, «Permitir siempre»).")
+
+
+class _SinTocar(str):
+    """Store.update: un secreto que no se pudo leer al arrancar, mientras corre la funcion que cambia los ajustes. Se
+    comporta como su texto; si al acabar ya no es de esta clase, alguien lo ha escrito."""
+
+
+def _padre(data, keys):
+    """El diccionario que guarda keys[-1] (None si en el camino falta algo o no es un diccionario)."""
+    d = data
+    for k in keys[:-1]:
+        d = d.get(k) if isinstance(d, dict) else None
+    return d
 
 
 def _legible(cifrada):
