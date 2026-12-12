@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Aprender de tus correcciones (ítem 17, 09/11/2026): aprender.py (qué vale la pena proponer, reglas seguras, aplicar y
+"""Aprender de tus correcciones (09/11/2026): aprender.py (qué vale la pena proponer, reglas seguras, aplicar y
 deshacer sin tocar lo que no es suyo, añadir a una lista sin cambiarle la codificación ni el estilo) y su parte del
 servidor (la regla al terminar una transcripción, solo en su proyecto y en frases que nadie ha tocado; /api/aprender y
 compañía; el ajuste «aprendido» al renombrar un proyecto y al rescatar un settings.json roto). Los nombres son

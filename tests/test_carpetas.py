@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Carpeta principal por proyecto o workstream y una carpeta por reunion (B1b del rediseño; backlog 11a′ y
-11b): donde se graba (la regla, rec_folder_origin), la carpeta «AAAA-MM-DD Nombre» que crea rec_start, como la
+"""Carpeta principal por proyecto o workstream y una carpeta por reunion:
+donde se graba (la regla, rec_folder_origin), la carpeta «AAAA-MM-DD Nombre» que crea rec_start, como la
 reconoce la app (meeting_dir_matches, own_meeting_dir, scan), mover y renombrar con su carpeta (o todo o nada) y que lo
 grabado antes se queda donde esta. Con dobles: sin grabadora, sin red, sin Windows."""
 import json
@@ -103,7 +103,7 @@ class CarpetaPrincipalTests(TempTree):
               "workstream_folders": {"Alfa/Vocabulario/Infra.txt": "Alfa/Infra"}}
         self.assertEqual(server.rec_folder_origin(self.infra, st), ("Alfa/Infra", "workstream"))
         self.assertEqual(server.rec_folder_origin(self.alfa, st), ("Alfa/Reuniones", "proyecto"))
-        # con tema, la carpeta del proyecto gana a la fija del perfil (B1b); sin tema, la del perfil
+        # con tema, la carpeta del proyecto gana a la fija del perfil; sin tema, la del perfil
         self.assertEqual(server.rec_folder_origin(dict(self.alfa, project="Gamma", id="x"), st)[1], "carpeta_proyecto")
         self.assertEqual(server.rec_folder_origin(None, st), ("Fija", "perfil"))
         self.assertEqual(server.rec_folder_origin(None, {"rec_folder": "Otra"}), ("Otra", "ultimo"))
@@ -953,7 +953,7 @@ class MoverConSuCarpetaTests(TempTree):
     def test_mientras_se_resume_no_se_mueve(self):
         self.a.jobs.list.append(types.SimpleNamespace(path=self.rel, kind="summary", status="running"))
         with mock.patch.object(server, "log"):
-            r = self.a.move({"path": self.rel, "folder": "Beta"})  # se apunta: se mueve al terminar (B1c)
+            r = self.a.move({"path": self.rel, "folder": "Beta"})  # se apunta: se mueve al terminar
         self.assertEqual((r["path"], r["pendiente"]["folder"]), (self.rel, "Beta"))
         self.assertTrue(os.path.isfile(server.safe(self.rel)))
         with self.assertRaises(server.ApiError) as cm:

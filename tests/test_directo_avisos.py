@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Avisos de la franja del directo (rediseño B6, puntos 1-3):
+"""Avisos de la franja del directo:
 
 1. Fuente callada (directo_avisos.Callada): el micro o el ordenador sin sonido más de un minuto, pero no por los
    silencios normales de una reunión (escuchar callado, la sala de espera, una reunión presencial, presentar tú).

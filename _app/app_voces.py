@@ -530,7 +530,7 @@ class Voces:
 
     def _voices_lock(self):
         """Quien corrige los hablantes de una reunion desde la interfaz coge el candado de las notas: mientras la
-        reunion se mueve (B1c, _move_now) espera y, al soltarlo, alias_of ya da su ruta nueva. Sin el, la correccion
+        reunion se mueve (_move_now) espera y, al soltarlo, alias_of ya da su ruta nueva. Sin el, la correccion
         se escribia en la ruta vieja y se perdia. Y el del sidecar
         (voices.SIDECAR_LOCK): lo identificado por bloques mientras se graba no lo pisa entre leerlo y
         escribirlo."""
@@ -626,7 +626,7 @@ class Voces:
         if path and not h:
             safe(path, "reunion")  # como siempre: una reunion que ya no existe se dice
         if path and h:
-            with self._voices_lock():  # si la reunion se esta moviendo (B1c), espera y lee la de la ruta nueva
+            with self._voices_lock():  # si la reunion se esta moviendo de carpeta, espera y lee la de la ruta nueva
                 abs_path = safe(alias_of(path), "reunion")
                 side = self._speaker_check(abs_path, h, b.get("creado"))  # antes de crear a nadie
             if b.get("recordar") and side.get("creado") and not b.get("creado"):  # guardar una huella: solo de la
@@ -866,7 +866,7 @@ class Voces:
         if pid and not v.find(pid):
             raise ApiError("Esa persona ya no existe.")
         uid = (v.user() or {}).get("id")
-        with self._voices_lock():  # si la reunion se esta moviendo (B1c), espera y lee la de la ruta nueva
+        with self._voices_lock():  # si la reunion se esta moviendo de carpeta, espera y lee la de la ruta nueva
             abs_path = safe(alias_of(b.get("path")), "reunion")
             before = (self._speaker_check(abs_path, h, b.get("creado"))["hablantes"][h]).get("persona")
         abs_path, out = self._speaker_update(abs_path, h, lambda info, d: voices.assign(d, h, pid, uid),
@@ -878,7 +878,7 @@ class Voces:
     def speakers_join(self, b):
         """«Es el mismo que…»: dos hablantes de esta reunion son la misma voz (la app la partio en dos)."""
         h, con, v = b.get("h"), b.get("con"), self.jobs.voices
-        with self._voices_lock():  # dentro: si la reunion se acaba de mover (B1c), su ruta nueva
+        with self._voices_lock():  # dentro: si la reunion se acaba de mover de carpeta, su ruta nueva
             abs_path = safe(alias_of(b.get("path")), "reunion")
             data = self._speaker_check(abs_path, h, b.get("creado"))
             if not con or con == h or con not in (data.get("hablantes") or {}):

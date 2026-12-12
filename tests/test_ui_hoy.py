@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Hoy (rediseño B7) en un navegador real (Playwright + Chromium), con la app de verdad.
+"""Hoy en un navegador real (Playwright + Chromium), con la app de verdad.
 
 - Biblioteca vacía: «Graba tu primera reunión» con las tres formas de grabar y la de subir un audio; sin Outlook, la
   agenda dice por qué en una línea y la pantalla funciona igual.

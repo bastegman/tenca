@@ -95,7 +95,7 @@ class Textos:
 
     def restore_transcript(self, b):
         """«Restaurar el original». Como save_transcript, con el candado que coge _move_now: si la reunion se esta
-        moviendo (B1c), espera y restaura en la ruta nueva; si no, dejaba el original en la carpeta vieja, borraba la
+        moviendo, espera y restaura en la ruta nueva; si no, dejaba el original en la carpeta vieja, borraba la
         copia y respondia «ok»."""
         with self._tx_save_lock:
             return self._restore_transcript(dict(b, path=alias_of(b.get("path"))))

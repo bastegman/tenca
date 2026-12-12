@@ -177,7 +177,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         nota = "document.querySelector('#sInicioWinNota').textContent.includes('solo con la app instalada')"
         pg.wait_for_function(nota, timeout=10000)
         self.assertTrue(pg.evaluate("document.querySelector('#sInicioWin').disabled"))
-        # Ajustes abre en «Al grabar», con el plan del servidor arriba (rediseño B2, 07/11/2026)
+        # Ajustes abre en «Al grabar», con el plan del servidor arriba
         pg.wait_for_selector(".aj-nav [data-sec='algrabar'].on", timeout=5000)
         pg.wait_for_selector("#agFilas .gr-fila[data-fila='carpeta']", timeout=10000)
         self.assertIn("Así se graba ahora", pg.text_content("[data-secc='algrabar']"))
@@ -338,7 +338,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         # (con setConfig: si no, el siguiente Ajustes ve otro config_rev y se repinta solo, como con otra ventana)
         pg.evaluate("n => api('/api/settings', {threads: n}).then(setConfig)", hilos)
         pg.keyboard.press("Escape")
-        # ⚙ abre en «Al grabar» (rediseño B2); volver de un subdiálogo (openSettings sin sección), en la última vista
+        # ⚙ abre en «Al grabar»; volver de un subdiálogo (openSettings sin sección), en la última vista
         pg.click("#btnSettings")
         pg.wait_for_selector("#modal:not(.hidden) .aj-nav [data-sec='algrabar'].on", timeout=5000)
         pg.click(".aj-nav [data-sec='avanzado']")
@@ -356,7 +356,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [])
 
     def test_tarjeta_de_grabar(self):
-        """La tarjeta «Así se va a grabar» (rediseño B1, 07/11/2026): cabe en 900×600, cada línea dice de dónde sale,
+        """La tarjeta «Así se va a grabar»: cabe en 900×600, cada línea dice de dónde sale,
         la reunión que llega tarde no pisa lo que has escrito, «Usarlo en» guarda para el proyecto y
         «Empezar a grabar» manda a /api/rec/start exactamente el plan que se ve."""
         pg, errores, red = self.pagina()
@@ -414,7 +414,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.select_option("[data-panel='idioma'] select", "pt")
         pg.wait_for_function("document.querySelector('[data-fila=idioma] .gr-origen').classList.contains('cambiado')",
                              timeout=5000)
-        # con un idioma fijo, la nota de que lo que se diga en otro se traduce a este (ítem 12)
+        # con un idioma fijo, la nota de que lo que se diga en otro se traduce a este
         pg.wait_for_selector("[data-fila='idioma'] .gr-nota", timeout=5000)
         self.assertIn("lo que se diga en otro se traduce a este", pg.inner_text("[data-fila='idioma'] .gr-nota"))
         pg.check("input[name='grAlc_idioma'][value='proyecto']")
@@ -438,7 +438,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [])
 
     def test_ajustes_ocultar_al_compartir(self):
-        """«Al compartir pantalla» en Ajustes › Calendario y Teams (ítem 18). Aquí no hay ventana propia (el
+        """«Al compartir pantalla» en Ajustes › Calendario y Teams. Aquí no hay ventana propia (el
         servidor va con --no-browser): el interruptor sale apagado y dice por qué. Con un servidor que sí puede
         (respuesta simulada), marcarlo lo aplica al momento y dice «Guardado ✓» a su lado."""
         pg, errores, red = self.pagina()
@@ -481,7 +481,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [])
 
     def test_ajustes_al_grabar_y_proyectos(self):
-        """Ajustes (rediseño B2, 07/11/2026): abre en «Al grabar» con el plan del servidor arriba, que cambia con lo
+        """Ajustes: abre en «Al grabar» con el plan del servidor arriba, que cambia con lo
         que se elige (y se guarda al momento); «Proyectos» guarda el idioma de un proyecto en su
         fila y lo dice como suyo;
         «Calendario y Teams» dice el estado de Teams en una frase."""
@@ -1309,7 +1309,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertEqual(red, [], red)
 
     def test_tarjeta_con_listas_de_una_carpeta_conectada(self):
-        """Rama vocab-carpeta (B2b): si existe vocabConectar (perfil.js de esa rama), la tarjeta ofrece «Usar las
+        """Vocabulario desde una carpeta: si existe vocabConectar (perfil.js de esa rama), la tarjeta ofrece «Usar las
         listas de una carpeta…» en Proyecto y en el panel del vocabulario; elegirla no cambia el proyecto y, al volver,
         la tarjeta sigue con lo escrito. Aquí vocabConectar es de prueba, con su firma: vocabConectar(after)."""
         pg, errores, red = self.pagina()
@@ -1406,7 +1406,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         return json.load(urllib.request.urlopen(req, timeout=10))
 
     def test_vocabulario_desde_una_carpeta_conectada(self):
-        """Ajustes › Proyectos, Listas de vocabulario (B2b): la carpeta conectada sale con sus listas y lo que se
+        """Ajustes › Proyectos, Listas de vocabulario: la carpeta conectada sale con sus listas y lo que se
         salta; sus workstreams, con «carpeta conectada»; «quitar» la quita sin borrar nada. La conexión va por la API:
         el selector de carpetas de Windows no se puede pulsar desde aquí."""
         listas = os.path.join(self.tmp, "Listas de prueba")

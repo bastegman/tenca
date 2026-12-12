@@ -1,4 +1,4 @@
-/* Grabar: la tarjeta «Así se va a grabar» (rediseño B1, 07/11/2026). Sustituye al formulario de 15 controles.
+/* Grabar: la tarjeta «Así se va a grabar» (07/11/2026). Sustituye al formulario de 15 controles.
    Lo que enseña sale de POST /api/grabar/plan, el mismo cálculo que usan Ctrl+Alt+R y el aviso de Teams, y
    «Empezar a grabar» manda a /api/rec/start el cuerpo exacto que se está viendo (plan.rec): lo que se ve es lo que se
    usa. Cada línea dice de dónde sale (esta reunión, el workstream, el proyecto o Ajustes) y «Cambiar» pregunta para

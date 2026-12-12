@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Aprender de tus correcciones (ítem 17 del backlog, 09/11/2026; otras apps de notas de reuniones ya recuerdan
+"""Aprender de tus correcciones (09/11/2026; otras apps de notas de reuniones ya recuerdan
 las sustituciones).
 
 Al corregir una transcripción, Tenca guarda lo que escribió Whisper (DATA_DIR/originales). Comparando las dos versiones

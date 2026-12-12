@@ -1,4 +1,4 @@
-/* Aprender de tus correcciones (ítem 17, 09/11/2026; aprender.py en el servidor).
+/* Aprender de tus correcciones (09/11/2026; aprender.py en el servidor).
    1. Al terminar de corregir una transcripción («Listo», o al volver a abrirla), encima del texto: «¿Añadir «Orvalia» al
       vocabulario de Finanzas?». Sin ventanas ni foco robado: se contesta cuando se quiera, o «Ahora no».
    2. Con «Añadir», el término va al final de la lista elegida (la de la reunión por defecto; también en una carpeta

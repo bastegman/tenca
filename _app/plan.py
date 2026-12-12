@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Plan de grabación: lo que se va a usar al grabar y de dónde sale cada valor (rediseño B1, 07/11/2026).
+"""Plan de grabación: lo que se va a usar al grabar y de dónde sale cada valor (la tarjeta «Así se va a grabar»).
 
 Un solo cálculo para la tarjeta de Grabar, Ctrl+Alt+R, el aviso flotante de Teams, Inicio y Ajustes › Al grabar
 (POST /api/grabar/plan). Antes, la regla estaba escrita dos veces (perfil.js para el diálogo y rec_toggle para el

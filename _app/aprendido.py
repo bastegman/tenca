@@ -17,7 +17,7 @@ from listas import VOCAB_MAX_BYTES, _is_app_name, find_vocab, md_props, read_voc
 from rutas import CLOUD_ONLY, rel_of, safe
 
 
-# (aprender.py, item 17, 09/11/2026). En los ajustes ("aprendido"): las reglas que aceptaste, {"de", "a",
+# (aprender.py, 09/11/2026). En los ajustes ("aprendido"): las reglas que aceptaste, {"de", "a",
 # "proyecto", "at"}, que se aplican al terminar cada transcripcion de ese proyecto ("" = las reuniones sin proyecto), y
 # lo que dijiste que no ("no": terminos; "no_reglas": [de, a], en aprender.normal). Lo que Tenca cambio en cada reunion
 # va en su copia del original (originales/<md5>/aprendido.json): se mueve, se restaura y se borra con ella.

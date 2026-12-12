@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""El fallo S6 en un navegador real (Playwright + Chromium): una reunion en la que el micro marco como «Tú»
+"""Un «Tú» equivocado en un navegador real (Playwright + Chromium): una reunion en la que el micro marco como «Tú»
 a otra persona; clic en «Tú», escribir «Ana», Guardar → la etiqueta dice «Ana» y la persona del usuario no cambia.
 Tambien «No soy yo» y «Copiar texto» con hablantes. Se salta sin Playwright (la CI lo instala en `ui-smoke.yml`)."""
 import json
@@ -277,7 +277,7 @@ class VocesEnNavegadorTests(unittest.TestCase):
         return nombre + ".wav"
 
     def test_quien_habla_embebido(self):
-        """B8 (embebido, sin abrir otra ventana): «Ponles nombre» lleva al bloque «Quién habla»
+        """Quién habla en la página, sin abrir otra ventana: «Ponles nombre» lleva al bloque «Quién habla»
         de la página, con todas las voces por tiempo hablado, los asistentes de la cita como sugerencia, «Recordar»
         solo con consentimiento y «Son la misma persona» con varias a la vez. Escape
         cierra el globo de una etiqueta."""

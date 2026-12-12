@@ -261,7 +261,7 @@ class Grabar:
     @classmethod
     def _carpeta_reunion(cls, st, plantilla=False, cuando=None):
         """La carpeta «AAAA-MM-DD Nombre» que creará rec_start dentro de la base, o None. Con la rama de carpetas
-        (B1b): su meeting_dir_preview, con el nombre como lo limpia rec_start (rec_destino hace lo mismo). Sin ella,
+        (si está): su meeting_dir_preview, con el nombre como lo limpia rec_start (rec_destino hace lo mismo). Sin ella,
         None: la grabación va en la base. plantilla (Ajustes › Al grabar, sin reunión): sin nombre, el patrón y no
         «AAAA-MM-DD HH-MM» de ahora, que cambiaría cada minuto."""
         previa = globals().get("meeting_dir_preview")
