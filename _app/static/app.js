@@ -3449,8 +3449,9 @@ const TXT_MAC = [
   [/las apps de Windows/g, 'las apps del Mac'], [/al iniciar Windows/g, 'al iniciar sesión en el Mac'],
   [/instalada en Windows/g, 'instalada'], [/ o en Windows\?/g, ' o en el Mac?'], [/INSTALAR\.bat/g, 'la instalación'],
   [/el acceso directo del escritorio/g, 'su icono'], [/con el acceso directo\b/g, 'con su icono'],
-  // todos masculinos: «el Mac», «al Mac», «un Mac»; con \p{L} (bandera u), «señal PC» no es «al PC»
-  [/(?<![\p{L}\p{N}_])(este|Este|del|Del|el|El|al|Al|otro|Otro|un|Un|Tu|tu) PC(?![\p{L}\p{N}_])/gu, '$1 Mac'],
+  // todos masculinos: «el Mac», «al Mac», «un Mac»; con \p{L} (bandera u), «señal PC» no es «al PC». Lo de delante
+  // va capturado y no con lookbehind, que un WebKit anterior a Safari 16.4 no entiende (y tumbaría todo este fichero)
+  [/(^|[^\p{L}\p{N}_])(este|Este|del|Del|el|El|al|Al|otro|Otro|un|Un|Tu|tu) PC(?![\p{L}\p{N}_])/gu, '$1$2 Mac'],
   // la carpeta de datos (common.ruta_datos en el servidor) y cómo se cifran las huellas (mac_secretos: el Llavero)
   [/%LOCALAPPDATA%\\AudiosApp((?:\\[^\s\\<]+)*)/g, (m, resto) => MAC_DATOS + resto.replace(/\\/g, '/')],
   [/cifrado con (la|tu) cuenta de Windows/g, 'cifrado con una clave del Llavero de este Mac'],
