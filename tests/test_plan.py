@@ -4,6 +4,7 @@ Ctrl+Alt+R y el aviso flotante. Capas (esta reunión › workstream › proyecto
 proyecto por la misma reunión grabada antes (D2), «Usarlo en» (D1) y la prueba de paridad: Ctrl+Alt+R graba con
 exactamente lo que enseña la tarjeta para la misma reunión."""
 import os
+import sys
 import threading
 import types
 import unittest
@@ -12,6 +13,18 @@ from unittest import mock
 from support import TempTree, bare_jobs, server, codigo_del_servidor  # noqa: F401  (support prepara sys.path)
 import plan  # noqa: E402
 from test_perfil import FakeRec, settings_store  # noqa: E402
+
+
+# cómo escribe una carpeta este sistema (antes de fijarla abajo): «/» en Mac, «\» en Windows
+SEP_DEL_SISTEMA = getattr(plan, "SEP", None)
+
+
+def setUpModule():
+    # las rutas que se esperan aquí son las de Windows, también al correr en un Mac (el Mac va en RutaMacTests)
+    p = mock.patch.object(plan, "SEP", "\\", create=True)
+    p.start()
+    unittest.addModuleCleanup(p.stop)
+
 
 LISTAS = [{"id": "Alfa/Vocabulario/General.txt", "project": "Alfa", "name": "General", "n": 41},
           {"id": "Alfa/Vocabulario/Infra.txt", "project": "Alfa", "name": "Infra", "n": 28},
@@ -233,6 +246,22 @@ class HistorialTests(unittest.TestCase):
         self.assertEqual(plan.ruta_txt(""), "Tenca\\")
         self.assertEqual(plan.ruta_txt(":x"), "Carpeta vinculada\\")
         self.assertEqual(plan.idioma_txt("auto"), "Detectar el idioma")
+
+
+class RutaMacTests(unittest.TestCase):
+    """En un Mac la ruta de la tarjeta de grabar (y de los avisos) va con «/», como en el Finder; en Windows, con
+    la barra invertida."""
+
+    def test_el_separador_del_sistema(self):
+        self.assertEqual(SEP_DEL_SISTEMA, "/" if sys.platform == "darwin" else "\\")
+
+    def test_en_mac_con_barras(self):
+        with mock.patch.object(plan, "SEP", "/", create=True):
+            self.assertEqual(plan.ruta_txt(""), "Tenca/")
+            self.assertEqual(plan.ruta_txt("Alfa\\Reuniones/2026-12-09 01-16"),
+                             "Tenca/Alfa/Reuniones/2026-12-09 01-16/")
+            self.assertEqual(plan.ruta_txt(":abc/Actas", {"abc": "Alfa en iCloud"}), "Alfa en iCloud/Actas/")
+            self.assertEqual(plan.ruta_txt("Alfa", raiz="Chuleta"), "Chuleta/Alfa/")
 
 
 # ----------------------------------------------------------------------------- el servidor

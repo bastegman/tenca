@@ -15,7 +15,15 @@ import unittest
 from unittest import mock
 
 from support import TempTree, bare_jobs, server, srt_text  # noqa: F401  (support prepara sys.path)
+import plan  # noqa: E402
 from test_carpetas import TODAY, make_app, rec
+
+
+def setUpModule():
+    # las rutas que se esperan aquí son las de Windows (plan.SEP «\\»), también al correr en un Mac
+    p = mock.patch.object(plan, "SEP", "\\")
+    p.start()
+    unittest.addModuleCleanup(p.stop)
 
 
 def quiet():

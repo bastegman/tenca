@@ -35,6 +35,7 @@ ACTIVO = os.environ.get("CHULETA_E2E_CARPETAS") == "1"
 FAKE = os.path.join(REPO, "tests", "fake_soundcard")
 NOMBRE = "Comité de seguimiento"
 GRABAR_S = 33  # más de 30 s: con el directo en la nube, así hay repaso final
+BARRA = "/" if sys.platform == "darwin" else "\\"  # la ruta de una carpeta en la interfaz (plan.SEP del servidor)
 
 
 @unittest.skipUnless(ACTIVO, "E2E pesado: solo con CHULETA_E2E_CARPETAS=1 (ui-smoke.yml)")
@@ -149,7 +150,7 @@ class CarpetaEnDirectoE2E(unittest.TestCase):
         pg.evaluate("async p => { await refreshTree(true); go('a', p); }", rel)
         pg.wait_for_selector(".live-hero .dest-line", timeout=20000)
         # la raíz por su nombre en el disco: esta carpeta se llama «Chuleta» (instalada encima), aunque la app sea Tenca
-        self.assertIn(f"Chuleta\\Alfa\\{hoy} {NOMBRE}\\", pg.inner_text(".live-hero .dest-line"))
+        self.assertIn(f"Chuleta{BARRA}Alfa{BARRA}{hoy} {NOMBRE}{BARRA}", pg.inner_text(".live-hero .dest-line"))
         self.foto("1-se-guarda-en")
         # 2. «Cambiar» → Beta, en pleno directo
         pg.click(".live-hero [data-dest-act='cambiar']")
@@ -159,7 +160,7 @@ class CarpetaEnDirectoE2E(unittest.TestCase):
         pg.wait_for_selector(".live-hero .dest-line.pend", timeout=15000)
         linea = pg.inner_text(".live-hero .dest-line.pend")
         self.assertIn("Se moverá a", linea)
-        self.assertIn(f"Chuleta\\Beta\\{hoy} {NOMBRE}\\", linea)
+        self.assertIn(f"Chuleta{BARRA}Beta{BARRA}{hoy} {NOMBRE}{BARRA}", linea)
         self.foto("3-se-movera")
         m = self.api("/api/jobs")["movimientos"]
         self.assertEqual(m["pendientes"][rel]["folder"], "Beta")

@@ -12,8 +12,16 @@ from unittest import mock
 
 from support import (TempTree, bare_jobs, patched_paths,  # noqa: F401  (support prepara sys.path)
                      server, codigo_del_servidor)
+import plan  # noqa: E402
 import salidas  # noqa: E402
 from test_perfil import settings_store  # noqa: E402
+
+
+def setUpModule():
+    # las rutas que se esperan aquí son las de Windows (plan.SEP «\\»), también al correr en un Mac
+    p = mock.patch.object(plan, "SEP", "\\")
+    p.start()
+    unittest.addModuleCleanup(p.stop)
 
 
 class RaizConOtroNombreTests(TempTree):

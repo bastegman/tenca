@@ -18,7 +18,7 @@ la carpeta que decide rec_folder_for (la frontera con la rama de carpetas: aquí
 import re
 from datetime import datetime
 
-from common import APP_NAME, fold
+from common import APP_NAME, MAC, fold
 
 # etiquetas cortas de los idiomas (las largas, con su explicación, están en app.js: LANGS)
 IDIOMAS = {"es-en": "Español + inglés", "": "Detectar el idioma", "auto": "Detectar el idioma", "es": "Solo español",
@@ -38,6 +38,7 @@ CONSERVAR = {"guardar": "No borrar", "3-dias": "A la papelera a los 3 días",
              "15-dias": "A la papelera a los 15 días", "60-dias": "A la papelera a los 60 días",
              "borrar": "A la papelera al terminar (con texto, resumen y las voces nombradas)"}
 CONSERVAR_DE_SERIE = "3-dias"
+SEP = "/" if MAC else "\\"  # una carpeta, como la escribe el sistema: «/» en el Finder, «\\» en el Explorador
 ALCANCES = ("reunion", "proyecto", "workstream", "ajustes")
 # el mismo que server.IDIOMA_RE (engines.IDIOMA_RE, con la mezcla de los tres): si no, la tarjeta de grabar ensenaria
 # «es-en-pt» mientras se graba detectando. Copiado y no importado (plan no depende de engines); test_enganches comprueba
@@ -86,7 +87,7 @@ def ruta_txt(rel, links=None, raiz=None):
     """Cómo se enseña una carpeta interna: «Tenca\\Proyecto Alfa\\Reuniones\\» o, en una vinculada,
     «<su nombre>\\sub\\». `links`: id -> nombre de las vinculadas. `raiz`: cómo se llama de verdad la carpeta de la app
     en el disco (server.root_name(): «Chuleta» en una instalación encima de Chuleta, que no la renombra); sin ella, el
-    nombre de la app."""
+    nombre de la app. En Mac, con «/» (SEP): «Tenca/Proyecto Alfa/Reuniones/»."""
     rel = (rel or "").replace("\\", "/").strip("/")
     if rel.startswith(":"):
         lid, _, rest = rel[1:].partition("/")
@@ -94,7 +95,7 @@ def ruta_txt(rel, links=None, raiz=None):
         parts = [head] + [p for p in rest.split("/") if p]
     else:
         parts = [raiz or APP_NAME] + [p for p in rel.split("/") if p]
-    return "\\".join(parts) + "\\"
+    return SEP.join(parts) + SEP
 
 
 # ----------------------------------------------------------------------------- historial
