@@ -702,6 +702,25 @@ class ServidorPlanTests(TempTree):
             voc = lineas(directo.grabar_plan_api({"vocab": A}))["vocab"]
         self.assertEqual((voc.get("nombres"), voc.get("nombres_fuera")), (["Ana Pérez", "Luis Gómez"], 1))
 
+    def test_a_la_nube_cuenta_su_tope_de_bytes(self):
+        """A la nube el prompt también tiene tope de bytes: con términos y nombres con tildes y símbolos, es el que
+        corta antes que el de tokens, y la tarjeta dice los mismos nombres que llevará el prompt."""
+        import engines
+        terminos = [f"ñandú{i:02d}€€€" for i in range(41)]  # 18 bytes y un token cada uno
+        gente = ["Ana Martín", "Íñigo Núñez", "Begoña Ibáñez", "Jesús Peña", "Ramón Muñoz", "Sofía Güell"]
+        self.write("Alfa/Vocabulario/General.txt", ", ".join(terminos) + "\n")
+        vocab = engines.con_nombres(", ".join(terminos), gente)
+        with mock.patch.object(engines, "count_tokens", lambda t: len(str(t or "").split())):
+            nube = self.app(procesado="api", rec_directo=False, preset="nube", language="es")
+            voc = lineas(nube.grabar_plan_api({"vocab": A, "participantes": ", ".join(gente)}))["vocab"]
+            prompt = engines.build_prompt("", vocab, count=engines.count_tokens,
+                                          max_bytes=engines.CLOUD_PROMPT_BYTES)[0]
+            self.assertLess(engines.count_tokens(engines.partir_nombres(vocab)[0] + ", " + ", ".join(gente)),
+                            engines.PROMPT_TOKENS)  # por tokens cabrían todos
+        self.assertEqual(voc.get("nombres"), [n for n in gente if n in prompt])
+        self.assertTrue(0 < len(voc["nombres"]) < len(gente))
+        self.assertEqual(voc.get("nombres_fuera"), len(gente) - len(voc["nombres"]))
+
     def test_en_directo_solo_los_nombres_que_caben_en_cada_trozo(self):
         """En directo, cada trozo desde el segundo lleva además lo último dicho, y build_prompt quita antes los
         últimos nombres: la tarjeta solo dice los que caben también así (20 términos y 6 asistentes, en la nube)."""

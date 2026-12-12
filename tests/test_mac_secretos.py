@@ -475,6 +475,18 @@ class EnClaroDeAntesTests(ConLlaveroFalso):
         mac_secretos.olvidar()
         self.assertEqual([p["nombre"] for p in voices.Voices(self.v).data["personas"]], ["Ana"])
 
+    def test_voces_ya_cifradas_no_se_reescriben(self):
+        """Abrir un voces.json ya cifrado no lo vuelve a guardar: ni lo reescribe ni pisa su copia .bak (que es la
+        del estado anterior)."""
+        voices.Voices(self.v)  # lo cifra, con su copia
+        antes = (leer(self.v), leer(self.v + ".bak"))
+        for ruta in (self.v, self.v + ".bak"):
+            os.utime(ruta, (1, 1))
+        mac_secretos.olvidar()  # otro arranque
+        self.assertEqual([p["nombre"] for p in voices.Voices(self.v).data["personas"]], ["Ana"])
+        self.assertEqual((leer(self.v), leer(self.v + ".bak")), antes)
+        self.assertEqual([os.stat(r).st_mtime for r in (self.v, self.v + ".bak")], [1, 1])
+
     def test_voces_con_el_llavero_caido_se_deja_y_se_cifra_al_volver(self):
         antes = leer(self.v)
         self.llavero.falla = RuntimeError("errSecInteractionNotAllowed")
