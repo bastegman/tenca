@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -496,6 +497,29 @@ class VincularPorRutaRealTests(TempTree):
         self.rechaza(otra, "ya está dentro")
         self.a.link_add({"path": self.fuera})
         self.rechaza(os.path.join(os.path.dirname(self.fuera), "CLIENTE", "Sub"), "Se solapa")
+
+    @unittest.skipIf(sys.platform == "win32", "en Windows el disco nunca distingue mayúsculas")
+    def test_en_mac_un_disco_que_distingue_mayusculas(self):
+        """En Mac lo dice el volumen (os.pathconf): en un disco formateado «sensible a mayúsculas», «CLIENTE» y
+        «Cliente» son dos carpetas y vincular una no se solapa con la otra. En el del sistema (o si no se puede
+        saber), sin mayúsculas, como hasta ahora."""
+        import app_listas
+        mayus = os.path.join(os.path.dirname(self.fuera), "CLIENTE", "Sub")
+        os.makedirs(mayus, exist_ok=True)  # donde el disco no las distingue, ya existe (es la misma)
+
+        def no_se_sabe(p, n):
+            raise OSError(2, "desconectada")
+        mac = mock.patch.object(app_listas, "sys", types.SimpleNamespace(platform="darwin"))
+        for pathconf, solapa in ((lambda p, n: 1, False), (lambda p, n: 0, True), (no_se_sabe, True)):
+            with self.subTest(solapa=solapa), mac, mock.patch.object(os, "pathconf", pathconf, create=True):
+                server.LINKS.clear()
+                self.a.link_add({"path": self.fuera})
+                if solapa:
+                    self.rechaza(mayus, "Se solapa")
+                else:
+                    self.a.link_add({"path": mayus})
+                self.assertEqual(len(server.LINKS), 1 if solapa else 2)
+        server.LINKS.clear()
 
 
 class NombreDeLaCarpetaTests(unittest.TestCase):

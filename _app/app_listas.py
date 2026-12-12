@@ -19,15 +19,25 @@ from listas import (_list_vocab, _one_per_line, check_perfil, check_vocab_link, 
 from rutas import LINK, LINKS, ROOT, VLINK, VOCAB_LINKS, _inside, in_app_dir, link_id, rel_of, safe
 
 
+_PC_CASE_SENSITIVE = 11  # el de <unistd.h> de macOS: os.pathconf_names no lo trae
+
+
 def _real(p):
-    """La ruta de verdad de `p` para comparar carpetas: enlaces y uniones resueltos, NFC y, en Windows y en Mac (donde
-    el disco no distingue mayúsculas), sin ellas."""
+    """La ruta de verdad de `p` para comparar carpetas: enlaces y uniones resueltos, NFC y, donde el disco no
+    distingue mayúsculas, sin ellas: en Windows siempre; en Mac, salvo en un volumen formateado «sensible a
+    mayúsculas» (lo dice el volumen; si no se puede saber, como el disco del sistema, sin ellas)."""
     try:
         p = os.path.realpath(p)
     except (OSError, ValueError):
         p = os.path.normpath(p)
+    sin = sys.platform == "win32"
+    if sys.platform == "darwin":
+        try:
+            sin = not os.pathconf(p, _PC_CASE_SENSITIVE)
+        except (OSError, ValueError):
+            sin = True
     p = unicodedata.normalize("NFC", os.path.normcase(p))
-    return p.casefold() if sys.platform in ("win32", "darwin") else p
+    return p.casefold() if sin else p
 
 
 class Listas:
