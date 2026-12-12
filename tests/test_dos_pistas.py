@@ -1279,6 +1279,110 @@ def eco_prueba(sr=48000, segundos=6.0):
     return np.stack([tu + eco, ellos], axis=1).astype(np.float32)
 
 
+class BloquesFalsos:
+    """voices._bloque sin sherpa-onnx: dos grupos por bloque que dependen solo de sus muestras (como la diarizacion de
+    verdad, que es determinista)."""
+
+    def __init__(self):
+        self.llamadas = []
+
+    def __call__(self, so, paths, threads, shift, umbral, part, t_off, samples16, cb, cancelled):
+        self.llamadas.append(round(t_off, 2))
+        n = len(part) / voices.SR
+        semilla = int(abs(int(np.asarray(part, np.int64).sum())) % 2 ** 31)
+        base = np.random.default_rng(semilla).standard_normal(voices.DIM).astype(np.float32)
+        a = base / np.linalg.norm(base)
+        mitad = round(n / 2, 3)
+        return [([(t_off, t_off + mitad)], a, mitad), ([(t_off + mitad, t_off + n)], -a, n - mitad)]
+
+
+class PistasPorBloquesTests(Tmp):
+    """Dos pistas mientras se graba (voces_directo: --rejilla y --cache): lo ya diarizado de cada pista no se repite y
+    el resultado es el mismo que sin cache."""
+
+    def setUp(self):
+        super().setUp()
+        self.falsos = BloquesFalsos()
+        for p in (mock.patch.object(voices, "_bloque", self.falsos), mock.patch.object(voices, "_sherpa"),
+                  mock.patch.object(voices, "models_ready", return_value=True),
+                  mock.patch.object(voices, "consolidate", lambda out, *a, **k: out),
+                  mock.patch.object(voices, "BLOQUE_S", 10.0), mock.patch.object(voices, "COLA_MIN_S", 3.0),
+                  mock.patch.object(voices, "PISTA_VOZ_MIN_S", 5.0)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.cache = self.p("bloques")
+        sr, rng = voices.SR, np.random.default_rng(11)
+        n = 60 * sr
+        x = np.zeros((n, 2), np.int16)
+        x[:, 0] = rng.normal(0, 25, n).astype(np.int16)  # el ruido del micro, a unos -62 dB
+        for a, b in ((0, 20), (40, 60)):  # los demás
+            x[a * sr:b * sr, 1] = rng.normal(0, 1600, (b - a) * sr).astype(np.int16)
+        x[20 * sr:40 * sr, 0] = rng.normal(0, 1800, 20 * sr).astype(np.int16)  # tú
+        self.x = x
+        self.mic = micro(bits_de([(20.0, 40.0)], 60.0))
+
+    def dp(self, x, **kw):
+        return voices.diarize_pistas(x, self.mic, self.tmp, **kw)
+
+    def test_lo_hecho_mientras_se_graba_no_se_repite_y_da_lo_mismo(self):
+        sr = voices.SR
+        self.dp(self.x[:30 * sr], rejilla=True, cache=self.cache)  # mientras se graba
+        self.dp(self.x[:50 * sr], rejilla=True, cache=self.cache)
+        self.falsos.llamadas.clear()
+        final = self.dp(self.x, rejilla=True, cache=self.cache)  # al terminar
+        hechos = list(self.falsos.llamadas)
+        self.falsos.llamadas.clear()
+        entera = self.dp(self.x, rejilla=True)  # sin cache: todos los bloques de las dos pistas
+        todos = list(self.falsos.llamadas)
+        self.assertEqual(todos, [0.0, 10.0, 20.0, 30.0, 0.0, 10.0])  # lo que suena (4 bloques) y el micro (2)
+        # lo que suena: sus dos primeros bloques ya estaban hechos; el micro (hablas de 20 a 40 s), entero
+        self.assertEqual(hechos, [20.0, 30.0])
+        self.assertTrue(final["pistas"])
+        self.assertEqual(final["tramos"], entera["tramos"])
+        self.assertEqual(final["hablantes"], entera["hablantes"])
+        self.assertEqual(sorted(final["huellas"]), sorted(entera["huellas"]))
+        for h in entera["huellas"]:  # (lo de la cache pasa por JSON: la ultima cifra puede bailar)
+            np.testing.assert_allclose(final["huellas"][h], entera["huellas"][h], atol=2e-5)
+
+    def test_con_la_cache_de_la_suma_da_lo_mismo(self):
+        # lo que dejaba mientras se grababa la version anterior: los bloques de la suma (sin la linea del micro, el
+        # parcial no iba por pistas); al terminar no se confunden con los de cada pista
+        sr = voices.SR
+        suma = self.x.astype(np.int32).sum(axis=1).clip(-32768, 32767).astype(np.int16)
+        voices.diarize(suma[:30 * sr], self.tmp, rejilla=True, cache=self.cache, consolidar=False)
+        self.assertTrue(os.listdir(self.cache))
+        final = self.dp(self.x, rejilla=True, cache=self.cache)
+        self.falsos.llamadas.clear()
+        entera = self.dp(self.x, rejilla=True)
+        self.assertEqual(final["tramos"], entera["tramos"])
+        self.assertEqual(final["hablantes"], entera["hablantes"])
+
+    def test_sin_rejilla_ni_cache_como_siempre(self):
+        self.dp(self.x)
+        self.assertEqual(self.falsos.llamadas, [0.0, 8.16, 16.32, 24.48, 32.64, 0.0, 6.73, 13.47])  # como antes
+        self.assertFalse(os.path.exists(self.cache))
+
+    def test_main_pasa_rejilla_y_cache(self):
+        wav = dual_wav(self.p("g.wav"), np.repeat(self.x[:, 0] / 32767.0, 3), np.repeat(self.x[:, 1] / 32767.0, 3))
+        niveles = self.p("niveles.json")
+        with open(niveles, "w", encoding="utf-8") as f:
+            json.dump(self.mic, f)
+        visto = {}
+        real = voices.diarize_pistas
+
+        def espia(*a, **k):
+            visto.update(rejilla=k.get("rejilla"), cache=k.get("cache"))
+            return real(*a, **k)
+        with mock.patch.object(voices, "diarize_pistas", espia), mock.patch.object(voices, "ensure_models"), \
+                mock.patch.object(os, "dup2"), mock.patch.object(os, "fdopen"):
+            rc = voices.main(["--diarize", wav, "--out", self.p("p.json"), "--data", self.tmp, "--niveles", niveles,
+                              "--rejilla", "--cache", self.cache, "--hasta", "30"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(visto, {"rejilla": True, "cache": self.cache})
+        self.assertTrue(voices.read_sidecar(self.p("p.json"))["pistas"])
+        self.assertTrue(os.listdir(self.cache))
+
+
 class ExportarTests(Tmp):
     def test_sin_tocar_es_la_suma(self):
         x = eco_prueba()

@@ -1086,7 +1086,7 @@ def nivel_db(x16, tramos):
 
 
 def diarize_pistas(stereo16, micro, data_dir, threads=2, progress=None, cancelled=None, participantes=None,
-                   tmp_micro=None, tmp_demas=None):
+                   tmp_micro=None, tmp_demas=None, rejilla=False, cache=None):
     """«Quién habla» de un WAV en dos pistas (stereo16: (n, 2) int16 16 kHz, p. ej. un memmap; micro: la linea de la
     grabadora). None si no vale (micro_de_grabadora, o PISTA_VOZ_MIN_S): quien llama diariza la suma. Si vale, el
     formato de diarize con, en cada hablante, "pista": "micro" o "sistema":
@@ -1097,7 +1097,9 @@ def diarize_pistas(stereo16, micro, data_dir, threads=2, progress=None, cancelle
         (PISTA_VUELTA), se parece a uno del micro y va por debajo de el es tu voz que vuelve por la llamada y se quita.
         El nivel decide cual es el original (sin el, tu voz y su vuelta se quitaban las dos).
     «Tú» lo decide despues elegir_tu con la linea de la grabadora, entre los grupos del micro (fuera_de_tu): tu grupo
-    coincide con ella y quien este a tu lado casi nada."""
+    coincide con ella y quien este a tu lado casi nada.
+    rejilla, cache: los de diarize, para cada pista (lo juntado de una grabacion que sigue creciendo empieza igual: sus
+    primeros bloques son los mismos y no se vuelven a diarizar)."""
     progress = progress or (lambda **k: None)
     cancelled = cancelled or (lambda: False)
     if not micro_de_grabadora(micro) or stereo16.ndim != 2 or stereo16.shape[1] != 2:
@@ -1119,7 +1121,8 @@ def diarize_pistas(stereo16, micro, data_dir, threads=2, progress=None, cancelle
                                   margen_s=0.25)
     comp_s, mapa_s = compactar(der, suyos, en_disco=tmp_demas)  # tmp_demas: lo borra quien llama
     try:
-        rs = diarize(comp_s, data_dir, threads, prog(0.0, 0.8), cancelled, participantes=participantes)
+        rs = diarize(comp_s, data_dir, threads, prog(0.0, 0.8), cancelled, participantes=participantes,
+                     rejilla=rejilla, cache=cache)
     finally:
         del comp_s
     res_s = dict(rs, tramos=descompactar(rs["tramos"], mapa_s))
@@ -1132,7 +1135,7 @@ def diarize_pistas(stereo16, micro, data_dir, threads=2, progress=None, cancelle
     if voz_mic >= MIN_MATCH_S:
         comp, mapa = compactar(izq, mios, en_disco=tmp_micro)  # tmp_micro: lo borra quien llama
         try:
-            rm = diarize(comp, data_dir, threads, prog(0.8, 0.95), cancelled)
+            rm = diarize(comp, data_dir, threads, prog(0.8, 0.95), cancelled, rejilla=rejilla, cache=cache)
         finally:
             del comp  # suelta el memmap (en Windows, uno mapeado no se puede borrar)
         res_m = dict(rm, tramos=descompactar(rm["tramos"], mapa))
@@ -2385,7 +2388,7 @@ def main(argv=None):
             if a.hasta:  # una grabacion en curso: hasta donde ya esta escrita entera (el final aun puede cambiar)
                 samples = samples[:int(a.hasta * SR)]
             res = diarize_pistas(samples, micro, a.data, a.threads, progress, participantes=a.participantes or None,
-                                 tmp_micro=tmp_micro, tmp_demas=tmp_demas)
+                                 tmp_micro=tmp_micro, tmp_demas=tmp_demas, rejilla=a.rejilla, cache=a.cache)
             if res is None:  # presencial: la suma, sin decodificar otra vez
                 samples = _suma_en_disco(samples, tmp_suma)
         else:
