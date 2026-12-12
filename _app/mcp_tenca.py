@@ -692,15 +692,19 @@ def h_search_meetings(st, lib, args):
         if any(_solo_en_linea(stem + e) for e in (".srt", ".txt")):  # leerla la bajaría de OneDrive
             saltadas += 1
             continue
+        # el resumen y las notas «solo en línea», igual: se busca en lo demás de la reunión y se cuenta como saltada
+        lejos = {k for k in ("_sum", "_md") if a.get(k) and _solo_en_linea(a[k])}
+        if lejos:
+            saltadas += 1
         hits = []
         try:
             if all(t in fold(r["title"]) for t in terms):
                 hits.append({"where": "title", "time": None, "text": r["title"]})
-            for l in _lineas_doc(a.get("_sum"), base):
+            for l in _lineas_doc(a.get("_sum") if "_sum" not in lejos else None, base):
                 if all(t in fold(l) for t in terms) and not l.startswith(("---", "modelo:", "proveedor:",
                                                                          "generado:", "voces")):
                     hits.append({"where": "summary", "time": None, "text": l[:400]})
-            for l in _lineas_notas(r):
+            for l in (_lineas_notas(r) if "_md" not in lejos else []):
                 if all(t in fold(l) for t in terms):
                     hits.append({"where": "notes", "time": None, "text": l[:400]})
             if r["has_transcript"]:
