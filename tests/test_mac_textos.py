@@ -96,6 +96,9 @@ CASOS = [
     ("en el PC de otra persona, en un PC nuevo", "en el Mac de otra persona, en un Mac nuevo"),
     ("Tu PC transcribe las reuniones. No hay resumen con IA y nada sale del PC.",
      "Tu Mac transcribe las reuniones. No hay resumen con IA y nada sale del Mac."),
+    # también a principio de frase (explicar.py, el «qué ha pasado» de un fallo)
+    ("Al PC le ha faltado memoria para terminar.", "Al Mac le ha faltado memoria para terminar."),
+    ("Un PC nuevo. Otro PC. Del PC.", "Un Mac nuevo. Otro Mac. Del Mac."),
     ("A la papelera de Windows", "A la Papelera"),
     ("Se manda a la <b>papelera de Windows</b>. Se puede recuperar desde ahí.",
      "Se manda a la <b>Papelera</b>. Se puede recuperar desde ahí."),
@@ -120,6 +123,7 @@ CASOS = [
 # verdad también en Mac: no se tocan
 IGUALES = ["Solo en Windows", "Lee el título de la ventana de la reunión de Teams en Windows.",
            "el atajo global solo existe en Windows", "Copiar ruta", "un papel PCB", "Nivel PC", "elPC", "los PC",
+           "sin señal PC", "PC del portal PC",
            "Ctrl"]
 
 
