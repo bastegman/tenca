@@ -191,6 +191,9 @@ class PrimeraReunionTests(ArranqueBase):
         self.assertRegex(txt, r"el texto tiene que salir del (PC|Mac)")
         self.assertIn("a Claude solo le llega el texto", txt)
         self.assertIn("el audio y el texto van al servicio que elijas", txt)
+        # la tarjeta de bienvenida de antes (welcomeCard, «Antes de tu primera reunión…») no sale encima ni debajo
+        self.assertEqual(pg.locator(".welcome:not(.arranque)").count(), 0)
+        self.assertNotIn("Antes de tu primera reunión", pg.inner_text("#main"))
         # no bloquea: la reunión se abre y se ve con la tarjeta en Inicio
         self.assertFalse(pg.is_visible("#modal:not(.hidden)"))
         self.captura(pg, "primera_reunion")
@@ -270,6 +273,23 @@ class ConProyectosTests(ArranqueBase):
         pg.wait_for_function("() => !document.documentElement.classList.contains('sin-proy')", timeout=5000)
         pg.wait_for_function("() => /Proyecto/.test(document.querySelector('.db-table thead')?.textContent || '')",
                              timeout=5000)
+        self.sin_errores()
+
+
+class FaltaClaveTests(ArranqueBase):
+    """«Con una API externa» guardado y sin clave: Inicio dice que falta la clave y abre el asistente (welcomeCard)."""
+    AJUSTES = {"procesado": "api"}
+
+    def test_falta_la_clave(self):
+        pg = self.pagina()
+        card = pg.locator(".card.welcome:not(.arranque)")
+        card.wait_for(timeout=5000)
+        txt = card.inner_text()
+        self.assertIn("Falta la clave de la API", txt)
+        self.assertIn("Elegiste «Con una API externa», pero aún no hay clave", txt)
+        self.assertNotIn("Bienvenido", txt)
+        self.assertEqual(card.locator("[data-act='cfg-abrir']").count(), 1)
+        self.assertEqual(pg.locator(".arranque").count(), 0)
         self.sin_errores()
 
 

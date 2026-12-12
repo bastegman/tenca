@@ -86,27 +86,24 @@ function recentCards() {
   }).join('')}</div>`;
 }
 
-/* primer arranque (p. ej. en el PC de otra persona): elegir dónde se procesan las reuniones y grabar la primera.
-   Por defecto, «Solo en este PC»: no se sugiere ningún proveedor de la nube */
+/* Inicio sin reuniones, o con «Con una API externa» y sin clave. Una instalación nueva en la que nadie ha elegido
+   dónde se procesa (local sin procElegido) no llega aquí: la cubre arranqueHtml (configurar.js), que va antes */
 function welcomeCard(all) {
   const key = S.config.procesado === 'api' ? S.config.cloud?.has_key : true;  // sin API no hay nada que conectar
-  const elegir = S.config.procesado === 'local' && !localStorage.getItem('procElegido');  // nadie ha elegido aun
-  if (key && all.length && !elegir) return '';
-  // con el asistente (configurar.js): una frase y un botón; sin él, la lista de antes
-  if (elegir || !key) {
+  if (key && all.length) return '';
+  // sin clave, con el asistente (configurar.js): una frase y un botón; con clave, la lista de antes
+  if (!key) {
     return `<div class="card welcome"><div class="wi">${I.spark}</div><div>
-      <b>${elegir ? `Bienvenido a ${APP_NAME}` : 'Falta la clave de la API'}</b>
-      <div style="margin:4px 0 12px">${elegir ? 'Antes de tu primera reunión, elige dónde se transcriben y se resumen. Son tres pasos y al final lo pruebas todo.'
-    : `Elegiste «Con una API externa», pero aún no hay clave: sin ella no se transcribe nada. Son tres pasos y al final lo pruebas todo.`}</div>
+      <b>Falta la clave de la API</b>
+      <div style="margin:4px 0 12px">Elegiste «Con una API externa», pero aún no hay clave: sin ella no se transcribe nada. Son tres pasos y al final lo pruebas todo.</div>
       <button class="btn sm primary" data-act="cfg-abrir">${I.gear}Configurar ${esc(APP_NAME)}</button>
       ${all.length ? '' : '<div class="help" style="margin-top:10px">¿Ya tienes el audio (del móvil, de WhatsApp…)? Pulsa <b>Subir audio</b>, arriba, o arrástralo aquí.</div>'}</div></div>`;
   }
   return `<div class="card welcome"><div class="wi">${I.spark}</div><div>
     <b>${key ? `Bienvenido a ${APP_NAME}` : 'Falta la clave de la API'}</b>
     <ol>${key ? '' : '<li><b>Pega la clave de tu proveedor</b> en ⚙ Ajustes → Procesado: elegiste «API externa» y sin ella no se transcribe nada. Si prefieres no usar la nube, elige «Solo en este PC».</li>'}
-    ${elegir ? '<li><b>Elige dónde se procesan tus reuniones</b> en ⚙ Ajustes: solo en este PC (como ahora), con tu cuenta de Claude o con una API externa. Las dos últimas resumen con IA y avisan de lo que sale del PC.</li>' : ''}
     ${all.length ? '' : '<li><b>Graba</b> con el botón <b>● Grabar</b> de arriba o con <b>Ctrl+Alt+R</b> desde cualquier programa: graba tu micro y el sonido del ordenador (Teams, Zoom…). Si ya tienes el audio (del móvil, de WhatsApp…), pulsa <b>Subir audio</b> o arrástralo aquí. También puedes guardar en esta carpeta las grabaciones de OBS.</li>'}</ol>
-    ${key && !elegir ? '' : '<button class="btn sm primary" data-act="settings">' + I.gear + 'Abrir Ajustes</button>'}</div></div>`;
+    ${key ? '' : '<button class="btn sm primary" data-act="settings">' + I.gear + 'Abrir Ajustes</button>'}</div></div>`;
 }
 
 /* acciones nuevas (los botones llevan data-act y los recoge este manejador) */
