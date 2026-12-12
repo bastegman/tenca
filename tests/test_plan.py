@@ -723,8 +723,13 @@ class ServidorPlanTests(TempTree):
 
     def test_en_directo_solo_los_nombres_que_caben_en_cada_trozo(self):
         """En directo, cada trozo desde el segundo lleva además lo último dicho, y build_prompt quita antes los
-        últimos nombres: la tarjeta solo dice los que caben también así (20 términos y 6 asistentes, en la nube)."""
+        últimos nombres: la tarjeta solo dice los que caben también así (20 términos y 6 asistentes, en la nube).
+        Con el contador estimado: si otro test ya cargó el tokenizador de un modelo descargado, esos 20 términos
+        ocupan otra cosa y puede que no quepa ningún nombre (la tarjeta lo dice bien, pero el caso no prueba nada)."""
         import engines
+        tok = mock.patch.dict(engines._TOKENIZER, {"t": None})
+        tok.start()
+        self.addCleanup(tok.stop)
         terminos = [f"termino{i} tecnico" for i in range(20)]
         gente = ["Ana Martín", "Luis Fernández", "Carmen Rodríguez", "Jorge Sánchez", "Beatriz Gómez", "Ricardo Ortega"]
         self.write("Alfa/Vocabulario/General.txt", ", ".join(terminos) + "\n")
