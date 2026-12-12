@@ -190,7 +190,8 @@ class AvisoMacTests(unittest.TestCase):
 
     def test_cambiar_pide_la_tarjeta_de_grabar(self):
         """«Cambiar», con un clic de AppKit: POST /api/rec/elegir con el token, sin grabar ni activar la app; el aviso
-        se cierra con «elegir» (la app abre la tarjeta). En «Ya ha empezado «X»» no hay enlace."""
+        se cierra con «elegir» (la app abre la tarjeta). En «Ya ha empezado «X»» no hay enlace, y la prueba que pide
+        un clic en él no pulsa otra cosa: ni «● Grabar» ni nada."""
         p, est = self.abrir("elegir", "--tema", "Alfa · General", "--auto-clic-ms", "1500", "--auto-clic", "elegir")
         e = self.estado(est)
         self.assertEqual((e["sub"], e["enlace"]), ("Alfa · General", "Cambiar"), e)
@@ -200,9 +201,11 @@ class AvisoMacTests(unittest.TestCase):
         self.assertEqual(res.get("tarjeta"), 7, res)
         self.assertEqual([(q["path"], q["body"], q["token"], q["x_audios"]) for q in self.srv.posts],
                          [("/api/rec/elegir", {"origen": "aviso"}, TOKEN, "1")])
-        p, est = self.abrir("siguiente", "--siguiente", "Comité", "--sub", "Ya ha empezado", segundos=2)
+        p, est = self.abrir("siguiente", "--siguiente", "Comité", "--sub", "Ya ha empezado", "--auto-clic-ms", "800",
+                            "--auto-clic", "elegir", segundos=2)
         self.assertEqual(self.estado(est)["enlace"], "")
         self.assertEqual(self.resultado(p)["resultado"], "tiempo")
+        self.assertEqual([q["path"] for q in self.srv.posts], ["/api/rec/elegir"])  # ni grabar ni nada más
 
     def test_sin_enlace_la_linea_de_abajo_se_lee_entera(self):
         """Con «Elegir»/«Cambiar» la línea de abajo empieza con el ancho del proyecto; al grabar, al elegir, con el

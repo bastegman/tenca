@@ -420,8 +420,11 @@ class AvisoMac:
         if a.auto_grabar_ms:
             self.helper.callLater(a.auto_grabar_ms / 1000.0, self.grabar)
         if getattr(a, "auto_clic_ms", 0):
-            vista = {"cerrar": self.cerrar_btn, "elegir": self.cambiar_btn}.get(getattr(a, "auto_clic", ""))
-            self.helper.callLater(a.auto_clic_ms / 1000.0, self.clic, vista or self.boton)
+            # sin esa vista (no hay «Cambiar» en «Ya ha empezado «X»») no hay clic: nunca otro botón en su lugar
+            vista = {"grabar": self.boton, "cerrar": self.cerrar_btn,
+                     "elegir": self.cambiar_btn}.get(getattr(a, "auto_clic", "grabar"))
+            if vista is not None:
+                self.helper.callLater(a.auto_clic_ms / 1000.0, self.clic, vista)
         if a.estado:
             self.helper.callLater(0.4, self.escribir_estado)
         self.app.run()
