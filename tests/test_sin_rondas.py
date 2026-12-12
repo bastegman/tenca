@@ -3,16 +3,16 @@
 rondas de revisión con su fecha ni a quién revisó qué. Esas referencias no dicen nada a quien lee el repo y envejecen
 mal; el comentario tiene que contar qué caso cubre el código o qué fallaba antes.
 
-Busca en los ficheros de texto de _app/ y tests/ (no en los binarios de prueba), también las etiquetas de una lista de
-revisión: «(punto 17)», «(revisión 2, P2-A)», «revision 1, P3», «review del 14/11», «revisión de la integración
-del…»."""
+Busca en los ficheros de texto de _app/, tests/ y .github/workflows/ (no en los binarios de prueba), también las
+etiquetas de una lista de revisión: «(punto 17)», «(revisión 2, P2-A)», «revision 1, P3», «review del 14/11»,
+«revisión de la integración del…»."""
 
 import os
 import re
 import unittest
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXTENSIONES = {".py", ".js", ".css", ".html", ".ps1", ".bat", ".txt", ".json", ".md", ".svg"}
+EXTENSIONES = {".py", ".js", ".css", ".html", ".ps1", ".bat", ".txt", ".json", ".md", ".svg", ".yml"}
 # este test, que lleva las palabras en los patrones
 EXCLUIDOS = {os.path.join("tests", "test_sin_rondas.py")}
 # «ronda del 29/11/2026», «ronda del 29-nov», también partido entre dos líneas de un comentario
@@ -43,7 +43,7 @@ DATOS_DE_PRUEBA = {os.path.join("tests", "test_package.py"): "# revisión 1 (Fa{
 
 
 def ficheros():
-    for base in ("_app", "tests"):
+    for base in ("_app", "tests", os.path.join(".github", "workflows")):
         for raiz, dirs, nombres in os.walk(os.path.join(RAIZ, base)):
             dirs[:] = [d for d in dirs if d != "__pycache__"]
             for n in nombres:
