@@ -313,7 +313,7 @@ function ajCarpetaOpts(sel, heredadaTxt) {
   // secas no decía de qué proyecto era
   const ruta = f => f.path ? perfilCarpetaTxt(f.path, ' › ') : f.name;
   return `<option value="${PERFIL_AUTO}"${sel === PERFIL_AUTO ? ' selected' : ''}>${esc(heredadaTxt)}</option>`
-    + (falta ? `<option value="${esc(sel)}" selected>${esc(perfilCarpetaTxt(sel))} (no se encuentra)</option>` : '')
+    + (falta ? `<option class="usr" value="${esc(sel)}" selected>${esc(perfilCarpetaTxt(sel))} (no se encuentra)</option>` : '')
     + flatFolders().filter(f => fold(f.name) !== 'vocabulario')
       .map(f => `<option value="${esc(f.path)}"${!falta && f.path === sel ? ' selected' : ''}>${esc(ruta(f))}</option>`).join('');
 }
