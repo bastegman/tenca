@@ -10,6 +10,33 @@ nada de ningún proyecto concreto.
 empresa. Entre paréntesis va el número de cada hallazgo, el mismo que citan los commits; el informe de la auditoría no
 está en este repositorio. «Desarrollo y CI» es para quien mantiene el repositorio: no cambia nada en la app instalada.
 
+### Pendientes pequeños: Mac, «Quién habla» en dos pistas, MCP, vincular carpetas y audio AMR (12/12/2026)
+
+- **Mac, textos y rutas:** el aviso de Outlook ya no sale en Mac (allí el calendario de Outlook no se lee); las rutas
+  de la tarjeta de grabar, de Ctrl+Alt+R, de los avisos de mover, del directo y de las carpetas de Ajustes se escriben
+  con «/»; «Este PC», «el PC», «al PC», «un PC»… pasan a «Mac» en la interfaz, pero nunca en lo que escribiste tú
+  (nombres de reuniones, carpetas, ficheros, proyectos, vocabulario, búsquedas, citas del calendario).
+- **Mac, aviso de llamada:** lleva «Cambiar» (o «Elegir» si no hay proyecto), como el de Windows; el texto de abajo ya
+  no se corta al grabar ni con un error.
+- **Mac, Llavero:** vaciar la API key tras un arranque en que el Llavero no contestó ya la borra; los secretos que
+  versiones anteriores dejaron sin cifrar se cifran al abrir (o en el primer guardado si el Llavero no contesta), sin
+  avisos falsos y sin tocar una clave traída de Windows; «Fusionar» con el Llavero sin contestar da un error propio y
+  no deja nada a medias.
+- **Quién habla en dos pistas:** mientras se graba, cada pista se identifica por bloques y al terminar se reaprovecha
+  lo ya identificado (antes se rehacía la reunión entera); con el directo en la nube, el parcial ya sale por pistas,
+  con «Tú». El silencio digital del micro (silenciado) no cuenta como su ruido de fondo.
+- **Tarjeta «Así se va a grabar»:** dice qué nombres de la reunión entran en el vocabulario; en directo, solo los que
+  caben en todos los trozos.
+- **MCP:** la búsqueda no descarga de OneDrive el resumen ni las notas «solo en línea»; un audio de menos de un
+  segundo ya no dura «0:00:00»; la descripción del servidor dice lo mismo que el README.
+- **Vincular una carpeta:** se compara por su ruta de verdad (enlaces, uniones de Windows, mayúsculas según el disco),
+  así que la misma carpeta por otro camino ya no se vincula dos veces.
+- **Subir audio:** las tramas de silencio de un AMR son silencio con cualquier versión de PyAV (con PyAV 19.1 se
+  decodificaban como ruido de confort y un AMR sin voz pasaba por audio).
+- **Desarrollo y CI:** el código del móvil sale de `server.py` a `_app/app_movil.py`; los workflows que se lanzan con
+  cada push ya no se relanzan con una etiqueta nueva; la guarda de comentarios mira también `recorder.py` y los
+  workflows.
+
 ### Pregúntale a tu asistente por tus reuniones: servidor MCP de solo lectura (08/12/2026)
 
 - **Nuevo, y apagado de serie:** Ajustes → Avanzado → «Asistentes de IA (MCP)». Encendido, Claude Desktop, Claude
