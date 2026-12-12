@@ -1,4 +1,4 @@
-/* Hoy (rediseño B7): la pantalla de inicio, qué grabar ahora y qué tienes pendiente.
+/* Hoy: la pantalla de inicio, qué grabar ahora y qué tienes pendiente.
    - Arriba, la reunión de ahora (la ventana de reunión de Teams o la cita de Outlook en curso) con su proyecto y su
      idioma, cambiables, y «Grabar», que empieza ya con el plan del servidor: /api/hoy lo trae calculado con
      plan.py, la misma regla que la tarjeta de Grabar, Ctrl+Alt+R y el aviso de Teams, y al cambiar un chip se pide

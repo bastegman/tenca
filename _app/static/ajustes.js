@@ -1,4 +1,4 @@
-/* Ajustes por lo que hace el usuario (rediseño B2 y B3, 07/11/2026): «Al grabar» abre con «Así se graba ahora una
+/* Ajustes por lo que hace el usuario (07/11/2026): «Al grabar» abre con «Así se graba ahora una
    reunión de [proyecto]», el mismo plan del servidor que la tarjeta de grabar y Ctrl+Alt+R (/api/grabar/plan), con lo
    que se ve (cada cambio se guarda al momento, app.js); debajo, solo las reglas, en una pantalla. «Proyectos» dice la carpeta y el idioma de
    cada proyecto y workstream y si son suyos o heredados. «Calendario y Teams» dice el estado en una frase. */

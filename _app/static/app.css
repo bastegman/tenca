@@ -972,7 +972,7 @@ details.aj-plegado[open] > summary { margin-bottom: 8px; }
 .jobline .cfg-accion { margin-right: 8px; }
 body.aj-abierto .toasts { top: 18px; bottom: auto; }  /* que no tapen «Guardar» */
 
-/* ---------- Grabar: la tarjeta «Así se va a grabar» (grabar.js, rediseño B1 del 07/11/2026) ---------- */
+/* ---------- Grabar: la tarjeta «Así se va a grabar» (grabar.js) ---------- */
 .dialog.gr { width: 760px; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 .gr-cab { display: flex; align-items: center; gap: 10px; padding: 14px 24px 4px; }
 .gr-kicker { font-size: 12.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); display: inline-flex; align-items: center; gap: 8px; }
@@ -1081,7 +1081,7 @@ body.aj-abierto .toasts { top: 18px; bottom: auto; }  /* que no tapen «Guardar�
   .gr-proyecto { grid-column: 1; }
 }
 
-/* ---------- Ajustes › Al grabar, Proyectos y Calendario y Teams (ajustes.js, rediseño B2 y B3 del 07/11/2026) ---------- */
+/* ---------- Ajustes › Al grabar, Proyectos y Calendario y Teams (ajustes.js) ---------- */
 .ag-cab h4 { margin: 2px 0 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .ag-plan { margin-top: 8px; border: 1px solid var(--accent-line); border-radius: var(--radius); background: var(--panel-2); overflow: hidden; }
 .ag-plan-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 14px; border-bottom: 1px solid var(--line); font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }

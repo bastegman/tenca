@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""E2E de «cambiar la carpeta en pleno directo» (B1c) con la app de verdad: el servidor arrancado como lo
+"""E2E de «cambiar la carpeta en pleno directo» con la app de verdad: el servidor arrancado como lo
 arranca el acceso directo, la grabadora real (`recorder.py`) con la tarjeta de sonido falsa de tests/fake_soundcard
 (en la CI no hay dispositivos de audio), el directo, el repaso final y el resumen en una API falsa en 127.0.0.1, y la
 interfaz en Chromium (Playwright):
 
-1. graba 33 s en el proyecto Alfa: la grabación va a su carpeta «AAAA-MM-DD Comité de seguimiento» (B1b);
+1. graba 33 s en el proyecto Alfa: la grabación va a su carpeta «AAAA-MM-DD Comité de seguimiento»;
 2. en la cabecera del directo, «Se guarda en … · Cambiar» → Beta: «Se moverá a <raíz>\\Beta\\… al terminar · Deshacer»;
 3. para la grabación: la reunión no se mueve hasta que acaban el directo, el repaso final y el resumen (D4b);
 4. entonces se mueve la carpeta entera (audio, texto, subtítulos, notas, resumen y voces), la vieja desaparece, la
@@ -138,7 +138,7 @@ class CarpetaEnDirectoE2E(unittest.TestCase):
         self.api("/api/settings", {"procesado": "api", "cloud": {"provider": "groq", "api_key": CLAVE},
                                    "preset": "nube", "live_preset": "nube", "live_final_pass": True})
         pg.evaluate("async () => setConfig(await api('/api/config'))")
-        # 1. grabar en el proyecto Alfa: su carpeta «AAAA-MM-DD Comité de seguimiento» (B1b)
+        # 1. grabar en el proyecto Alfa: su carpeta «AAAA-MM-DD Comité de seguimiento»
         t0 = time.time()
         r = self.api("/api/rec/start", {"mic": "default", "sys": "all", "folder": "Alfa", "name": NOMBRE,
                                         "live": True, "preset": "nube", "vocab": "Alfa/Vocabulario/General.txt",

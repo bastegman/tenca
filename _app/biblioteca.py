@@ -649,7 +649,7 @@ class Temas:
 
 class Movimientos:
     """Reuniones que se moveran a otra carpeta en cuanto la app deje de escribir en ellas (cambiar la carpeta en pleno
-    directo, B1c): ruta interna del audio -> {"to": la carpeta principal elegida, "at": cuando, y tras un intento
+    directo): ruta interna del audio -> {"to": la carpeta principal elegida, "at": cuando, y tras un intento
     fallido "target" (la carpeta de la reunion ya elegida: el siguiente va a la misma), "intentos", "next" y "error"}.
     En DATA_DIR/movimientos_pendientes.json: si la app se cierra antes, se hace al volver a abrirla."""
 

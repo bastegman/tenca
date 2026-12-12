@@ -638,7 +638,7 @@ class RutaUnirTests(unittest.TestCase):
 
 
 class CorregirMientrasSeMueveTests(Reunion):
-    """Corregir los hablantes (unir, reasignar, nombre) mientras la reunion se mueve (B1c: se mueve sola al quedar
+    """Corregir los hablantes (unir, reasignar, nombre) mientras la reunion se mueve (se mueve sola al quedar
     libre, justo cuando se corrigen las voces): en los dos ordenes, la correccion y el movimiento no se pisan y la
     correccion acaba en la reunion movida, como las notas. Antes se escribia en la ruta vieja (sidecar huerfano) o se
     leia de alli con el sidecar ya movido («Ese hablante ya no está…»)."""

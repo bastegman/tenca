@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Plan de grabación (plan.py y /api/grabar/plan, rediseño B1, 07/11/2026): un solo cálculo para la tarjeta de Grabar,
+"""Plan de grabación (plan.py y /api/grabar/plan): un solo cálculo para la tarjeta de Grabar,
 Ctrl+Alt+R y el aviso flotante. Capas (esta reunión › workstream › proyecto › Ajustes), el origen de cada valor, el
 proyecto por la misma reunión grabada antes (D2), «Usarlo en» (D1) y la prueba de paridad: Ctrl+Alt+R graba con
 exactamente lo que enseña la tarjeta para la misma reunión."""
@@ -379,7 +379,7 @@ class ServidorPlanTests(TempTree):
                 mock.patch.object(server.App, "rec_folder_for", lambda s, v, st, vs=None: origin(v, st)[0])]
 
     def test_con_la_regla_de_la_rama_de_carpetas(self):
-        """Contrato con `carpetas` (B1b y B1c): su regla decide la carpeta y su origen (sin el arreglo 11a′ de aquí,
+        """Contrato con `carpetas`: su regla decide la carpeta y su origen (sin repetir aquí el arreglo
         que ella ya hace), y la tarjeta enseña la carpeta de la reunión que creará rec_start, con el nombre limpio
         como lo limpia rec_start. rec.folder sigue siendo la principal."""
         os.makedirs(os.path.join(self.root, "Beta", "Actas"))

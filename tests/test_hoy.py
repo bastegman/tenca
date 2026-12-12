@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Hoy (rediseño B7): la agenda de Outlook de un mes, la reunión de ahora que sale de ella, la
+"""Hoy: la agenda de Outlook de un mes, la reunión de ahora que sale de ella, la
 caché en segundo plano, /api/hoy y las funciones puras de hoy.js. Con el COM falso de test_reunion/test_calendario:
 nada de aquí necesita Windows (lo de Windows de verdad, en test_calendario_windows).
 
-El B2 del 09/11/2026 (el calendario conectaba, pero no se veían las siguientes reuniones): la lectura COM era
+El fallo del 09/11/2026 (el calendario conectaba, pero no se veían las siguientes reuniones): la lectura COM era
 correcta (su «Probar» daba agenda, horas y asistentes bien), pero solo pedía HOY (agenda_hoy, 00:00-23:59) y de esa
 solo enseñaba una frase («próxima reunión 12:00»): ninguna pantalla listaba las citas. AgendaB2Tests lo deja escrito."""
 import json
@@ -128,7 +128,7 @@ class AgendaTests(Base):
 
 class AgendaB2Tests(Base):
     def test_b2_probar_solo_miraba_hoy_y_la_agenda_mira_el_mes(self):
-        """La causa del B2: lo que había (agenda_hoy, lo que usa «Probar») solo lee hoy y solo da cifras y la próxima;
+        """La causa: lo que había (agenda_hoy, lo que usa «Probar») solo lee hoy y solo da cifras y la próxima;
         la agenda de Hoy lee el mes y da cada cita."""
         items = [FakeItem("Hoy", NOW + timedelta(hours=1), NOW + timedelta(hours=2)),
                  FakeItem("Mañana", NOW + timedelta(days=1), NOW + timedelta(days=1, hours=1)),

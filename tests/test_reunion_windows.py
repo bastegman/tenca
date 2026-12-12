@@ -592,7 +592,7 @@ class OutlookRealTests(unittest.TestCase):
 
 @unittest.skipUnless(WIN, "solo Windows")
 class FinDeLlamadaWindowsTests(unittest.TestCase):
-    """B6, contra el Windows de verdad: el registro de privacidad del micro (una entrada NonPackaged como la
+    """Micro callado en Windows real: el registro de privacidad del micro (una entrada NonPackaged como la
     que deja el Teams clásico, escrita en HKCU) con un proceso «ms-teams.exe» de verdad (ping.exe copiado con ese
     nombre), y la ventana de la reunión (tkinter con el título de Teams). Lo que no se puede aquí: el Teams real."""
     BASE = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged"

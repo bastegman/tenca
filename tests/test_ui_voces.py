@@ -277,7 +277,7 @@ class VocesEnNavegadorTests(unittest.TestCase):
         return nombre + ".wav"
 
     def test_quien_habla_embebido(self):
-        """B8 (embebido, sin abrir otra ventana): «Ponles nombre» lleva al bloque «Quién habla»
+        """Quién habla en la página, sin abrir otra ventana: «Ponles nombre» lleva al bloque «Quién habla»
         de la página, con todas las voces por tiempo hablado, los asistentes de la cita como sugerencia, «Recordar»
         solo con consentimiento y «Son la misma persona» con varias a la vez. Escape
         cierra el globo de una etiqueta."""

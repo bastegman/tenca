@@ -295,7 +295,7 @@ class TresModosE2E(unittest.TestCase):
             self.pg.wait_for_function("document.querySelector('#modal').classList.contains('hidden')", timeout=10000)
         self.pg.click("#btnSettings")
         self.pg.wait_for_selector("#modal:not(.hidden) h3:has-text('Ajustes')", timeout=10000)
-        # Ajustes abre en «Al grabar» desde el rediseño B2 (07/11/2026): lo de aquí está en Procesado
+        # Ajustes abre en «Al grabar» desde el 07/11/2026: lo de aquí está en Procesado
         self.pg.click(".aj-nav [data-sec='procesado']")
         self.pg.wait_for_selector("#modal [data-cfg='cambiar']", state="visible", timeout=10000)
 
@@ -441,7 +441,7 @@ class TresModosE2E(unittest.TestCase):
             grab.cerrar()
 
     def idioma_propuesto_local(self):
-        """B6, con el Whisper medium de verdad: la reunión en «Solo español» y la voz en inglés. El worker oye
+        """Aviso de idioma con el Whisper medium real: la reunión en «Solo español» y la voz en inglés. El worker oye
         el idioma de cada trozo en la salida del encoder (worker._Escucha) y, con dos trozos seguidos y 30 s de voz,
         el directo propone «Lo último suena a inglés» (directo.propuesta). Sin nube: nada sale hacia la API."""
         rel = "Pruebas/" + time.strftime("%Y-%m-%d %H-%M-%S") + " - Directo propuesta.wav"

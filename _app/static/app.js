@@ -636,7 +636,7 @@ async function stopRec() {
 const folderOpts = sel => flatFolders().filter(f => fold(f.name) !== 'vocabulario')
   .map(f => `<option value="${esc(f.path)}"${f.path === sel ? ' selected' : ''}>${'  '.repeat(f.depth)}${esc(f.name)}</option>`).join('')
   + `<option value="__pick">Otra carpeta (fuera de ${esc(APP_NAME)})…</option>`;
-/* «● Grabar»: la tarjeta «Así se va a grabar» (grabar.js, rediseño B1 del 07/11/2026). Lo que enseña y lo que se graba
+/* «● Grabar»: la tarjeta «Así se va a grabar» (grabar.js). Lo que enseña y lo que se graba
    sale de /api/grabar/plan, el mismo cálculo que Ctrl+Alt+R y el aviso de Teams */
 function openRec() {
   if (!S.config) return toast('La app aún está arrancando: espera unos segundos y vuelve a probar.', 'err');
@@ -1184,7 +1184,7 @@ function avisoOutlookVisto(irAlAjuste) {
 }
 
 function viewHome() {
-  // Inicio es «Hoy» (rediseño B7, hoy.js): la reunión de ahora, lo que pide algo de ti, esta semana y la agenda de
+  // Inicio es «Hoy» (hoy.js): la reunión de ahora, lo que pide algo de ti, esta semana y la agenda de
   // Outlook
   return viewHoy();
 }
@@ -2692,7 +2692,7 @@ function aplicarTema(t) {
 }
 /* Ajustes por secciones (07/11/2026, configurar.js). Todas las secciones están en el DOM; solo se ve la elegida.
    opts.sec: la que se abre (si no, la última vista). Se llama también como manejador de clic: un Event no trae .sec. */
-// (rediseño B2, 07/11/2026) por lo que se hace: «Al grabar» primero; las carpetas, en Proyectos; el idioma y las
+// Por lo que se hace: «Al grabar» primero; las carpetas, en Proyectos; el idioma y las
 // instrucciones del resumen, en Resumen; Outlook y Teams, en Calendario y Teams; OBS, en Avanzado.
 // las listas de vocabulario, en su sección: Proyectos ocupaba 2,5 pantallas
 const AJ_SECS = [['algrabar', 'Al grabar'], ['proyectos', 'Proyectos'], ['vocabulario', 'Vocabulario'], ['procesado', 'Procesado'],
@@ -3260,7 +3260,7 @@ function openSettings(opts) {
     $('[data-m="cerrar"]', d).onclick = () => closeModal(true);
   }, 'aj');
 }
-// ⚙ abre siempre en «Al grabar» (rediseño B2): lo que se usará al grabar, arriba. Volver de un subdiálogo (editar una
+// ⚙ abre siempre en «Al grabar»: lo que se usará al grabar, arriba. Volver de un subdiálogo (editar una
 // lista, el asistente…) sí vuelve a la sección en la que estabas (openSettings sin sección)
 $('#btnSettings').onclick = () => openSettings({ sec: 'algrabar' });
 

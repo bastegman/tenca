@@ -155,7 +155,7 @@ function perfilIdiomaDirectoText(i) {
   return `Idioma cambiado: el directo lo usa ya y el texto nuevo sale en ~${perfilSegTxt(i.eta_s)}${rehace}`;
 }
 
-/* ---------------------------------------------------------------- Ajustes (rediseño B2, 07/11/2026)
+/* ---------------------------------------------------------------- Ajustes por secciones (07/11/2026)
    El «Perfil de reunión» de antes era un bloque de 466 palabras con grabar, resumir, motores y destinos mezclados.
    Ahora cada pieza va a su sección: las reglas de grabar a «Al grabar» (ajustes.js), los motores a «Procesado», el
    idioma y las instrucciones del resumen a «Resumen» y los destinos de salida a «Proyectos». Cada control se guarda al

@@ -286,7 +286,7 @@ class App(Grabar, Reuniones, Listas, Carpetas, Hoy, Textos, Directo, Ajustes, Vo
         self.library = Library(Durations(os.path.join(DATA_DIR, "durations.json")))
         self.transcripts = Transcripts()
         self.jobs = Jobs(self.settings, self.library)
-        # cambiar la carpeta en pleno directo (B1c): se mueve cuando la reunion queda libre (al acabar su ultimo
+        # cambiar la carpeta en pleno directo: se mueve cuando la reunion queda libre (al acabar su ultimo
         # trabajo o en la vuelta de 3 s, que tambien hace los que quedaron de antes de un cierre)
         self.jobs.on_idle, self.jobs.on_tick = self._al_quedar_libre, self._tick_movimientos
         # grabadora propia: una grabacion y, mientras la ventana de "Grabar" esta abierta, un medidor
