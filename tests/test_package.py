@@ -120,7 +120,7 @@ class TemplatesTests(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(REPO, n)), n)  # renombrados con git mv
 
     def test_leeme_de_una_pantalla(self):
-        """El LEEME cabe en una pantalla (punto 45 del review): instalar, abrir, grabar, dónde queda todo y si algo
+        """El LEEME cabe en una pantalla: instalar, abrir, grabar, dónde queda todo y si algo
         falla; el detalle está en el README («Manual de uso»)."""
         leeme = self.read("_app", "export", "LEEME.txt").decode("utf-8-sig")
         self.assertLessEqual(len(leeme.split("\r\n")), 50)
@@ -524,7 +524,7 @@ def buscar_proveedor_fijo(rels, root=REPO):
     return sorted(hits)
 
 
-# Notas internas que no van en un repo público (punto 50 del review del 14/11/2026). Cada patrón lleva una letra entre
+# Notas internas que no van en un repo público (mensajes, nombres, rutas personales). Cada patrón lleva una letra entre
 # corchetes para no casar consigo mismo en este fichero. Mira todo lo versionado, también _app/static/ (que además
 # tiene su propia comprobación en test_modulos).
 NOTAS_INTERNAS = (

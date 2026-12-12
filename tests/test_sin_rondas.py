@@ -13,8 +13,8 @@ import unittest
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTENSIONES = {".py", ".js", ".css", ".html", ".ps1", ".bat", ".txt", ".json", ".md", ".svg"}
-# este test (lleva las palabras en los patrones) y la grabadora, que se limpia aparte
-EXCLUIDOS = {os.path.join("tests", "test_sin_rondas.py"), os.path.join("_app", "recorder.py")}
+# este test, que lleva las palabras en los patrones
+EXCLUIDOS = {os.path.join("tests", "test_sin_rondas.py")}
 # «ronda del 29/11/2026», «ronda del 29-nov», también partido entre dos líneas de un comentario
 SEP = r"[\s#*/]+"
 PATRONES = [
@@ -37,8 +37,9 @@ PATRONES_APP = [
 ]
 
 
-# test_package.py lo cambia a la vez otra rama: las etiquetas se le quitan al fusionarla
-SIN_PATRONES_APP = {os.path.join("tests", "test_package.py")}
+# datos de prueba que imitan a propósito una nota interna (la guarda de notas internas de test_package tiene que
+# verla): una línea que lleva este texto literal no cuenta
+DATOS_DE_PRUEBA = {os.path.join("tests", "test_package.py"): "# revisión 1 (Fa{''}ble 5.2)"}
 
 
 def ficheros():
@@ -61,13 +62,22 @@ class SinRondasTests(unittest.TestCase):
             vistos += 1
             with open(ruta, encoding="utf-8", errors="replace") as f:
                 texto = f.read()
-            patrones = PATRONES + ([] if rel in SIN_PATRONES_APP else PATRONES_APP)
-            for que, pat in patrones:
+            lineas = texto.split("\n")
+            for que, pat in PATRONES + PATRONES_APP:
                 for m in pat.finditer(texto):
                     linea = texto.count("\n", 0, m.start()) + 1
+                    dato = DATOS_DE_PRUEBA.get(rel)
+                    if dato and dato in lineas[linea - 1]:
+                        continue
                     hallados.append(f"{rel}:{linea}: {que} ({m.group(0)!r})")
         self.assertGreater(vistos, 50, "no se han encontrado los ficheros de _app/ y tests/")
         self.assertEqual(hallados, [], "\n".join(hallados))
+
+    def test_los_datos_de_prueba_exentos_siguen_ahi(self):
+        # si el dato se quita o cambia, la excepción sobra y tiene que irse con él
+        for rel, dato in DATOS_DE_PRUEBA.items():
+            with open(os.path.join(RAIZ, rel), encoding="utf-8") as f:
+                self.assertIn(dato, f.read(), rel)
 
     def test_el_patron_ve_las_formas_conocidas(self):
         fecha = PATRONES[0][1]
