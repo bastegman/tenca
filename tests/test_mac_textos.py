@@ -158,6 +158,30 @@ class PlataformaEnConfigTests(unittest.TestCase):
             self.assertEqual(eval(expr, {"p": p}), esperado)
 
 
+class AvisoOutlookTests(unittest.TestCase):
+    """El aviso de una vez de Inicio («Tenca lee tu calendario de Outlook…», /api/config → outlook_aviso) solo se
+    ofrece donde Outlook se lee: en Windows. En Mac la Agenda dice que el calendario de Outlook solo se lee en Windows,
+    así que avisar de que se lee sería contradecirse."""
+
+    # unos ajustes como los deja la versión anterior al arrancar (Outlook de serie): aviso pendiente y Outlook encendido
+    GUARDADOS = {"outlook_on": True, "outlook_de_serie": True, "aviso_outlook": True, "outlook_asistentes": "pregunta"}
+
+    def aviso(self, plataforma, st):
+        import app_reuniones
+        with mock.patch.object(app_reuniones.sys, "platform", plataforma):
+            return app_reuniones.outlook_aviso(st)
+
+    def test_en_mac_no_se_ofrece(self):
+        self.assertEqual(self.aviso("darwin", dict(self.GUARDADOS)), {"pendiente": False, "asistentes": "pregunta"})
+        self.assertFalse(self.aviso("linux", dict(self.GUARDADOS))["pendiente"])
+
+    def test_en_windows_como_siempre(self):
+        self.assertEqual(self.aviso("win32", dict(self.GUARDADOS)), {"pendiente": True, "asistentes": "pregunta"})
+        for st in ({**self.GUARDADOS, "aviso_outlook": False}, {**self.GUARDADOS, "outlook_on": False}, {}):
+            self.assertEqual(self.aviso("win32", st)["pendiente"], False, st)
+        self.assertEqual(self.aviso("win32", {})["asistentes"], "")
+
+
 PAGINA = """<!doctype html><meta charset="utf-8"><body>
 <header><kbd id="k">Ctrl K</kbd><button id="lat" title="Mostrar u ocultar el lateral (Ctrl+\\ o Ctrl+º)">x</button>
 <input id="tq" placeholder="Buscar en esta transcripción  (Ctrl F)"></header>

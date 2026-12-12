@@ -13,6 +13,7 @@ Capturas en NOTAS_ARTEFACTOS (ui-smoke.yml las sube). Se salta sin Playwright.
 import json
 import os
 import re
+import sys
 import unittest
 from datetime import datetime, timedelta
 
@@ -269,6 +270,22 @@ class ConProyectosTests(ArranqueBase):
         pg.wait_for_function("() => !document.documentElement.classList.contains('sin-proy')", timeout=5000)
         pg.wait_for_function("() => /Proyecto/.test(document.querySelector('.db-table thead')?.textContent || '')",
                              timeout=5000)
+        self.sin_errores()
+
+
+class AvisoOutlookTests(ArranqueBase):
+    """El aviso de una vez «Tenca lee tu calendario de Outlook…», con los ajustes que deja el arranque de la versión
+    anterior (Outlook de serie y aviso pendiente): en Windows sale en Inicio; fuera de Windows no, porque allí el
+    calendario de Outlook no se lee (la Agenda dice que solo se lee en Windows)."""
+    AJUSTES = {"outlook_on": True, "outlook_de_serie": True, "aviso_outlook": True}
+
+    def test_solo_donde_se_lee_outlook(self):
+        pg = self.pagina()
+        pg.wait_for_selector("#main .page.hoy", timeout=10000)
+        pg.wait_for_timeout(500)
+        windows = sys.platform == "win32"
+        self.assertEqual(pg.locator("#avisoOutlook").count(), 1 if windows else 0)
+        self.assertIs(self.srv.api("/api/config")["outlook_aviso"]["pendiente"], windows)
         self.sin_errores()
 
 
