@@ -333,7 +333,9 @@ class PulidoTests(unittest.TestCase):
         self.ajustes(pg, "voces")
         pg.wait_for_selector("#vzModels .vz-why", timeout=5000)
         frase = pg.inner_text("#vzModels > span")
-        self.assertTrue(frase.rstrip().endswith("INSTALAR.bat."), frase)
+        # en un Mac la interfaz dice «la instalación» donde en Windows dice INSTALAR.bat (txtPlat de app.js)
+        fin = "la instalación." if sys.platform == "darwin" else "INSTALAR.bat."
+        self.assertTrue(frase.rstrip().endswith(fin), frase)
         self.assertNotIn("DLL", frase)
         self.assertFalse(pg.is_visible("#vzModels .vz-why code"))  # plegado
         pg.click("#vzModels .vz-why summary")
