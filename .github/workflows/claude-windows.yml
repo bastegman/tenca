@@ -25,6 +25,7 @@ on:
       - "_app/app_grabar.py"
       - "_app/app_hoy.py"
       - "_app/app_listas.py"
+      - "_app/app_movil.py"
       - "_app/app_reuniones.py"
       - "_app/app_textos.py"
       - "_app/app_voces.py"

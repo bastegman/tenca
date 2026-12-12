@@ -296,8 +296,8 @@ class ArranqueComoLaAppTests(unittest.TestCase):
 
 class NadaNuevoEnServerTests(unittest.TestCase):
     """Regla desde que se partio: nada nuevo en server.py; cada cosa en su modulo
-    (y el modulo, en server.PARTES). server.py solo lleva la fachada, main() y la cabeza de App (__init__ y lo que usa
-    App._movil_*); lo que sale de aqui se quita tambien de estas listas, que solo pueden encoger."""
+    (y el modulo, en server.PARTES). server.py solo lleva la fachada, main() y la cabeza de App (__init__, rec_toggle
+    y lo que se hace al arrancar); lo que sale de aqui se quita tambien de estas listas, que solo pueden encoger."""
 
     NIVEL_SUPERIOR = {"SERVER", "WINDOW", "PARTES", "COMPARTIDAS", "_partes", "_compartir", "_Fachada", "App", "arg",
                       "main"}
@@ -306,9 +306,7 @@ class NadaNuevoEnServerTests(unittest.TestCase):
                         "Counter datetime timedelta BaseHTTPRequestHandler ThreadingHTTPServer parse_qs urlparse "
                         "aprender explicar grabar_plan probar salidas window_mod Bandeja local_opener read_token "
                         "disco_al_empezar teams_mic_estado").split()
-    APP = {"rec_body", "rec_cadena", "cortes", "__init__", "rec_toggle", "_reparar_proveedor", "_migrar_nombre_raiz",
-           "_movil_lock", "_movil_rec", "_movil_ultima", "_movil_red", "_movil_datos", "_movil_parar", "movil_red",
-           "movil_abrir", "movil_datos", "movil_estado", "movil_cerrar"}
+    APP = {"rec_body", "rec_cadena", "cortes", "__init__", "rec_toggle", "_reparar_proveedor", "_migrar_nombre_raiz"}
 
     @staticmethod
     def nombres(cuerpo):
@@ -329,6 +327,19 @@ class NadaNuevoEnServerTests(unittest.TestCase):
         app = next(n for n in arbol.body if isinstance(n, ast.ClassDef) and n.name == "App")
         nuevos = self.nombres(app.body) - self.APP
         self.assertEqual(nuevos, set(), "nada nuevo en App dentro de server.py: va en su clase base (app_*.py)")
+
+    def test_el_movil_no_esta_en_server_py(self):
+        """«Desde el móvil» vive en app_movil.py (Movil): server.py ya no define nada de eso, App lo hereda y su estado
+        (el código abierto) sigue siendo uno para toda la app, en App."""
+        with open(os.path.join(APP, "server.py"), encoding="utf-8") as f:
+            arbol = ast.parse(f.read())
+        app = next(n for n in arbol.body if isinstance(n, ast.ClassDef) and n.name == "App")
+        self.assertEqual(sorted(x for x in self.nombres(app.body) if "movil" in x), [])
+        import app_movil
+        self.assertIn("app_movil", server.PARTES)
+        for k in ("_movil_lock", "_movil_datos", "_movil_parar", "movil_red", "movil_abrir", "movil_datos",
+                  "movil_estado", "movil_cerrar"):
+            self.assertIs(getattr(server.App, k), getattr(app_movil.Movil, k), k)
 
     def test_claude_windows_sigue_mirando_lo_que_era_server_py(self):
         """El workflow de Claude en Windows se lanza con los cambios de server.py: tambien con los de sus partes."""

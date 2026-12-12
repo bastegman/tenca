@@ -42,6 +42,10 @@ name: ui-smoke
 # escondidos hasta el primer proyecto y el interruptor «Mostrar proyectos y destinos».
 on:
   push:
+    # solo ramas: una etiqueta nueva (la de una Release, sobre un commit ya probado) no la lanza otra vez. Con solo
+    # tags-ignore, GitHub tampoco la lanzaría con las ramas: hacen falta las dos
+    branches: ["**"]
+    tags-ignore: ["**"]
     paths: ["_app/**", "tests/**", "requirements.txt", ".github/workflows/ui-smoke.yml"]
   pull_request:
   workflow_dispatch:

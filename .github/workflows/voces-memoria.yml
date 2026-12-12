@@ -16,6 +16,10 @@ on:
         default: "1200"
   # en cualquier rama (también las de trabajo, sin esperar a main), solo si cambia el motor de voces o la medida
   push:
+    # solo ramas: una etiqueta nueva (la de una Release, sobre un commit ya probado) no la lanza otra vez. Con solo
+    # tags-ignore, GitHub tampoco la lanzaría con las ramas: hacen falta las dos
+    branches: ["**"]
+    tags-ignore: ["**"]
     paths: ["_app/voices.py", "_app/engines.py", "_app/app_voces.py", "_app/carga.py", "_app/trabajos.py",
             "scripts/e2e/voces_memoria.py", ".github/workflows/voces-memoria.yml"]
 
