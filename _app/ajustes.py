@@ -13,6 +13,7 @@ import shutil
 import threading
 import time
 
+import common
 import engines
 from common import (APP_NAME, ApiError, default_threads, en_claro, fold, is_protected, llavero_activo,
                     llavero_contesta, log, protect, secreto_no_disponible, unprotect)
@@ -96,11 +97,39 @@ class Store:
         # conteste. Ni con el fichero ilegible (lo rescatado se guarda con el primer cambio, como siempre)
         if (llavero_activo() and not self.broken and not self.frozen
                 and any(en_claro(v) for v in self._en_disco.values()) and llavero_contesta()):
-            try:
-                self.update(lambda d: None)
-                log("   settings.json: las claves que estaban sin cifrar quedan cifradas con el Llavero")
-            except OSError as e:
-                log(f"   settings.json: no se pudieron cifrar las claves sin cifrar ({e.__class__.__name__})")
+            self._cifrar_al_arrancar()
+
+    def _cifrar_al_arrancar(self):
+        """macOS: reescribe settings.json con los secretos en claro ya cifrados, sin cambiar nada mas. Lo que no se
+        puede leer en este Mac y no es del Llavero («dpapi:» de un settings.json traido de Windows, un texto roto) se
+        reescribe tal cual, como los que no se pudieron leer por el Llavero: no se pisa con "" sin que se haya tocado
+        (se pierde, como siempre, si se cambia ese secreto o con el primer guardado). Si el Llavero deja leer pero no
+        guardar, en disco queda lo de antes y no hay nada que avisar: no se ha cambiado nada."""
+        tal_cual = []
+        for keys in self.SECRETS:
+            if ".".join(keys) not in self.lost or keys in self._cifrados or keys not in self._en_disco:
+                continue
+            v = self._en_disco[keys]
+            ilegibles = [x for x in (v if isinstance(v, list) else [v]) if is_protected(x) and _legible(x) is None]
+            if ilegibles:  # una lista: las ilegibles delante y las demas cifradas (como en update)
+                self._cifrados[keys] = (copy.deepcopy(v), None if isinstance(v, list) else "", ilegibles)
+                tal_cual.append(keys)
+        diagnostico = list(common.SIN_GUARDAR)
+        try:
+            self.update(lambda d: None)
+        except OSError as e:
+            log(f"   settings.json: no se pudieron cifrar las claves sin cifrar ({e.__class__.__name__})")
+            return
+        finally:
+            for keys in tal_cual:
+                self._cifrados.pop(keys, None)
+        if self.sin_guardar:  # el Llavero contesta a leer pero no deja guardar
+            log("   settings.json: no se pudieron cifrar las claves sin cifrar (el Llavero no deja guardar); siguen "
+                "como estaban hasta el próximo guardado")
+            self.sin_guardar.clear()
+            common.SIN_GUARDAR[:] = diagnostico
+            return
+        log("   settings.json: las claves que estaban sin cifrar quedan cifradas con el Llavero")
 
     def _load(self):
         """Lo guardado ({} si no hay fichero). Con BOM tambien (el Bloc de notas lo pone). Si el fichero existe pero no
