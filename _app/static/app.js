@@ -3458,8 +3458,9 @@ const TXT_MAC = [
 let MAC_DATOS = '';  // ~/Library/Application Support/<nombre>/datos (mac_sistema.datos_dir): txtPlatVigilar la pone
 const TXT_ATRIBUTOS = ['title', 'placeholder', 'aria-label'];
 // lo que es del usuario: árbol, transcripción, resumen, notas, traducción en directo, resultados de búsqueda y de la
-// paleta, documentos y lo editable
-const TXT_DEL_USUARIO = '#tree, .tx-body, .sum, .nb, .directo-trad, #sRes, #palList, #docBody, [contenteditable], textarea';
+// paleta, documentos, lo editable y lo marcado con .usr donde se pinta (nombres de reunión, de proyecto y de lista,
+// rutas de carpeta, el contexto)
+const TXT_DEL_USUARIO = '#tree, .tx-body, .sum, .nb, .directo-trad, #sRes, #palList, #docBody, [contenteditable], textarea, .usr';
 let txtObservador = null;
 function txtPlat(s) {
   return PLATAFORMA === 'mac' && typeof s === 'string' ? TXT_MAC.reduce((t, [re, por]) => t.replace(re, por), s) : s;

@@ -129,8 +129,8 @@ function bindAjAlGrabar(d) {
       const origen = ir ? `<a href="#" class="gr-origen ag-ir" data-sec-ir="${ir}">${esc(l.origen_txt)}</a>` : `<span class="gr-origen">${esc(l.origen_txt)}</span>`;
       // la ruta en una línea (la entera, al pasar el ratón): con la carpeta por reunión puede ser larga
       // y el contexto, también en una línea: está entero justo debajo, en su casilla
-      const v = (l.clave === 'carpeta' ? `<code class="gr-ruta" title="${esc(l.valor)}">${esc(l.valor)}</code>`
-        : l.clave === 'contexto' ? `<b class="gr-ctx" title="${esc(l.valor)}">${esc(l.valor)}</b>` : `<b>${esc(l.valor)}</b>`)
+      const v = (l.clave === 'carpeta' ? `<code class="gr-ruta usr" title="${esc(l.valor)}">${esc(l.valor)}</code>`
+        : l.clave === 'contexto' ? `<b class="gr-ctx usr" title="${esc(l.valor)}">${esc(l.valor)}</b>` : `<b>${esc(l.valor)}</b>`)
         + (l.aviso ? `<span class="gr-aviso">${esc(l.aviso)}</span>` : '');
       const icon = (GR_FILAS.find(([k]) => k === l.clave) || [])[1];
       return `<div class="gr-fila" data-fila="${l.clave}"><span class="gr-ic">${icon ? I[icon] : ''}</span><span class="gr-et">${esc(l.etiqueta)}</span><span class="gr-v">${v}</span>${origen}<span></span></div>`;
@@ -274,7 +274,7 @@ function ajProyectosTabla(car, idioma0) {
     return `<div class="help" style="margin-top:0">Todavía no hay proyectos. Crea uno con «Nuevo proyecto» en <a href="#" data-sec-ir="vocabulario">Vocabulario</a>${conectar}: cada proyecto tiene sus workstreams, y cada workstream, su lista de nombres y siglas.</div>`;
   }
   const lang = code => esc(perfilLangLabel(code));
-  const ruta = x => `<code title="${esc(x.ruta)}">${esc(x.ruta)}</code>`;
+  const ruta = x => `<code class="usr" title="${esc(x.ruta)}">${esc(x.ruta)}</code>`;
   const perdida = '<span class="warn-txt">La asignada ya no se encuentra</span> · ';
   const sinCalculo = '<span class="warn-txt">No se ha podido calcular</span>';
   const carpeta = p => {
@@ -291,13 +291,13 @@ function ajProyectosTabla(car, idioma0) {
     return `${id in wf ? perdida : ''}<span class="pj-her">la del proyecto</span>`;
   };
   const filas = grupos.map(([p, vs]) => {
-    const cab = `<tr class="pj-p" data-pj="${esc(p)}"><td title="${esc(p)}"><b>${esc(p)}</b></td>
+    const cab = `<tr class="pj-p" data-pj="${esc(p)}"><td class="usr" title="${esc(p)}"><b>${esc(p)}</b></td>
       <td>${carpeta(p)}</td>
       <td>${p in pl ? lang(pl[p]) : `<span class="pj-her">el de Al grabar · ${lang(idioma0)}</span>`}</td>
       <td><button class="btn ghost sm" type="button" data-pj-editar="${esc(p)}" aria-label="Editar ${esc(p)}">Editar</button></td></tr>`;
     // (14/11/2026) el nombre se recorta con «…» y entero al pasar el ratón: «› Infraestructura · 2 términos» se montaba
     // sobre la columna de al lado
-    return cab + vs.map(v => `<tr class="pj-w" data-pjw="${esc(v.id)}"><td title="${esc(v.name)} · ${v.terms} ${v.terms === 1 ? 'término' : 'términos'}"><span class="pj-nom">› ${esc(v.name)}</span> <span class="muted">· ${v.terms} ${v.terms === 1 ? 'término' : 'términos'}</span></td>
+    return cab + vs.map(v => `<tr class="pj-w" data-pjw="${esc(v.id)}"><td class="usr" title="${esc(v.name)} · ${v.terms} ${v.terms === 1 ? 'término' : 'términos'}"><span class="pj-nom">› ${esc(v.name)}</span> <span class="muted">· ${v.terms} ${v.terms === 1 ? 'término' : 'términos'}</span></td>
       <td>${carpetaW(v.id)}</td>
       <td>${v.id in wl ? lang(wl[v.id]) : `<span class="pj-her">el del proyecto · ${lang(pl[p] ?? idioma0)}</span>`}</td>
       <td><button class="btn ghost sm" type="button" data-pjw-editar="${esc(v.id)}" aria-label="Editar ${esc(p)} › ${esc(v.name)}">Editar</button></td></tr>`).join('');
@@ -424,7 +424,7 @@ function bindAjProyectos(d) {
       // sin asignar: cuál quedaría (sin el cálculo, solo «Sin asignar»)
       const sa = car?.proyectos?.[p]?.sin_asignar, sinTxt = sa ? `Sin asignar (${ajCarpetaHeredada(sa)}: ${sa.ruta})` : 'Sin asignar';
       tr = $(`tr[data-pj="${CSS.escape(p)}"]`, box);
-      tr.outerHTML = `<tr class="pj-ed" data-pj="${esc(p)}" data-vocab="${esc(v?.id || '')}" data-alcance="proyecto" data-nom="${esc(p)}"><td><b>${esc(p)}</b></td>
+      tr.outerHTML = `<tr class="pj-ed" data-pj="${esc(p)}" data-vocab="${esc(v?.id || '')}" data-alcance="proyecto" data-nom="${esc(p)}"><td><b class="usr">${esc(p)}</b></td>
         <td><select data-pj-f data-ini="${esc(fsel)}" title="Dónde se guardan las reuniones de ${esc(p)}" aria-label="Carpeta principal de ${esc(p)}">${ajCarpetaOpts(fsel, sinTxt)}</select></td>
         <td><select data-pj-l data-ini="${esc(lsel ?? PERFIL_AUTO)}" aria-label="Idioma de ${esc(p)}">${langs(lsel, `El de Al grabar · ${perfilLangLabel(idioma0())}`)}</select></td>
         ${acc('')}</tr>`;
@@ -434,7 +434,7 @@ function bindAjProyectos(d) {
       const lsel = c.workstream_langs?.[id], pl = c.project_langs?.[v?.project], fsel = c.workstream_folders?.[id] ?? PERFIL_AUTO;
       const delP = car?.proyectos?.[v?.project], nom = `${v?.project || ''} › ${v?.name || ''}`;
       tr = $(`tr[data-pjw="${CSS.escape(id)}"]`, box);
-      tr.outerHTML = `<tr class="pj-ed" data-vocab="${esc(id)}" data-alcance="workstream" data-nom="${esc(nom)}"><td>› ${esc(v?.name || '')}<div style="margin-top:6px"><button class="btn ghost sm" type="button" data-pj-lista="${esc(id)}">${I.edit}Editar la lista</button></div></td>
+      tr.outerHTML = `<tr class="pj-ed" data-vocab="${esc(id)}" data-alcance="workstream" data-nom="${esc(nom)}"><td>› <span class="usr">${esc(v?.name || '')}</span><div style="margin-top:6px"><button class="btn ghost sm" type="button" data-pj-lista="${esc(id)}">${I.edit}Editar la lista</button></div></td>
         <td><select data-pj-f data-ini="${esc(fsel)}" title="Dónde se guardan las reuniones de ${esc(nom)}" aria-label="Carpeta principal de ${esc(nom)}">${ajCarpetaOpts(fsel, `La del proyecto${delP ? ` (${delP.ruta})` : ''}`)}</select></td>
         <td><select data-pj-l data-ini="${esc(lsel ?? PERFIL_AUTO)}" aria-label="Idioma de ${esc(nom)}">${langs(lsel, `El del proyecto · ${perfilLangLabel(pl ?? idioma0())}`)}</select></td>
         ${acc('')}</tr>`;

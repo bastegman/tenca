@@ -82,7 +82,7 @@ function recentCards() {
   if (!r.length) return '';
   return `<h2>Visto recientemente</h2><div class="rgrid">${r.map(x => {
     const L = itemLabel(x.k, x.item);
-    return `<a class="card rcard" href="${href(x.k, x.p)}"><div class="ri">${L.icon}</div><div class="rt">${esc(L.text)}</div><div class="rs">${esc(L.sub || '')}</div></a>`;
+    return `<a class="card rcard usr" href="${href(x.k, x.p)}"><div class="ri">${L.icon}</div><div class="rt">${esc(L.text)}</div><div class="rs">${esc(L.sub || '')}</div></a>`;
   }).join('')}</div>`;
 }
 

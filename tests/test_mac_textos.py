@@ -29,6 +29,15 @@ def bloque_plataforma():
     return m.group(0)
 
 
+def funcion(fichero, nombre):
+    """El código de `function nombre(…) {…}` de static/<fichero>, tal cual (hasta la «}» de principio de línea)."""
+    with open(os.path.join(STATIC, fichero), encoding="utf-8") as f:
+        src = f.read()
+    m = re.search(r"^function " + re.escape(nombre) + r"\(.*?^}\n", src, re.M | re.S)
+    assert m, f"{fichero}: falta function {nombre}"
+    return m.group(0)
+
+
 class AvisosDeArranqueTests(unittest.TestCase):
     """Los avisos del arranque (otra copia que no contesta, otra version abierta) salen en Mac con
     display alert (common.alert): con las palabras del Mac (Monitor de Actividad, la barra de menus), no las de
@@ -247,6 +256,43 @@ class ObservadorEnNavegadorTests(unittest.TestCase):
         }""")
         self.assertEqual(out, {"b": "Abrir en el Finder", "bt": "A la Papelera", "s": "Solo en este Mac",
                                "lat": "Parar la grabación (⌃⌥R)"})
+
+    def test_mac_no_cambia_lo_que_escribio_el_usuario_fuera_del_arbol(self):
+        """Lo que pintan Inicio (Visto recientemente), la tarjeta de Grabar (carpeta y contexto) y el directo (dónde se
+        guarda, a dónde se puede mover) con los nombres del usuario: una reunión «Comprar un PC», una carpeta «Este
+        PC», sigue igual en Mac, texto y title. Lo de la interfaz de al lado sí cambia. Con las funciones de verdad."""
+        pg = self.pagina("mac")
+        pg.add_script_tag(content="\n".join([
+            "const esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;',"
+            " '\"': '&quot;'})[c]);",
+            "const nfc = s => s, I = {folder: '', check: '', ext: '', mic: ''};",
+            "const S = {config: {plataforma: 'mac'}, movs: {pendientes: {}}};",
+            "const rootName = () => 'Tenca', nodeName = p => p.split('/').pop();",
+            "const recents = () => [{k: 'a', p: 'x', item: {}}], href = () => '#';",
+            "const itemLabel = () => ({icon: '', text: 'Comprar un PC para Ana', sub: 'Formatear el PC'});",
+            funcion("grabar.js", "grValorHtml"), funcion("directo.js", "destinoRel"),
+            funcion("directo.js", "destinoPendienteHtml"), funcion("directo.js", "destinoHtml"),
+            funcion("notas.js", "recentCards")]))
+        out = pg.evaluate("""() => {
+            const ruta = 'Tenca/Este PC/2026-12-12 Copia al PC/';
+            main.insertAdjacentHTML('beforeend', recentCards()
+              + '<div id="gr1">' + grValorHtml({clave: 'carpeta', valor: ruta}) + '</div>'
+              + '<div id="gr2">' + grValorHtml({clave: 'contexto', valor: 'Migrar otro PC de la oficina'}) + '</div>'
+              + '<div id="d1">' + destinoHtml({path: 'a', folder: 'Este PC/Copia al PC'}) + '</div>'
+              + '<span id="ui">Solo en este PC</span>');
+            S.movs.pendientes.b = {display: ruta};
+            main.insertAdjacentHTML('beforeend', '<div id="d2">' + destinoHtml({path: 'b'}) + '</div>');
+            const q = sel => document.querySelector(sel);
+            return new Promise(r => queueMicrotask(() => r({
+              rt: q('.rcard .rt').textContent, rs: q('.rcard .rs').textContent,
+              ruta: q('#gr1 code').textContent, ruta_t: q('#gr1 code').title, ctx: q('#gr2').textContent,
+              d1: q('#d1 code').textContent, d2: q('#d2 code').textContent, ui: q('#ui').textContent})));
+        }""")
+        self.assertEqual(out, {
+            "rt": "Comprar un PC para Ana", "rs": "Formatear el PC",
+            "ruta": "Tenca/Este PC/2026-12-12 Copia al PC/", "ruta_t": "Tenca/Este PC/2026-12-12 Copia al PC/",
+            "ctx": "Migrar otro PC de la oficina", "d1": "Tenca/Este PC/Copia al PC/",
+            "d2": "Tenca/Este PC/2026-12-12 Copia al PC/", "ui": "Solo en este Mac"})
 
     def test_windows_no_cambia_nada(self):
         pg = self.pagina("windows")
