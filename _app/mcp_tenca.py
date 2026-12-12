@@ -12,8 +12,10 @@ Reglas (las comprueban tests/test_mcp.py):
   no lee nada, aunque la app de IA siga con el proceso abierto.
 - Solo lectura: ninguna herramienta escribe, mueve ni borra nada de tus reuniones. Lo único que escribe es su propio
   registro de accesos (mcp-accesos.jsonl en la carpeta de datos), que Tenca enseña en ese mismo ajuste.
-- Lee lo mismo que el panel de reuniones (biblioteca.scan): lo que borraste (a la papelera) ya no está; las carpetas
-  que excluyas para los asistentes («mcp_excluidas») tampoco. Sin audio, sin claves, sin huellas de voz.
+- Respeta lo que excluyes: lee el disco con biblioteca.scan, como el panel de reuniones. Lo que borraste (a la
+  papelera) ya no está; las carpetas que excluyas para los asistentes («mcp_excluidas») tampoco, ni las de dentro, ni
+  a través de un enlace o de otra carpeta vinculada. Lo que solo escondes de la vista (carpetas ocultas en «Ordenar y
+  ocultar», proyectos sin mostrar) sí se lee. Sin audio, sin claves, sin huellas de voz.
 - Una reunión solo se pide por el id que dio una lista o una búsqueda (su ruta interna, como en la app); cada fichero
   que se lee tiene que estar, con los enlaces ya resueltos, dentro de la carpeta de Tenca o de una carpeta vinculada.
 - Los participantes que sugirió Outlook o Teams y no has confirmado no salen (la misma regla que el resumen en la nube).
