@@ -134,7 +134,8 @@ class VocesDirecto:
             args = ["--diarize", abs_path, "--out", tmp, "--rejilla", "--cache", cache_dir(abs_path),
                     "--hasta", str(hasta)]
             # en dos pistas, por pistas como al terminar (con la suma, sus bloques no servirian entonces)
-            micro = (voices.read_sidecar(voices.sidecar_path(abs_path)) or {}).get("micro")
+            with voices.SIDECAR_LOCK:  # la grabadora la reescribe cada 30 s (en el sitio): no leerla a medias
+                micro = (voices.read_sidecar(voices.sidecar_path(abs_path)) or {}).get("micro")
             if voices.micro_de_grabadora(micro):
                 with open(niveles, "w", encoding="utf-8") as f:
                     json.dump(micro, f)
