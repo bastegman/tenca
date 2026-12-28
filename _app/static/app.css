@@ -472,6 +472,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .flist div.on > svg { color: var(--accent); }
 .toasts { position: fixed; right: 18px; bottom: 96px; display: flex; flex-direction: column; gap: 8px; z-index: 60; }
 .toast { min-width: 260px; max-width: 420px; padding: 11px 14px; border-radius: var(--radius); background: var(--ink); color: var(--panel); box-shadow: var(--shadow); font-size: 13.5px; animation: tin .18s ease-out; cursor: pointer; }
+/* en ventana baja las filas de «Para revisar» quedan a la altura del aviso: a la izquierda de sus botones («Transcribir») */
+@media (max-height: 760px) and (min-width: 700px) { .toasts { right: 210px; } }
 .toast svg { width: 15px; height: 15px; vertical-align: -3px; margin-right: 4px; }
 .toast.err { background: var(--err); color: var(--err-ink); }
 .toast.ok b { color: var(--ok-on-ink); }  /* el aviso va sobre --ink: el verde del modo contrario */
@@ -645,6 +647,8 @@ body:has(> .franjas:not(:empty)) .main::before { content: ''; display: block; he
 .welcome ol { margin: 8px 0 12px; padding-left: 20px; color: var(--muted); font-size: 13.5px; }
 .welcome li { margin: 4px 0; }
 .welcome li b { color: var(--ink); }
+/* mientras pregunta si descarga, «Elegir otra cosa» va con la pregunta: el botón de abajo, que es el mismo, no sale */
+.arranque:has([data-arr-pregunta]) > div > .arr-acts { display: none; }
 /* instalación nueva (configurar.js arranqueHtml): lista para grabar en este PC, con la descarga del modelo; y tras la
    primera reunión, la propuesta de resumir con IA, que no bloquea nada */
 .welcome .arr-txt { margin: 4px 0 10px; }

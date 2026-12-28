@@ -320,6 +320,29 @@ class TamanosTests(unittest.TestCase):
         yield "directo", None, directo, None
         yield "directo-cola", None, cola, sin_cola
 
+    def test_un_aviso_no_tapa_los_botones_de_para_revisar(self):
+        """En ventana baja, un aviso de error (no se va solo) tapaba «Transcribir» de «Para revisar»."""
+        for ancho, alto in TAMANOS:
+            with self.subTest(f"{ancho}x{alto}"):
+                pg = self.pagina(ancho, alto)
+                pg.wait_for_selector(".hoy-revisar", timeout=10000)
+                tapados = pg.evaluate("""async () => {
+                  await window.__modulos;
+                  const lista = document.querySelector('.hoy-revisar .hr-lista'), fila = lista.children[0];
+                  for (let i = 0; i < 12; i++) lista.append(fila.cloneNode(true));  // una fila en cada altura
+                  const t = toast('Un aviso de error con una frase larga, que ocupa varias líneas y se queda a la ' +
+                                  'vista hasta que se cierra a mano, como los de una transcripción fallida.', 'err');
+                  await new Promise(r => setTimeout(r, 400));
+                  const a = t.getBoundingClientRect();
+                  const bs = [...lista.querySelectorAll('button')].map(b => b.getBoundingClientRect());
+                  return { fuera: a.left < 0 || a.right > innerWidth, botones: bs.length,
+                    n: bs.filter(b => b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top)
+                         .length };
+                }""")
+                self.assertGreater(tapados["botones"], 12)
+                self.assertEqual((tapados["n"], tapados["fuera"]), (0, False))
+                self.captura(pg, f"aviso_{ancho}")
+
     def medir(self, ancho, alto):
         """{vista: medida} a ese tamaño (y las capturas)."""
         pg = self.pagina(ancho, alto)
