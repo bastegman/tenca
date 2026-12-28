@@ -107,7 +107,7 @@ También funciona en Mac (macOS 14 o posterior): ver «En Mac».
    puede borrar.
 3. Se abre Tenca y ya se puede grabar: empieza en «Solo en este PC», sin elegir nada. La portada pregunta una vez si
    descarga los modelos de transcripción (dice cuánto ocupan, unos 2 GB; «Elegir otra cosa» enseña las demás opciones)
-   y, con el sí, enseña su %. Si grabas antes, se descargan al transcribir. Después de la primera reunión, una tarjeta
+   y, con el sí, enseña su %. Si grabas antes, se descargan entonces. Después de la primera reunión, una tarjeta
    que no bloquea te cuenta las otras dos opciones y qué sale del PC con cada una; «Seguir solo en este PC» la quita. Cuando quieras,
    «Configurar Tenca» (⚙ Ajustes → Procesado) cambia de opción y al final lo prueba todo:
    **Solo en este PC** (Whisper transcribe en tu ordenador, nada sale de él, sin resumen con IA), **Con tu cuenta de

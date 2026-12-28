@@ -13,20 +13,22 @@ está en este repositorio. «Desarrollo y CI» es para quien mantiene el reposit
 ### Unidades de red, tareas, nombres de voces, asistentes de IA y primera descarga (28/12/2026)
 
 - **Primera vez:** Tenca ya no se pone a descargar 2 GB por su cuenta. La portada pregunta una vez, con el tamaño a la
-  vista, y «Elegir otra cosa» enseña las demás opciones. Si grabas antes de contestar, la reunión se guarda igual y la
-  descarga se hace al transcribirla.
+  vista, y «Elegir otra cosa» enseña las demás opciones. Si grabas antes de contestar, la reunión se guarda igual y se
+  descarga entonces.
 - **Asistentes de IA (MCP):** si una carpeta de «Carpetas que no ven» desaparece de su sitio (la renombraste en el
   Explorador o el Finder, la moviste, su disco no está conectado), los asistentes dejan de ver cualquier reunión nueva
-  hasta que vuelva o lo confirmes en Ajustes. Antes, la carpeta renombrada se volvía a ver.
+  hasta que vuelva o lo confirmes en Ajustes. Antes, la carpeta renombrada se volvía a ver. Una carpeta vinculada que
+  desvinculas y vuelves a vincular sigue sin verse.
 - **Grabar en una unidad de red** con menos de 500 MB libres: avisa y deja grabar, porque ese dato no siempre es de
   fiar. En un disco del equipo sigue sin empezar.
 - **Quién habla:** un nombre puesto mientras se graba solo pasa al resultado final si la voz es la misma; si no se
   puede comparar, queda «Persona 2». Antes podía acabar en otra persona.
 - **Tareas al volver a resumir:** dos tareas son la misma solo si el texto coincide (artículos aparte) y, cuando falta
   el minuto en alguna, si no cambia el responsable. En la duda se quedan las dos.
-- **Avisos en ventanas bajas:** ya no tapan «Transcribir» en «Para revisar».
-- **Mac, copias de seguridad:** los datos de voz temporales que se guardan durante la grabación quedan fuera de Time
-  Machine y se borran siempre al terminar.
+- **Avisos:** ya no tapan «Transcribir» en «Para revisar».
+- **Datos de voz temporales** (los que se guardan durante la grabación para adelantar «Quién habla»): en Mac quedan
+  fuera de Time Machine. Se borran al terminar la identificación, también si falla o la cancelas, y al borrar la
+  reunión; lo que quede si Tenca se cierra a medias se borra a las 12 horas con la app abierta.
 - **Mac, instalador:** si no puede dejar la carpeta de Tenca solo para tu cuenta, dice qué pasa y qué hacer.
 
 ### Pendientes pequeños: Mac, «Quién habla» en dos pistas, MCP, vincular carpetas y audio AMR (12/12/2026)

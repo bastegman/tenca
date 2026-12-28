@@ -622,7 +622,7 @@ function arranqueDescHtml() {
   }
   if (!t.bajando) {
     const gb = esc(cfgFmtGb(t.total)), dos = cfgModelosNecesarios().length > 1;
-    return `<div class="arr-desc" data-arr-desc data-arr-pregunta><b>¿Descargo ahora lo que hace falta para transcribir en este PC?</b> ${dos ? 'Son dos modelos' : 'Es un modelo'}: ${gb}, una sola vez. Si grabas antes, la reunión se guarda igual y se descargará al transcribirla.
+    return `<div class="arr-desc" data-arr-desc data-arr-pregunta><b>¿Descargo ahora lo que hace falta para transcribir en este PC?</b> ${dos ? 'Son dos modelos' : 'Es un modelo'}: ${gb}, una sola vez. Si grabas antes, la reunión se guarda igual y se descarga entonces.
       <div class="arr-acts"><button class="btn sm primary" type="button" data-arr="bajar">Descargar (${gb})</button>
         <button class="btn sm ghost" type="button" data-act="cfg-abrir">Elegir otra cosa</button></div></div>`;
   }

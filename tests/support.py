@@ -19,7 +19,7 @@ if APP not in sys.path:
 
 os.environ.setdefault("LOCALAPPDATA", tempfile.mkdtemp(prefix="notas-localappdata-"))  # DATA_DIR de los tests
 # una instalación nueva pregunta si descarga los modelos de este PC (Inicio, configurar.js arranqueHtml): los servidores
-# que arrancan los tests heredan esto y ni lo preguntan (test_ui_arranque la prueba contra una URL de modelos falsa)
+# que arrancan los tests heredan esto y no la retoman solos (test_ui_arranque la prueba contra una URL de modelos falsa)
 os.environ.setdefault("CHULETA_PRUEBAS_SIN_DESCARGA_AUTO", "1")
 
 import server  # noqa: E402  (después de preparar sys.path)
