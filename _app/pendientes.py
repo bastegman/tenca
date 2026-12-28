@@ -234,25 +234,26 @@ def _casi(k):
     return " ".join(p for p in k.split() if p not in _ARTICULOS)
 
 
-def _responsable_cambia(a, b):
-    """¿El cambio de responsable se explica solo? El mismo, uno sin responsable, o una voz sin nombre («Persona 2»)
-    que ahora lo tiene. De «Luis» a «Ana», no: pueden ser dos tareas iguales de dos personas."""
-    a, b = normalizar(a), normalizar(b)
-    return a == b or not a or not b or bool(_SIN_NOMBRE.match(a) or _SIN_NOMBRE.match(b))
+def _responsable_casa(viejo, nuevo):
+    """¿Puede ser la misma tarea? El mismo responsable, uno sin responsable o una voz sin nombre («Persona 2») que
+    ahora lo tiene. De «Persona 2» a «Persona 3», o de «Luis» a «Ana», no: pueden ser dos tareas iguales de dos
+    personas."""
+    a, b = normalizar(viejo), normalizar(nuevo)
+    return a == b or not a or not b or bool(_SIN_NOMBRE.match(a) and not _SIN_NOMBRE.match(b))
 
 
 def _misma_tarea(vieja, tareas, usadas, claves_viejas=(), minuto_s=60):
     """La tarea del resumen nuevo que es `vieja` con otro responsable o sin un artículo, o None (ver
     conservar_hechas). Nunca una que ya estaba tal cual en el resumen viejo (otra tarea, abierta, de otra persona). Si
     las dos citan su minuto, tiene que ser el mismo; si falta en alguna, el responsable tiene que casar
-    (_responsable_cambia). En la duda, ninguna: quedan las dos tareas."""
+    (_responsable_casa). En la duda, ninguna: quedan las dos tareas."""
     k = normalizar(vieja["tarea"])
     if len(k.split()) < 3:
         return None
 
     def encaja(t):
         if vieja["segundo"] is None or t["segundo"] is None:
-            return _responsable_cambia(vieja["responsable"], t["responsable"])
+            return _responsable_casa(vieja["responsable"], t["responsable"])
         return abs(t["segundo"] - vieja["segundo"]) <= minuto_s
     cand = [t for t in tareas if not t["hecha"] and t["i"] not in usadas and _casi(normalizar(t["tarea"])) == _casi(k)
             and t["clave"] not in claves_viejas and encaja(t)]

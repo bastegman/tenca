@@ -320,6 +320,13 @@ class Revision1PendientesTests(unittest.TestCase):
         corto = pendientes.conservar_hechas("- [x] Persona 2: acta\n", "- [ ] Ana: acta\n")
         self.assertIn("- [ ] Ana: acta", corto)
 
+    def test_dos_voces_sin_nombre_no_son_la_misma(self):
+        for a, b in (("Persona 2", "Persona 3"), ("Ana", "Persona 3")):
+            nuevo = pendientes.conservar_hechas(f"## Próximos pasos\n- [x] {a}: enviar el acta al cliente [10:00]\n",
+                                                f"## Próximos pasos\n- [ ] {b}: enviar el acta al cliente\n")
+            self.assertIn(f"- [ ] {b}: enviar el acta al cliente", nuevo)
+            self.assertIn(f"- [x] {a}: enviar el acta al cliente", nuevo)
+
     def test_sin_minuto_en_una_de_las_dos(self):
         """Si falta el minuto en alguna, es la misma solo con el mismo texto (artículos aparte) y un responsable que
         case; en la duda quedan las dos: la nueva sin hacer y la vieja hecha."""
