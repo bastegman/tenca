@@ -474,7 +474,10 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .toast { min-width: 260px; max-width: 420px; padding: 11px 14px; border-radius: var(--radius); background: var(--ink); color: var(--panel); box-shadow: var(--shadow); font-size: 13.5px; animation: tin .18s ease-out; cursor: pointer; }
 /* las filas de «Para revisar» (hoy.css) pueden quedar a la altura del aviso: a la izquierda de sus botones
    («Transcribir») o, con la agenda a la derecha, encima de ella sin pasarse de su columna */
-@media (min-width: 700px) and (max-width: 1379px) { body:not(.aj-abierto) .toasts { right: 210px; } }
+@media (min-width: 700px) and (max-width: 1379px) {
+  .hr-acts { flex-direction: column; align-items: flex-end; }
+  body:not(.aj-abierto) .toasts { right: 250px; }
+}
 @media (min-width: 1380px) { .toast { max-width: 340px; } }
 .toast svg { width: 15px; height: 15px; vertical-align: -3px; margin-right: 4px; }
 .toast.err { background: var(--err); color: var(--err-ink); }
