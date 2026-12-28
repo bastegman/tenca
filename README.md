@@ -105,9 +105,10 @@ También funciona en Mac (macOS 14 o posterior): ver «En Mac».
    «Tenca» en el escritorio y en el menú Inicio y la añade a **Aplicaciones instaladas**
    (`HKCU\…\Uninstall\Tenca`, sin administrador). Al terminar dice dónde ha quedado; la carpeta descomprimida ya se
    puede borrar.
-3. Se abre Tenca y ya se puede grabar: empieza en «Solo en este PC», sin elegir nada, y descarga sola el modelo de
-   transcripción (una vez, con su % en la portada). Después de la primera reunión, una tarjeta que no bloquea te
-   cuenta las otras dos opciones y qué sale del PC con cada una; «Seguir solo en este PC» la quita. Cuando quieras,
+3. Se abre Tenca y ya se puede grabar: empieza en «Solo en este PC», sin elegir nada. La portada pregunta una vez si
+   descarga los modelos de transcripción (dice cuánto ocupan, unos 2 GB; «Elegir otra cosa» enseña las demás opciones)
+   y, con el sí, enseña su %. Si grabas antes, se descargan al transcribir. Después de la primera reunión, una tarjeta
+   que no bloquea te cuenta las otras dos opciones y qué sale del PC con cada una; «Seguir solo en este PC» la quita. Cuando quieras,
    «Configurar Tenca» (⚙ Ajustes → Procesado) cambia de opción y al final lo prueba todo:
    **Solo en este PC** (Whisper transcribe en tu ordenador, nada sale de él, sin resumen con IA), **Con tu cuenta de
    Claude** (transcribe en tu PC y resume con Claude usando tu suscripción, personal o de empresa, a través de Claude
@@ -612,11 +613,14 @@ Cómo protege tus reuniones:
 - **Se apaga al momento.** El ajuste se lee en cada llamada: al desmarcarlo, la siguiente ya no lee nada, aunque la app
   de IA siga abierta.
 - **Solo lectura.** No puede cambiar, mover ni borrar nada, ni darle a la app de IA el audio, tus claves o las huellas
-  de voz. Lo único que escribe es su registro de accesos.
+  de voz. Lo único que escribe, en la carpeta de datos, es su registro de accesos y la lista de reuniones que se podían
+  ver la última vez que todas las carpetas excluidas estaban en su sitio.
 - **Respeta lo que excluyes.** Lo que mandaste a la papelera ya no está. Las carpetas que marques en «Carpetas que no
   ven» no salen en ninguna lista ni búsqueda, tampoco las de dentro, ni a través de un enlace o de otra carpeta
-  vinculada que lleve a ellas. Siguen excluidas si las renombras o mueves desde Tenca; si lo haces fuera (en el
-  Explorador o el Finder), Ajustes lo dice y hay que marcar la nueva. Los participantes que sugirieron Outlook o Teams
+  vinculada que lleve a ellas. Siguen excluidas si las renombras o mueves desde Tenca. Si una desaparece de su sitio
+  (la renombras en el Explorador o el Finder, la borras, su disco no está conectado), los asistentes no ven ninguna
+  reunión nueva hasta que vuelva o hasta que marques la nueva y pulses «Ya está revisado» en Ajustes. Lo que saques
+  tú de una carpeta excluida que sigue en su sitio sí se ve. Los participantes que sugirieron Outlook o Teams
   y no has confirmado no salen, como en el resumen con IA. Lo que solo escondes de la vista (carpetas ocultas en
   «Ordenar y ocultar», proyectos sin mostrar) sí se lee: si no quieres que lo vea, márcalo en «Carpetas que no ven».
 - **No sale de tus carpetas.** Solo lee dentro de la carpeta de Tenca y de las vinculadas: una reunión se pide por el
