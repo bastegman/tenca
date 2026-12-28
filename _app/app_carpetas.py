@@ -17,6 +17,7 @@ import calendario
 import conservar
 import engines
 import resumen_voces
+import voces_directo
 from ajustes import moved_rel, settings_moved
 from biblioteca import (COMPLETE, DATE_RE, IDIOMA_RE, SIDE_EXTS, STEM_FMT, Movimientos, carpetas_reunion, dump_notes,
                         parse_notes, struct_de, temas)
@@ -164,6 +165,7 @@ class Carpetas:
         self.jobs._cloud_text().set(rel, False)  # otra reunion que acabe con este nombre no hereda su origen
         shutil.rmtree(backup_dir(rel), ignore_errors=True)
         self.jobs.voice_vectors.pop(rel, None)
+        voces_directo.olvidar(self.jobs, rel, p)
         try:
             temas().set(rel, None)
         except OSError:
@@ -514,6 +516,7 @@ class Carpetas:
         vv = getattr(self.jobs, "voice_vectors", None)
         if vv is not None and old in vv:
             vv[new] = vv.pop(old)
+        voces_directo.movida(self.jobs, old, new)
         try:  # su tema la sigue
             temas().moved(old, new)
         except OSError:
@@ -830,6 +833,9 @@ class Carpetas:
         vv = self.jobs.voice_vectors
         for r in [r for r in list(vv) if moved_rel(r, old, new, folder=True)]:
             vv[moved_rel(r, old, new, folder=True)] = vv.pop(r)
+        vd = getattr(self.jobs, "voces_directo", None)
+        for r in [r for r in list(vd.huellas if vd is not None else ()) if moved_rel(r, old, new, folder=True)]:
+            voces_directo.movida(self.jobs, r, moved_rel(r, old, new, folder=True))
         try:  # el tema de sus reuniones y el id de sus listas
             temas().moved(old, new, folder=True)
         except OSError:

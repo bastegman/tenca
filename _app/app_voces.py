@@ -178,7 +178,8 @@ class Voces:
             voces_directo.purgar(todo=True)
             vd = getattr(self.jobs, "voces_directo", None)
             if vd is not None:
-                vd.huellas.clear()
+                with vd.lock:  # (un bloque que esté acabando las apunta con este candado)
+                    vd.huellas.clear()
         log(f"🗣 voces {'activadas' if on else 'desactivadas'}")
         return self.voices_state()
 

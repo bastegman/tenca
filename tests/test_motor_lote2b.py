@@ -19,6 +19,7 @@ from unittest import mock
 from support import TempTree, bare_jobs, server, srt_text, wav_bytes, FakeJob  # noqa: F401
 
 import conservar  # noqa: E402
+import engines  # noqa: E402
 import plan as grabar_plan  # noqa: E402
 
 WINDOWS = sys.platform == "win32"
@@ -1243,6 +1244,81 @@ class VocesDirectoTests(Base):
         voices.write_sidecar(out, {"version": 1, "tramos": [{"inicio": 0.0, "fin": hasta, "h": "h1"}],
                                    "hablantes": {"h1": {"segundos": hasta, "breve": False}}, "creado": "x"})
         return {"huellas": {"h1": [0.1] * voices.DIM}}
+
+    def con_bloque(self, job, args, **kw):
+        """El subproceso de un bloque, que deja su fichero en la caché como el de verdad."""
+        voices.bloque_guardar(args[args.index("--cache") + 1], "k", [([(0.0, 5.0)], [0.1] * voices.DIM, 5.0)], 0.0)
+        return self.subproceso(job, args, **kw)
+
+    def quedan(self):
+        """(ficheros de bloques en el disco, reuniones con huellas en memoria)"""
+        base = os.path.join(self.data_dir, voices.BLOQUES_DIR)
+        return sum(len(fs) for _, _, fs in os.walk(base)), sorted(self.vd.huellas)
+
+    def un_bloque(self, sub=None):
+        self.a.jobs.voces_directo = self.vd
+        self.job.recorded = voices.BLOQUE_S + 30
+        with mock.patch.object(self.a.jobs, "_voices_subprocess", sub or self.con_bloque, create=True):
+            self.vd.paso()
+
+    def test_los_bloques_se_borran_aunque_falle_o_se_cancele(self):
+        jobs = self.a.jobs
+        jobs.settings, jobs.schedule_outputs = self.a.settings, lambda rel, delay=4.0: None
+        for error, estado in ((engines.Cancelled(), "cancelled"), (engines.EngineError("no"), "error")):
+            with self.subTest(estado):
+                self.vd.hechos.clear()
+                self.vd.finales.clear()
+                self.un_bloque()
+                self.assertEqual(self.quedan(), (1, [self.rel]))
+                j = FakeJob(self.rel, kind="voces")
+                j.then_summary, j.started, j.name, j.error = False, 0, "x", None
+                with mock.patch.object(jobs, "_voices_subprocess", mock.Mock(side_effect=error), create=True):
+                    jobs._run_voices(j)
+                self.assertEqual((j.status, self.quedan()[0]), (estado, 0))
+
+    def test_los_bloques_se_borran_al_cancelar_en_la_cola(self):
+        self.un_bloque()
+        j = FakeJob(self.rel, status="queued", kind="voces")
+        j.id = "voces1"
+        self.a.jobs.list.append(j)
+        self.assertTrue(self.a.jobs.cancel(j.id))
+        self.assertEqual(self.quedan()[0], 0)
+
+    def test_borrar_la_reunion_borra_sus_bloques(self):
+        self.un_bloque()
+        self.job.status, self.job.recording = "done", False
+        p = os.path.join(self.root, self.rel)
+        self.wav(self.rel, 2.0)
+        os.utime(p, (1e9, 1e9))
+        self.a.library.at = 0
+        self.a.library.refresh()
+        self.a.jobs._cloud_text, self.a.jobs.forget_outputs = mock.Mock(), lambda rel: 0
+        with mock.patch("app_carpetas.to_recycle_bin", lambda g, **k: [os.remove(f) for f in g]), \
+                mock.patch.object(type(self.a), "_movs", lambda s: mock.Mock()):
+            self.assertTrue(self.a._delete({"path": self.rel})["ok"])
+        self.assertFalse(os.path.exists(p))
+        self.assertEqual(self.quedan(), (0, []))
+
+    def test_mover_la_reunion_lleva_sus_bloques(self):
+        self.un_bloque()
+        otra = "Alfa/2026-11-16 10-00-00 - Otro.wav"
+        voces_directo.movida(self.a.jobs, self.rel, otra)
+        self.assertEqual(self.quedan(), (1, [otra]))
+        self.assertTrue(os.path.isdir(voces_directo.cache_dir(os.path.join(self.root, otra))))
+        with open(os.path.join(os.path.dirname(voces_directo.__file__), "app_carpetas.py"), encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("voces_directo.movida(self.jobs, old, new)", src)
+        self.assertIn("voces_directo.movida(self.jobs, r, moved_rel(r, old, new, folder=True))", src)
+
+    def test_voces_apagado_con_un_bloque_en_marcha(self):
+        def sub(job, args, **kw):
+            r = self.con_bloque(job, args, **kw)
+            self.a.jobs.voices_on = lambda: False  # se apaga (y se purga) antes de que el subproceso escriba lo suyo
+            self.assertTrue(kw["cancel"]())
+            return r
+        self.un_bloque(sub)
+        self.assertEqual(self.quedan(), (0, []))
+        self.assertFalse(os.path.exists(voices.sidecar_path(os.path.join(self.root, self.rel))))
 
     def test_solo_con_el_directo_en_la_nube_y_al_completar_un_bloque(self):
         self.job.recorded = voices.BLOQUE_S + 5  # bloque completo, sin el margen aún

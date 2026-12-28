@@ -25,7 +25,7 @@ import uuid
 
 import engines
 import voices
-from common import MAC, log, log_exc
+from common import MAC, ApiError, log, log_exc
 from rutas import DATA_DIR, safe
 
 PASO_S = 15        # cada cuánto se mira si algún directo en la nube ha completado un bloque
@@ -41,14 +41,33 @@ def en_la_nube(job):
 
 def cache_dir(audio_abs):
     """Lo de cada bloque de esa grabación (voices.bloque_guardar): en una carpeta suya, que se borra en cuanto termina
-    su identificación de siempre (lleva las huellas de voz de todos los que hablan), al arrancar si
-    es vieja y al apagar «Voces»."""
+    su identificación de siempre, bien o mal (lleva las huellas de voz de todos los que hablan), al borrar la reunión,
+    al apagar «Voces» y, lo que quede de un cierre a medias, cuando es vieja (purgar)."""
     k = hashlib.md5(os.path.normcase(os.path.abspath(audio_abs)).encode("utf-8")).hexdigest()[:16]
     return os.path.join(DATA_DIR, voices.BLOQUES_DIR, k)
 
 
 def borrar_cache(audio_abs):
     shutil.rmtree(cache_dir(audio_abs), ignore_errors=True)
+
+
+def olvidar(jobs, rel, audio_abs):
+    """Una reunión que se borra: sus bloques y sus huellas en memoria."""
+    vd = getattr(jobs, "voces_directo", None)
+    if vd is not None:
+        vd.huellas.pop(rel, None)
+    borrar_cache(audio_abs)
+
+
+def movida(jobs, old, new):
+    """Una reunión movida o renombrada: sus bloques y sus huellas en memoria van con ella."""
+    vd = getattr(jobs, "voces_directo", None)
+    if vd is not None and old in vd.huellas:
+        vd.huellas[new] = vd.huellas.pop(old)
+    try:
+        os.rename(cache_dir(safe(old)), cache_dir(safe(new)))
+    except (ApiError, OSError):  # lo normal: ya no hay bloques
+        pass
 
 
 _EXCLUIDAS = set()  # las carpetas ya excluidas de Time Machine por este proceso
@@ -143,9 +162,10 @@ class VocesDirecto:
             self.identificar(job, hasta)
 
     def sigue(self, job):
-        """El bloque solo se identifica mientras el directo siga en la nube con la grabación en marcha."""
-        return (job.status == "running" and job.recording and en_la_nube(job) and job.path not in self.finales
-                and not getattr(self.jobs, "closing", False))
+        """El bloque solo se identifica mientras el directo siga en la nube con la grabación en marcha y «Voces»
+        encendido."""
+        return (self.jobs.voices_on() and job.status == "running" and job.recording and en_la_nube(job)
+                and job.path not in self.finales and not getattr(self.jobs, "closing", False))
 
     # --- un bloque
     def identificar(self, job, hasta):
@@ -183,6 +203,8 @@ class VocesDirecto:
             return False
         finally:
             self.en_curso = None
+            if not jobs.voices_on():  # apagado con el bloque en marcha: lo que haya escrito después de la purga
+                borrar_cache(abs_path)
             for f in (tmp, niveles):
                 try:
                     os.remove(f)
@@ -222,8 +244,8 @@ class VocesDirecto:
     def final(self, rel, audio_abs):
         """Empieza la identificación de siempre de esa reunión: lo parcial ya no se escribe (y el subproceso de un
         bloque que siga en marcha se corta). Devuelve los argumentos de voices.py para usar los mismos bloques y lo ya
-        hecho; quien llama solo los pasa si el sidecar dice que se identificó en directo («rejilla») y, al terminar
-        bien, borra la carpeta de sus bloques (borrar_cache)."""
+        hecho; quien llama solo los pasa si el sidecar dice que se identificó en directo («rejilla») y, al terminar,
+        borra la carpeta de sus bloques (borrar_cache)."""
         with self.lock:
             self.finales.add(rel)
         return ["--rejilla", "--cache", cache_dir(audio_abs)]

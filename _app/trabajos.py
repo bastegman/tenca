@@ -1690,9 +1690,8 @@ class Jobs:
             voices.write_sidecar(side, data)
             restore = None
             self.voice_vectors[job.path] = huellas
-            if vd is not None:  # lo de sus bloques ya no hace falta (y lleva huellas de voz): fuera, tambien si la
-                vd.huellas.pop(job.path, None)  # grabacion termino antes de acabar el primero (sin «rejilla»)
-                voces_directo.borrar_cache(abs_path)
+            if vd is not None:
+                vd.huellas.pop(job.path, None)
             try:
                 self._suggest_participants(abs_path, data)
             except OSError:
@@ -1724,6 +1723,8 @@ class Jobs:
             if job.path in sm["pend"] or job.path in sm["reintentando"] or job.path in sm["intentos"]:
                 sm["reintentando"].discard(job.path)  # terminado (bien, mal o cancelado): lo que quede, en disco
                 self._sin_memoria_guardar()
+            if job.path not in sm["pend"]:  # sin reintento pendiente, sus bloques fuera (llevan huellas de voz),
+                self._sin_bloques(job.path)  # tambien si fallo, se cancelo o no llego a completar el primero
             if restore:  # el subproceso pudo dejar un sidecar nuevo sin lo que el usuario ya habia dicho
                 try:
                     voices.write_sidecar(*restore)
@@ -1732,6 +1733,13 @@ class Jobs:
             self.library.at = 0
             if job.then_summary:
                 self.auto_summary(job.path)
+
+    @staticmethod
+    def _sin_bloques(rel):
+        try:
+            voces_directo.borrar_cache(safe(rel))
+        except ApiError:  # ya no esta: si se borro o se movio, sus bloques se fueron con ella
+            pass
 
     def cancel(self, job_id):
         queued_pass = None
@@ -1742,6 +1750,8 @@ class Jobs:
                     if j.status == "queued":
                         j.status, j.stage, j.finished = "cancelled", "Cancelado", time.time()
                         queued_pass = j.path if getattr(j, "final_pass", False) else None
+                        if j.kind == "voces":
+                            self._sin_bloques(j.path)
                     else:
                         j.stage = "Cancelando…"
                     break
