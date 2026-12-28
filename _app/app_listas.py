@@ -9,15 +9,14 @@ import sys
 import unicodedata
 
 import engines
-import mcp_tenca
 from ajustes import settings_moved
 from biblioteca import temas
 from carpetas import project_folders_resolved, rec_folder_origin, to_recycle_bin
-from common import APP_NAME, ApiError, clean_name, fold, log, log_exc, save_text
+from common import APP_NAME, ApiError, clean_name, fold, log, save_text
 from listas import (_list_vocab, _one_per_line, check_perfil, check_vocab_link, find_vocab, import_vocab, list_vocab,
                     perfil_de, read_vocab, resolve_perfil, update_perfil, vocab_fit, vocab_info, vocab_link_name,
                     vocab_links_estado)
-from rutas import DATA_DIR, LINK, LINKS, ROOT, VLINK, VOCAB_LINKS, _inside, in_app_dir, link_id, rel_of, safe
+from rutas import LINK, LINKS, ROOT, VLINK, VOCAB_LINKS, _inside, in_app_dir, link_id, rel_of, safe
 
 
 _PC_CASE_SENSITIVE = 11  # el de <unistd.h> de macOS: os.pathconf_names no lo trae
@@ -105,10 +104,6 @@ class Listas:
             LINKS[lid] = {"name": clean_name(b.get("name") or os.path.basename(path)), "path": path}
             self._save_links()
             log(f"🔗 carpeta vinculada: {path}")
-            try:
-                mcp_tenca.foto_vinculada(DATA_DIR)
-            except OSError:
-                log_exc()
             if before:
                 self._vocab_ids_moved(before)
         return {"rel": LINK + lid, "name": LINKS[lid]["name"]}
@@ -128,10 +123,6 @@ class Listas:
         if busy or (self.rec and self.rec.alive() and rel_of(self.rec.path).startswith(LINK + lid)):
             raise ApiError("Se está grabando o transcribiendo algo de esa carpeta; espera a que termine.")
         before = self._vocab_ids() if VOCAB_LINKS else {}
-        # las excluidas para los asistentes (MCP) que hay dentro dejan de estar a propósito: no «faltan», salvo la que
-        # ya faltaba (puede ser cualquiera de las nuevas)
-        suyas = [x for x in mcp_tenca.excluidas(self.settings.get()) if mcp_tenca.excluida(x, [LINK + lid])]
-        faltaban = mcp_tenca.faltan({x: mcp_tenca._numero(x) for x in suyas}, mcp_tenca.leer_foto(DATA_DIR))
         l = LINKS.pop(lid)
         self._save_links()
         if before:
@@ -151,10 +142,6 @@ class Listas:
             if isinstance(pf, dict) and (pf.get("folder") or "").startswith(LINK + lid):
                 pf["folder"] = None
         self.settings.update(quitar)
-        try:
-            mcp_tenca.dar_por_buenas([x for x in suyas if x not in faltaban], DATA_DIR)
-        except OSError:
-            log_exc()
         log(f"🔗 carpeta desvinculada (no se ha tocado nada): {l['path']}")
         return {"ok": True}
 

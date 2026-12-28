@@ -486,6 +486,7 @@ class Carpetas:
         old, new = rel_of(src), rel_of(nuevo or moves[-1][1])
         reg = carpetas_reunion()
         if own and _norm_dir(new_dir) != _norm_dir(own):  # la carpeta de la reunion se ha quedado vacia
+            falta = mcp_tenca.faltan({rel_of(own): mcp_tenca._numero(rel_of(own))}, mcp_tenca.leer_foto(DATA_DIR))
             try:
                 os.rmdir(own)
             except OSError:
@@ -494,6 +495,12 @@ class Carpetas:
             reg.discard(old_dir)
             reg.add(new_dir_rel)
             self._rename_refs(old_dir, new_dir_rel, folder=True)  # favoritos e icono de la carpeta
+            if not falta:  # excluida para los asistentes (MCP): la nueva es otra carpeta del disco, pero es la suya
+                try:
+                    mcp_tenca.dar_por_buenas([x for x in mcp_tenca.excluidas(self.settings.get())
+                                              if x.casefold() == new_dir_rel.casefold()], DATA_DIR)
+                except OSError:
+                    log_exc()
             if getattr(self, "settings", None) is not None:
                 self.settings.update(lambda d: settings_moved(d, old_dir, new_dir_rel, folder=True))
         elif fuera and os.path.dirname(src) != dest_dir:  # sacada de su carpeta: esa ya no es de ninguna reunion

@@ -811,7 +811,7 @@ class FaltaUnaExcluidaTests(_Reuniones):
         self.assertEqual(st["faltan"], [{"path": lid + "/Privada2", "nombre": "una carpeta que ya no está vinculada"}])
         self.assertEqual(self.ids(), (antes, True))
 
-    def test_desvinculada_desde_tenca_no_falta_y_al_volver_sigue_excluida(self):
+    def test_desvinculada_desde_tenca_falta_hasta_confirmarlo_y_al_volver_sigue_excluida(self):
         fuera = os.path.join(self.tmp, "Fuera")
         os.makedirs(fuera)
         with open(os.path.join(fuera, "2026-11-26 10-00 X.wav"), "wb") as f:
@@ -823,7 +823,9 @@ class FaltaUnaExcluidaTests(_Reuniones):
         self.app.settings = server.Store(os.path.join(self.data_dir, "settings.json"), server.DEFAULT_SETTINGS)
         self.app.jobs, self.app.rec, self.app.library = mock.Mock(snapshot=lambda: []), None, mock.Mock()
         self.app._link_remove({"path": lid})
-        self.assertEqual(self.app.mcp_ajuste(None)["faltan"], [])
+        self.assertEqual([f["path"] for f in self.app.mcp_ajuste(None)["faltan"]], [lid])
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], True))
+        self.assertEqual(self.app.mcp_ajuste({"revisadas": [lid]})["faltan"], [])
         self.assertEqual(self.ids(), ([self.ALFA, self.BETA], False))
         self.ajustes(dict(con, mcp_excluidas=self.app.settings.get()["mcp_excluidas"]))  # se vuelve a vincular
         self.assertEqual(self.ids(), ([self.ALFA, self.BETA], False))
@@ -846,7 +848,8 @@ class FaltaUnaExcluidaTests(_Reuniones):
         return ":" + mcp_tenca.rutas.link_id(p)
 
     def test_desvinculada_y_vinculada_en_su_sitio_nuevo(self):
-        """Con la carpeta movida antes o después de quitarla de Tenca: es otra ruta, así que se avisa."""
+        """Con la carpeta movida antes o después de quitarla de Tenca; vinculada otra vez o arrastrada dentro de la
+        de Tenca."""
         for excl in ("", "/Privada2"):
             for movida_antes in (True, False):
                 with self.subTest(excl=excl, movida_antes=movida_antes):
@@ -857,13 +860,15 @@ class FaltaUnaExcluidaTests(_Reuniones):
                         os.rename(d, d + " 2")
                         self.assertEqual(self.ids(), (antes[0], True))
                     self.app._link_remove({"path": self.lid(d)})
-                    self.assertEqual(self.ids(), (antes[0], movida_antes))
+                    self.assertEqual(self.ids(), (antes[0], True))
                     if not movida_antes:
                         os.rename(d, d + " 2")
                     self.app.link_add({"path": d + " 2"})
                     self.assertEqual(self.ids(), (antes[0], True))
                     self.app._link_remove({"path": self.lid(d + " 2")})
-                    shutil.rmtree(d + " 2")
+                    os.rename(d + " 2", os.path.join(self.root, "Dentro"))
+                    self.assertEqual(self.ids(), (antes[0], True))
+                    shutil.rmtree(os.path.join(self.root, "Dentro"))
                     os.remove(os.path.join(self.data_dir, mcp_tenca.FOTO))
 
     def test_vinculada_otra_vez_y_renombrada_antes_de_leer(self):
@@ -871,9 +876,7 @@ class FaltaUnaExcluidaTests(_Reuniones):
         antes = self.ids()[0]
         self.app._link_remove({"path": self.lid(d)})
         self.app.link_add({"path": d})
-        self.assertEqual(mcp_tenca.leer_foto(self.data_dir)["excluidas"],
-                         {self.lid(d) + "/Privada2": os.stat(os.path.join(d, "Privada2")).st_ino})
-        self.assertEqual(self.app.mcp_ajuste(None)["faltan"], [])
+        self.assertEqual(self.app.mcp_ajuste(None)["faltan"], [])  # la misma, en su sitio
         os.rename(os.path.join(d, "Privada2"), os.path.join(d, "Otra"))
         self.assertEqual(self.ids(), (antes, True))
 
@@ -903,6 +906,30 @@ class FaltaUnaExcluidaTests(_Reuniones):
         self.app._rename_refs("Beta", "Beta 2", folder=True)
         self.assertEqual([f["path"] for f in self.app.mcp_ajuste(None)["faltan"]], ["Beta 2/Dentro"])
         self.assertTrue(self.ids()[1])
+
+    def test_otra_excluida_ocupa_el_nombre_de_la_que_falta(self):
+        for orden in (["Privada", "Beta"], ["Beta", "Privada"]):
+            with self.subTest(orden=orden):
+                self.app.settings.update(lambda d: d.update(mcp_excluidas=[]))
+                self.app.mcp_ajuste({"excluidas": orden})
+                self.assertEqual(self.ids(), ([self.ALFA], False))
+                self.renombrar("Privada", "Privada vieja")
+                self.renombrar("Beta", "Privada")
+                self.app._rename_refs("Beta", "Privada", folder=True)
+                self.assertEqual(self.ids(), ([self.ALFA], True))
+                self.assertEqual([f["path"] for f in self.app.mcp_ajuste(None)["faltan"]], ["Privada"])
+                self.renombrar("Privada", "Beta")
+                self.renombrar("Privada vieja", "Privada")
+                os.remove(os.path.join(self.data_dir, mcp_tenca.FOTO))
+
+    def test_desmarcar_y_volver_a_marcar_no_la_confirma(self):
+        self.ids()
+        self.renombrar("Privada", "Confidencial")
+        os.makedirs(os.path.join(self.root, "Privada"))
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], True))
+        self.app.mcp_ajuste({"excluidas": []})
+        self.app.mcp_ajuste({"excluidas": ["Privada"]})
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], True))
 
     def test_recien_excluida_que_vuelve_a_su_nombre_de_antes(self):
         """Lo que se veía de ella antes de excluirla ya no cuenta como «ya se veía»."""

@@ -62,9 +62,11 @@ class Ajustes:
                     d["mcp_excluidas"] = excl
             self.settings.update(upd)
             st = self.settings.get()
-            try:  # las que se marcan ahora y están; una que no está (una página con el árbol de antes) falta
-                mcp_tenca.dar_por_buenas([x for x in mcp_tenca.excluidas(st) if x not in previas
-                                          and mcp_tenca._numero(x)], DATA_DIR)
+            try:  # las que se marcan ahora y están; una que no está (una página con el árbol de antes) falta, y la que
+                # ya faltaba, también (desmarcarla y volver a marcarla no la confirma)
+                ahora = {x: mcp_tenca._numero(x) for x in mcp_tenca.excluidas(st) if x not in previas}
+                falta = mcp_tenca.faltan(ahora, mcp_tenca.leer_foto(DATA_DIR))
+                mcp_tenca.dar_por_buenas([x for x in ahora if x not in falta], DATA_DIR)
             except OSError:
                 log_exc()
             log(f"ajustes: asistentes de IA (MCP) {'activados' if st.get('mcp_activado') else 'desactivados'}"

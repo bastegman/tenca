@@ -289,7 +289,8 @@ def _numero(x, carpetas=()):
 
 def faltan(numeros, foto):
     """Las excluidas ({ruta: _numero}) que ya no son la carpeta que eran: no están, o hay otra con su nombre (renombrada
-    fuera de Tenca y vuelta a crear). La que faltaba y se dio por buena no cuenta hasta que vuelva y falte otra vez."""
+    fuera de Tenca y vuelta a crear), o se ha desvinculado la que las tenía dentro. La que faltaba y se dio por buena no
+    cuenta hasta que vuelva y falte otra vez."""
     antes = (foto or {}).get("excluidas") or {}
     return [x for x, n in numeros.items() if (n is None if x not in antes else antes[x] not in (None, n))]
 
@@ -310,17 +311,10 @@ def foto_renombrada(movida, data_dir=None):
     foto = leer_foto(data_dir)
     if foto:
         nuevas = {movida(x): n for x, n in foto["excluidas"].items()}
+        # otra excluida que faltaba de esa misma ruta: sigue faltando
+        nuevas.update({x: n for x, n in foto["excluidas"].items() if n is not None and movida(x) == x})
         if nuevas != foto["excluidas"]:
             guardar_foto(dict(foto, excluidas=nuevas), data_dir)
-
-
-def foto_vinculada(data_dir=None):
-    """Al vincular una carpeta: puede ser la de una excluida que no estaba y se dio por buena (desvinculada, movida y
-    vinculada en su sitio nuevo). La que ya está en su ruta se apunta; las demás vuelven a faltar."""
-    foto = leer_foto(data_dir)
-    if foto and None in foto["excluidas"].values():
-        ahora = {x: n or _numero(x) for x, n in foto["excluidas"].items()}
-        guardar_foto(dict(foto, excluidas={x: n for x, n in ahora.items() if n}), data_dir)
 
 
 def dentro(path, base):
@@ -929,7 +923,7 @@ def estado(st, data_dir, exe=None):
     foto = leer_foto(data_dir) if excl else None
     ahora = {x: _numero(x) for x in excl}
     if foto:  # la que no estaba y ha vuelto
-        apuntar = [x for x in excl if ahora[x] and foto["excluidas"].get(x, 0) is None]
+        apuntar = [x for x in excl if ahora[x] and not foto["excluidas"].get(x)]
     else:  # recién actualizada
         apuntar = [] if faltan(ahora, None) else excl
     try:  # se apuntan ya, sin esperar a que lea un asistente
