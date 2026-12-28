@@ -18,14 +18,15 @@ está en este repositorio. «Desarrollo y CI» es para quien mantiene el reposit
 - **Asistentes de IA (MCP):** si una carpeta de «Carpetas que no ven» desaparece de su sitio (la renombraste en el
   Explorador o el Finder, la moviste, su disco no está conectado), los asistentes dejan de ver cualquier reunión nueva
   hasta que vuelva o lo confirmes en Ajustes. Antes, la carpeta renombrada se volvía a ver. Una carpeta vinculada que
-  desvinculas y vuelves a vincular sigue sin verse.
+  desvinculas y vuelves a vincular sigue sin verse, y si la vinculas desde otro sitio, te lo pregunta.
 - **Grabar en una unidad de red** con menos de 500 MB libres: avisa y deja grabar, porque ese dato no siempre es de
   fiar. En un disco del equipo sigue sin empezar.
 - **Quién habla:** un nombre puesto mientras se graba solo pasa al resultado final si la voz es la misma; si no se
   puede comparar, queda «Persona 2». Antes podía acabar en otra persona.
-- **Tareas al volver a resumir:** dos tareas son la misma solo si el texto coincide (artículos aparte) y, cuando falta
-  el minuto en alguna, si no cambia el responsable. En la duda se quedan las dos.
-- **Avisos:** ya no tapan «Transcribir» en «Para revisar».
+- **Tareas al volver a resumir:** una tarea hecha sigue hecha solo si el texto coincide (artículos aparte), no pasa de
+  una persona a otra (de «Persona 2» a «Ana», sí) y no había otra igual sin hacer. En la duda se quedan las dos.
+- **Avisos:** ya no tapan los botones de «Para revisar»; en ventanas medianas, una fila con dos los lleva uno encima del
+  otro.
 - **Datos de voz temporales** (los que se guardan durante la grabación para adelantar «Quién habla»): en Mac quedan
   fuera de Time Machine. Se borran al terminar la identificación, también si falla o la cancelas, y al borrar la
   reunión; lo que quede si Tenca se cierra a medias se borra a las 12 horas con la app abierta.
