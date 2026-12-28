@@ -7,9 +7,9 @@ La fuente de verdad es el propio <audio>.resumen.md: una tarea es una línea «-
 sin otro fichero que se desincronice.
 
 Al regenerar un resumen (trabajos.Jobs._run_summary) no se pierde lo hecho: conservar_hechas marca ya hechas las tareas
-nuevas que son las mismas (mismo texto normalizado: nunca por parecido) y añade como hechas al final de los próximos
-pasos las que el resumen nuevo ya no trae. LOCK lo comparten esa escritura y «marcar» (leer, cambiar y escribir): un
-clic durante una regeneración no se pierde.
+nuevas que son las mismas (mismo texto normalizado, artículos aparte: nunca por parecido) y añade como hechas al final
+de los próximos pasos las que el resumen nuevo ya no trae. LOCK lo comparten esa escritura y «marcar» (leer, cambiar y
+escribir): un clic durante una regeneración no se pierde.
 
 Funciones puras (sin disco) salvo Cache, que relee un resumen solo si cambia su fecha o su tamaño y no abre los que
 OneDrive tiene «solo en línea» (leerlos los descargaría y, sin conexión, puede bloquear)."""
@@ -44,6 +44,10 @@ _PARTES_RESPONSABLE = re.compile(r"\s*(?:,|/|&|\+|;|\by\b|\be\b|\band\b)\s*")
 # «and»… (y «+» o «&» con espacios), nunca dentro de «I+D» (partida por «+», «I» contaba como «Yo»)
 YO_EN = ("me", "i")
 _PARTES_EN = re.compile(r"\s*(?:,|/|;|\by\b|\be\b|\band\b|\s&\s|\s\+\s)\s*")
+
+
+_ARTICULOS = frozenset("el la los las un una unos unas the".split())
+_SIN_NOMBRE = re.compile(r"(?:persona|hablante|speaker|person) \d+$")  # sobre normalizar(): una voz sin nombre
 
 
 class NoEsta(ValueError):
@@ -224,15 +228,34 @@ def _emparejar(hechas, tareas):
     return marcar
 
 
+def _casi(k):
+    """La clave sin artículos: «enviar acta» y «enviar el acta» son la misma tarea. Nada más se perdona: otra
+    preposición, otro número o un «no» la hacen otra."""
+    return " ".join(p for p in k.split() if p not in _ARTICULOS)
+
+
+def _responsable_cambia(a, b):
+    """¿El cambio de responsable se explica solo? El mismo, uno sin responsable, o una voz sin nombre («Persona 2»)
+    que ahora lo tiene. De «Luis» a «Ana», no: pueden ser dos tareas iguales de dos personas."""
+    a, b = normalizar(a), normalizar(b)
+    return a == b or not a or not b or bool(_SIN_NOMBRE.match(a) or _SIN_NOMBRE.match(b))
+
+
 def _misma_tarea(vieja, tareas, usadas, claves_viejas=(), minuto_s=60):
-    """La tarea del resumen nuevo que es `vieja` con otro responsable, o None (ver conservar_hechas). Nunca una que ya
-    estaba tal cual en el resumen viejo (otra tarea, abierta, de otra persona)."""
+    """La tarea del resumen nuevo que es `vieja` con otro responsable o sin un artículo, o None (ver
+    conservar_hechas). Nunca una que ya estaba tal cual en el resumen viejo (otra tarea, abierta, de otra persona). Si
+    las dos citan su minuto, tiene que ser el mismo; si falta en alguna, el responsable tiene que casar
+    (_responsable_cambia). En la duda, ninguna: quedan las dos tareas."""
     k = normalizar(vieja["tarea"])
     if len(k.split()) < 3:
         return None
-    cand = [t for t in tareas if not t["hecha"] and t["i"] not in usadas and normalizar(t["tarea"]) == k
-            and t["clave"] not in claves_viejas
-            and (vieja["segundo"] is None or t["segundo"] is None or abs(t["segundo"] - vieja["segundo"]) <= minuto_s)]
+
+    def encaja(t):
+        if vieja["segundo"] is None or t["segundo"] is None:
+            return _responsable_cambia(vieja["responsable"], t["responsable"])
+        return abs(t["segundo"] - vieja["segundo"]) <= minuto_s
+    cand = [t for t in tareas if not t["hecha"] and t["i"] not in usadas and _casi(normalizar(t["tarea"])) == _casi(k)
+            and t["clave"] not in claves_viejas and encaja(t)]
     return cand[0] if len(cand) == 1 else None
 
 
@@ -266,9 +289,9 @@ def conservar_hechas(viejo, nuevo):
         if t["clave"] not in en_el_nuevo:
             en_el_nuevo.add(t["clave"])  # (una vez aunque el viejo la tuviera repetida)
             # la misma tarea con otro responsable: «Persona 2: enviar el acta» y, tras poner nombre a esa voz y
-            # regenerar, «Ana: enviar el acta». Solo si la tarea, sin el responsable,
-            # es la misma, tiene al menos tres palabras y una sola del nuevo encaja (y en el mismo minuto, si los dos
-            # citan uno): nunca por parecido
+            # regenerar, «Ana: enviar el acta». Solo si la tarea, sin el responsable ni los artículos, es la misma,
+            # tiene al menos tres palabras y una sola del nuevo encaja (en el mismo minuto o, si falta en alguna, con
+            # un responsable que case): nunca por parecido
             otra = _misma_tarea(t, tareas, usadas, claves_viejas)
             if otra is not None:
                 usadas.add(otra["i"])

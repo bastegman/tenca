@@ -320,6 +320,34 @@ class Revision1PendientesTests(unittest.TestCase):
         corto = pendientes.conservar_hechas("- [x] Persona 2: acta\n", "- [ ] Ana: acta\n")
         self.assertIn("- [ ] Ana: acta", corto)
 
+    def test_sin_minuto_en_una_de_las_dos(self):
+        """Si falta el minuto en alguna, es la misma solo con el mismo texto (artículos aparte) y un responsable que
+        case; en la duda quedan las dos: la nueva sin hacer y la vieja hecha."""
+        def nueva_hecha(vieja, nueva):
+            out = pendientes.conservar_hechas(f"## Próximos pasos\n- [x] {vieja}\n",
+                                              f"## Próximos pasos\n- [ ] {nueva}\n")
+            ts = pendientes.extraer(out)
+            if len(ts) == 1:
+                return ts[0]["hecha"]
+            self.assertEqual([(t["texto"], t["hecha"]) for t in ts], [(nueva, False), (vieja, True)])  # nada se pierde
+            return False
+        for vieja, nueva in (
+                ("Persona 2: enviar el presupuesto al cliente [12:34]", "Ana: enviar el presupuesto al cliente"),
+                ("Persona 2: enviar el presupuesto al cliente", "Ana: enviar presupuesto al cliente [12:34]"),
+                ("Speaker 1: send the budget to Ana", "Luis: send budget to Ana"),
+                ("Ana: enviar el presupuesto al cliente [12:34]", "Ana: enviar presupuesto al cliente"),
+                ("Ana: enviar el presupuesto al cliente", "enviar el presupuesto al cliente [12:34]")):
+            self.assertTrue(nueva_hecha(vieja, nueva), (vieja, nueva))
+        for vieja, nueva in (
+                ("Luis: enviar el presupuesto al cliente [12:34]", "Ana: enviar el presupuesto al cliente"),
+                ("Luis: enviar el presupuesto al cliente", "Yo: enviar el presupuesto al cliente [12:34]"),
+                ("Ana: enviar el presupuesto al cliente [12:34]", "Ana: no enviar el presupuesto al cliente"),
+                ("Ana: enviar 2 copias del contrato", "Ana: enviar 3 copias del contrato"),
+                ("Ana: enviar el contrato a Luis", "Ana: enviar el contrato de Luis"),
+                ("Ana: enviar el presupuesto al cliente", "Ana: enviar el presupuesto revisado al cliente"),
+                ("Persona 2: enviar el acta", "Ana: enviar el acta de marzo [3:00]")):
+            self.assertFalse(nueva_hecha(vieja, nueva), (vieja, nueva))
+
     def test_una_abierta_de_otro_no_sale_hecha(self):
         """La tarea abierta de otra persona con el mismo texto que una hecha (que no vuelve tal cual) no
         se marca: ya estaba en el resumen viejo, no es «la misma con otro responsable»."""
