@@ -14,11 +14,12 @@ import threading
 import time
 
 import bandeja
+import conservar
 import directo_avisos
 import engines
 import live
 import voices
-from common import WINDOWS, log
+from common import MAC, WINDOWS, log
 
 
 class GlobalHotkey(threading.Thread):
@@ -202,6 +203,8 @@ WAV_BYTES_S = 48000 * 4
 DISCO_MIN_MB = 500        # por debajo no se empieza
 DISCO_AVISO_MIN = 120     # por debajo de ~2 h se avisa al empezar
 DISCO_FIN_MIN = 15        # y mientras graba, cuando quedan ~15 min
+DRIVE_REMOTE = 4          # GetDriveTypeW: una unidad de red
+MNT_LOCAL = 0x1000        # <sys/mount.h>: el sistema de ficheros esta en este Mac
 
 
 def disco_libre(folder):
@@ -212,17 +215,50 @@ def disco_libre(folder):
         return None
 
 
+def unidad_de_red(folder):
+    """True solo si se sabe que `folder` esta en una unidad de red (con sus enlaces resueltos): en Windows, la unidad
+    de su volumen es remota (tambien \\\\servidor\\carpeta); en Mac, el volumen no lleva MNT_LOCAL. Si no se puede
+    saber, False: se trata como un disco local."""
+    try:
+        path = os.path.realpath(folder)
+        if WINDOWS:
+            import ctypes
+            raiz = conservar._volumen(path)[0]
+            return bool(raiz) and ctypes.windll.kernel32.GetDriveTypeW(raiz) == DRIVE_REMOTE
+        return MAC and not _mac_f_flags(path) & MNT_LOCAL
+    except Exception:  # noqa: BLE001 (sin poder saberlo: local)
+        return False
+
+
+def _mac_f_flags(path):
+    """statfs(path).f_flags en macOS (os.statvfs no da MNT_LOCAL)."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    try:  # Intel: «statfs» a secas es la estructura antigua
+        statfs = getattr(libc, "statfs$INODE64")
+    except AttributeError:
+        statfs = libc.statfs
+    buf = ctypes.create_string_buffer(4096)  # struct statfs: 2168 bytes, f_flags (uint32) en el 64
+    if statfs(os.fsencode(path), buf):
+        raise OSError(ctypes.get_errno(), "statfs")
+    return struct.unpack_from("=I", buf, 64)[0]
+
+
 def minutos_txt(m):
     return f"{m} min" if m < 90 else f"{m / 60:.1f} h".replace(".", ",")
 
 
 def disco_al_empezar(folder, libre=None):
     """(error, aviso) para empezar a grabar en `folder`: error si no llega a DISCO_MIN_MB (no se empieza), aviso si
-    no caben ~2 h. (None, None) si hay sitio o no se puede saber."""
+    no caben ~2 h. En una unidad de red, por debajo de DISCO_MIN_MB solo se avisa: lo que dice que queda depende del
+    servidor (cuotas, espacio que crece) y puede no ser verdad. (None, None) si hay sitio o no se puede saber."""
     libre = disco_libre(folder) if libre is None else libre
     if libre is None:
         return None, None
     mb, minutos = int(libre / 1e6), int(libre / WAV_BYTES_S / 60)
+    if mb < DISCO_MIN_MB and unidad_de_red(folder):
+        return None, (f"la unidad de red dice que solo quedan {mb} MB (una hora de reunión ocupa unos 690 MB): si se "
+                      "llena, la grabación se cortará")
     if mb < DISCO_MIN_MB:
         return (f"No queda sitio en el disco para grabar: hay {mb} MB libres y hacen falta al menos {DISCO_MIN_MB} MB "
                 "(una hora de reunión ocupa unos 690 MB). Libera espacio o graba en otra carpeta."), None

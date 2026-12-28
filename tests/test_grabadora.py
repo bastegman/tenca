@@ -629,6 +629,15 @@ class CorteServidorTests(TempTree):
         self.assertEqual(recording.disco_al_empezar("x", libre=20e9), (None, None))
         self.assertEqual(recording.disco_al_empezar("x", libre=None), (None, None))
 
+    def test_en_una_unidad_de_red_se_avisa_y_se_graba(self):
+        """Lo que un servidor dice que le queda puede no ser verdad: por debajo de 500 MB se avisa y se graba."""
+        self.ctl_(modos=["vive"])
+        with mock.patch.object(recording, "disco_libre", lambda d: 100e6), \
+                mock.patch.object(recording, "unidad_de_red", lambda d: True):
+            r = self.start()
+        self.assertIn("la unidad de red dice que solo quedan 100 MB", r["aviso"])
+        self.assertEqual(len(self.arranques()), 1)
+
     def test_la_continuacion_sin_disco_lo_dice(self):
         self.ctl_(modos=["muere"])
         libre = iter([1e10, 100e6, 100e6])
@@ -640,6 +649,46 @@ class CorteServidorTests(TempTree):
         self.assertIn("No queda sitio en el disco", c["error"])
         self.assertEqual(len(self.arranques()), 1)
         self.assertTrue(any(t == "✖ No se ha podido seguir grabando" for t, b in self.avisos), self.avisos)
+
+
+class UnidadDeRedTests(unittest.TestCase):
+    def test_windows_por_el_tipo_de_la_unidad(self):
+        """GetDriveTypeW del volumen: 4 (red) es red; 3 (fijo), 2 (USB) y 1 (no se sabe), no; un fallo, tampoco."""
+        import ctypes
+        for tipo, red in ((4, True), (3, False), (2, False), (1, False), (0, False)):
+            dll = mock.Mock()
+            dll.kernel32.GetDriveTypeW.return_value = tipo
+            with mock.patch.object(recording, "WINDOWS", True), \
+                    mock.patch.object(ctypes, "windll", dll, create=True), \
+                    mock.patch.object(recording.conservar, "_volumen", return_value=("Z:\\", None)):
+                self.assertIs(recording.unidad_de_red("Z:\\Tenca"), red, tipo)
+        for volumen in ({"return_value": (None, None)}, {"side_effect": OSError("sin unidad")}):
+            with mock.patch.object(recording, "WINDOWS", True), \
+                    mock.patch.object(ctypes, "windll", mock.Mock(), create=True), \
+                    mock.patch.object(recording.conservar, "_volumen", **volumen):
+                self.assertIs(recording.unidad_de_red("Z:\\Tenca"), False)
+
+    def test_mac_por_mnt_local(self):
+        with mock.patch.object(recording, "WINDOWS", False), mock.patch.object(recording, "MAC", True):
+            for flags, red in ((recording.MNT_LOCAL, False), (0x0200_1000, False), (0x0200_0000, True), (0, True)):
+                with mock.patch.object(recording, "_mac_f_flags", return_value=flags):
+                    self.assertIs(recording.unidad_de_red("/Volumes/nas"), red, hex(flags))
+            with mock.patch.object(recording, "_mac_f_flags", side_effect=OSError("statfs")):
+                self.assertIs(recording.unidad_de_red("/Volumes/nas"), False)
+
+    def test_el_disco_de_este_equipo_es_local(self):
+        """Sin dobles: la carpeta temporal está en el disco de aquí (en Mac, con el statfs de verdad)."""
+        self.assertIs(recording.unidad_de_red(tempfile.gettempdir()), False)
+        if sys.platform == "darwin":
+            self.assertTrue(recording._mac_f_flags(tempfile.gettempdir()) & recording.MNT_LOCAL)
+            with self.assertRaises(OSError):
+                recording._mac_f_flags("/no/existe/esta/carpeta")
+
+    def test_sin_saberlo_se_trata_como_local(self):
+        with mock.patch.object(recording, "unidad_de_red", return_value=False):
+            error, aviso = recording.disco_al_empezar("x", libre=100e6)
+        self.assertIn("No queda sitio", error)
+        self.assertIsNone(aviso)
 
 
 class CortadaPendienteTests(unittest.TestCase):
