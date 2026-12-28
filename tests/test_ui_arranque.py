@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Empezar fácil, en un navegador real (Playwright + Chromium) con la app de verdad:
 
-- Instalación nueva: Inicio dice que ya se puede grabar en «Solo en este PC», sin elegir nada, y pide sola la descarga
-  del modelo de este PC (se ve con su %). Tras la primera reunión, una tarjeta que no bloquea propone resumir con IA y
-  dice qué sale del PC; «Seguir solo en este PC» la quita para siempre y «Ver las opciones» abre el asistente.
+- Instalación nueva: Inicio dice que ya se puede grabar en «Solo en este PC», sin elegir nada, y pregunta antes de
+  descargar los modelos de este PC (con su tamaño; con el sí, se ve su %, y al recargar los retoma). Tras la primera
+  reunión, una tarjeta que no bloquea propone resumir con IA y dice qué sale del PC; «Seguir solo en este PC» la quita
+  para siempre y «Ver las opciones» abre el asistente.
   A quien ya eligió (o tiene otra opción guardada) no le sale nada de esto.
 - Proyectos, workstreams y destinos: en una instalación nueva no se ven (tarjeta de grabar, Ajustes) hasta el primer
   proyecto, y desde entonces sí aunque se borre. Ajustes › Proyectos tiene «Mostrar proyectos y destinos»: encendido
@@ -43,7 +44,7 @@ class NuevaConDescargaTests(ArranqueBase):
     descarga no llega al servidor: /api/modelos y /api/modelos/descargar van simulados."""
     ENV = {"CHULETA_PRUEBAS_SIN_DESCARGA_AUTO": ""}
 
-    def test_lista_para_grabar_sin_elegir_y_descarga_sola(self):
+    def test_lista_para_grabar_sin_elegir_y_pregunta_antes_de_descargar(self):
         pedidas, estado = [], {"bajando": False}
 
         def modelos(route):
@@ -58,7 +59,7 @@ class NuevaConDescargaTests(ArranqueBase):
             estado["bajando"] = True
             modelos(route)
 
-        # las rutas, antes de cargar: Inicio pide la descarga nada más pintarse
+        # las rutas, antes de cargar: Inicio pide el estado de los modelos nada más pintarse
         ctx = nuevo_contexto(self.browser, bypass_csp=True, viewport={"width": 1280, "height": 800})
         self.addCleanup(ctx.close)
         pg = ctx.new_page()
@@ -75,8 +76,24 @@ class NuevaConDescargaTests(ArranqueBase):
         self.assertRegex(txt, r"transcribe en este (PC|Mac) y no sale nada de él")
         # nada que elegir para empezar: ni «Configurar Tenca» como botón principal ni la tarjeta de bienvenida de antes
         self.assertEqual(pg.locator(".welcome:not(.arranque)").count(), 0)
-        self.assertEqual(card.locator(".btn.primary").count(), 0)
-        # la descarga de los dos modelos de este PC sale sola, una vez, y se ve con su %
+        # 2 GB no se bajan sin preguntar: el tamaño, a la vista, y la opción de elegir otra cosa
+        pg.wait_for_selector("[data-arr-pregunta]", timeout=10000)
+        pg.wait_for_timeout(800)
+        self.assertEqual(pedidas, [])
+        self.assertIn("2,0 GB", pg.inner_text("[data-arr-pregunta]"))
+        self.assertEqual(card.locator("button:visible").all_inner_texts(), ["Descargar (2,0 GB)", "Elegir otra cosa"])
+        self.captura(pg, "nueva_pregunta")
+        card.locator("button:has-text('Elegir otra cosa')").click()
+        pg.wait_for_selector("#modal:not(.hidden) .dialog.wz", timeout=5000)
+        pg.keyboard.press("Escape")
+        pg.wait_for_selector("#modal .dialog.wz", state="detached", timeout=5000)
+        self.assertEqual(pedidas, [])
+        pg.reload(wait_until="load")  # sin contestar, tampoco al volver
+        pg.wait_for_selector("[data-arr-pregunta]", timeout=15000)
+        pg.wait_for_timeout(800)
+        self.assertEqual(pedidas, [])
+        # con el sí, los dos modelos de este PC, una vez, con su %
+        card.locator("[data-arr='bajar']").click()
         pg.wait_for_function("() => /23 %/.test(document.querySelector('[data-arr-desc]')?.textContent || '')",
                              timeout=10000)
         self.assertEqual(sorted(pedidas), ["medium", "small"])
@@ -93,6 +110,14 @@ class NuevaConDescargaTests(ArranqueBase):
         pg.evaluate("async () => { await window.__modulos; refreshView(); }")
         pg.wait_for_timeout(500)
         self.assertEqual(sorted(pedidas), ["medium", "small"])
+        # cerrada a medias: al volver sigue bajando sin preguntar otra vez
+        estado["bajando"] = False
+        del pedidas[:]
+        pg.reload(wait_until="load")
+        pg.wait_for_function("() => /23 %/.test(document.querySelector('[data-arr-desc]')?.textContent || '')",
+                             timeout=15000)
+        self.assertEqual(sorted(pedidas), ["medium", "small"])
+        self.assertEqual(pg.locator("[data-arr-pregunta]").count(), 0)
         self.assertEqual(errores, [])
 
 

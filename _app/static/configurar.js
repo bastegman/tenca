@@ -582,11 +582,12 @@ function avisoProbarHtml() {
     <button class="btn sm primary" type="button" data-act="cfg-probar">Probar ahora</button><button class="btn sm ghost" type="button" data-act="cfg-aviso-no">Ahora no</button></div>`;
 }
 
-/* Instalación nueva: se empieza en «Solo en este PC» sin elegir nada. Inicio dice que ya se puede grabar y descarga
-   solo el modelo de este PC (con su %); la nube y Claude se proponen después de la primera reunión, en una tarjeta que
+/* Instalación nueva: se empieza en «Solo en este PC» sin elegir nada. Inicio dice que ya se puede grabar y pregunta una
+   vez antes de descargar los modelos de este PC (con su tamaño, y la opción de elegir otra cosa); con el sí, los baja,
+   enseña su % y los retoma si se cortan (localStorage.arrDescarga). La nube y Claude se proponen después de la primera reunión, en una tarjeta que
    no bloquea y dice qué sale del PC. «Nadie ha elegido» es lo mismo que en la tarjeta de bienvenida (notas.js): sin
    procElegido y en «local». A quien ya eligió, o tiene otra opción guardada, no le sale nada de esto. */
-let arrPedida = false;  // la descarga de serie se pide una vez por carga de la página (y el estado, para enseñarlo)
+let arrPedida = false;  // el estado de los modelos (y seguir la descarga aceptada) se pide una vez por carga
 function arranqueNueva() { return !!S.config && S.config.procesado === 'local' && !localStorage.getItem('procElegido'); }
 function arranqueHtml(all) {
   if (!arranqueNueva()) return '';
@@ -600,9 +601,9 @@ function arranqueHtml(all) {
         <button class="btn sm ghost" type="button" data-arr="seguir">Seguir solo en este PC</button>
         <span class="muted" style="font-size:12.5px">Lo puedes cambiar cuando quieras en Ajustes › Procesado.</span></div></div></div>`;
   }
-  if (!arrPedida) {  // el estado de los modelos y, salvo en las pruebas, la descarga
+  if (!arrPedida) {  // el estado de los modelos y, solo si ya dijo que sí, lo que quede por descargar
     arrPedida = true;
-    setTimeout(() => (S.config.descarga_auto !== false ? arranqueBajar() : modelosRefrescar()), 0);
+    setTimeout(() => (S.config.descarga_auto !== false && localStorage.getItem('arrDescarga') ? arranqueBajar() : modelosRefrescar()), 0);
   }
   return `<div class="card welcome arranque" data-arranque="nueva"><div class="wi">${I.spark}</div><div>
     <b>Bienvenido a ${esc(APP_NAME)}</b>
@@ -610,7 +611,8 @@ function arranqueHtml(all) {
     ${arranqueDescHtml()}
     <div class="arr-acts"><button class="btn sm ghost" type="button" data-act="cfg-abrir">${I.gear}Elegir ya dónde se procesa</button></div></div></div>`;
 }
-/* la línea del modelo de este PC: descargando (con %), listo, el fallo con «Reintentar», o sin descargar */
+/* la línea del modelo de este PC: la pregunta antes de descargar, descargando (con %), listo o el fallo con
+   «Reintentar» */
 function arranqueDescHtml() {
   const t = cfgDescargaTotal(cfgModelosNecesarios());
   if (!t) return '<div class="arr-desc" data-arr-desc>Preparando la transcripción en este PC…</div>';
@@ -619,7 +621,10 @@ function arranqueDescHtml() {
     return `<div class="arr-desc" data-arr-desc><span class="warn-txt">${esc(t.error)}</span> <button class="btn sm" type="button" data-arr="bajar">Reintentar</button></div>`;
   }
   if (!t.bajando) {
-    return `<div class="arr-desc" data-arr-desc>Para transcribir en este PC hace falta el modelo (${esc(cfgFmtGb(t.total))}, se descarga una sola vez). <button class="btn sm" type="button" data-arr="bajar">Descargarlo ahora</button></div>`;
+    const gb = esc(cfgFmtGb(t.total)), dos = cfgModelosNecesarios().length > 1;
+    return `<div class="arr-desc" data-arr-desc data-arr-pregunta><b>¿Descargo ahora lo que hace falta para transcribir en este PC?</b> ${dos ? 'Son dos modelos' : 'Es un modelo'}: ${gb}, una sola vez. Si grabas antes, la reunión se guarda igual y se descargará al transcribirla.
+      <div class="arr-acts"><button class="btn sm primary" type="button" data-arr="bajar">Descargar (${gb})</button>
+        <button class="btn sm ghost" type="button" data-act="cfg-abrir">Elegir otra cosa</button></div></div>`;
   }
   return `<div class="arr-desc" data-arr-desc>Preparando la transcripción en este PC: descargando el modelo (${esc(cfgFmtGb(t.total))}, solo la primera vez) · ${t.pct} %${t.eta ? ` · quedan unos ${esc(cfgFmtQueda(t.eta))}` : ''}. Puedes grabar ya: no se pierde nada y el texto llega en cuanto termine.
     <div class="pbar" role="progressbar" aria-label="Descarga del modelo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${t.pct}"><i style="width:${t.pct}%"></i></div></div>`;
@@ -641,7 +646,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-arr]');
   if (!b) return;
   e.preventDefault();
-  if (b.dataset.arr === 'bajar') { b.disabled = true; return arranqueBajar(); }
+  if (b.dataset.arr === 'bajar') { b.disabled = true; localStorage.setItem('arrDescarga', '1'); return arranqueBajar(); }
   if (b.dataset.arr === 'seguir') {
     localStorage.setItem('procElegido', '1');
     toast('Sigues en «Solo en este PC». Lo puedes cambiar cuando quieras en Ajustes › Procesado.');

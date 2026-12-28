@@ -224,7 +224,7 @@ class Reuniones:
                 # proyectos y destinos en la interfaz: True, False o None (automático: los hay o no; app.js)
                 "mostrar_proyectos": st.get("mostrar_proyectos") if isinstance(st.get("mostrar_proyectos"), bool)
                 else None,
-                # instalación nueva: el modelo de este PC se descarga solo (Inicio); las pruebas lo apagan
+                # instalación nueva: Inicio pregunta si descarga los modelos; las pruebas lo apagan
                 "descarga_auto": not os.environ.get("CHULETA_PRUEBAS_SIN_DESCARGA_AUTO"),
                 "tema": st.get("tema") if st.get("tema") in ("windows", "claro", "oscuro") else "windows",
                 "audio_defecto": conservar.de_ajustes(st), "audio_politicas": list(conservar.POLITICAS),
