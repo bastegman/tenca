@@ -321,8 +321,8 @@ class TamanosTests(unittest.TestCase):
         yield "directo-cola", None, cola, sin_cola
 
     def test_un_aviso_no_tapa_los_botones_de_para_revisar(self):
-        """En ventana baja, un aviso de error (no se va solo) tapaba «Transcribir» de «Para revisar»."""
-        for ancho, alto in TAMANOS:
+        """Un aviso de error (no se va solo) tapaba «Transcribir» de «Para revisar»."""
+        for ancho, alto in (*TAMANOS, (1280, 800), (1380, 800), (1440, 900), (1920, 1000)):
             with self.subTest(f"{ancho}x{alto}"):
                 pg = self.pagina(ancho, alto)
                 pg.wait_for_selector(".hoy-revisar", timeout=10000)
