@@ -16,6 +16,7 @@ import time
 import calendario
 import conservar
 import engines
+import mcp_tenca
 import resumen_voces
 import voces_directo
 from ajustes import moved_rel, settings_moved
@@ -124,6 +125,10 @@ class Carpetas:
             d["carpetas_orden"] = {moved(k) if k else k: [moved(x) for x in v]
                                    for k, v in (d.get("carpetas_orden") or {}).items()}
         self.settings.update(upd)
+        try:
+            mcp_tenca.foto_renombrada(moved_mcp, DATA_DIR)
+        except OSError:
+            log_exc()
 
     # --- eliminar (a la papelera) e importar
     def delete(self, b):
@@ -826,6 +831,7 @@ class Carpetas:
                 old_b, new_b = backup_dir(r_old), backup_dir(r_new)
                 if os.path.isdir(old_b) and not os.path.exists(new_b):
                     os.replace(old_b, new_b)
+                voces_directo.movida(self.jobs, r_old, r_new)
         conservar.huecos().moved(old, new, folder=True)
         resumen_voces.esperas(DATA_DIR).moved(old, new, folder=True)
         for r in [r for r in list(COMPLETE.data) if moved_rel(r, old, new, folder=True)]:
@@ -833,9 +839,6 @@ class Carpetas:
         vv = self.jobs.voice_vectors
         for r in [r for r in list(vv) if moved_rel(r, old, new, folder=True)]:
             vv[moved_rel(r, old, new, folder=True)] = vv.pop(r)
-        vd = getattr(self.jobs, "voces_directo", None)
-        for r in [r for r in list(vd.huellas if vd is not None else ()) if moved_rel(r, old, new, folder=True)]:
-            voces_directo.movida(self.jobs, r, moved_rel(r, old, new, folder=True))
         try:  # el tema de sus reuniones y el id de sus listas
             temas().moved(old, new, folder=True)
         except OSError:

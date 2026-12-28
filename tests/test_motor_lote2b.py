@@ -1274,7 +1274,7 @@ class VocesDirectoTests(Base):
                 j.then_summary, j.started, j.name, j.error = False, 0, "x", None
                 with mock.patch.object(jobs, "_voices_subprocess", mock.Mock(side_effect=error), create=True):
                     jobs._run_voices(j)
-                self.assertEqual((j.status, self.quedan()[0]), (estado, 0))
+                self.assertEqual((j.status, self.quedan()), (estado, (0, [])))
 
     def test_los_bloques_se_borran_al_cancelar_en_la_cola(self):
         self.un_bloque()
@@ -1282,7 +1282,7 @@ class VocesDirectoTests(Base):
         j.id = "voces1"
         self.a.jobs.list.append(j)
         self.assertTrue(self.a.jobs.cancel(j.id))
-        self.assertEqual(self.quedan()[0], 0)
+        self.assertEqual(self.quedan(), (0, []))
 
     def test_borrar_la_reunion_borra_sus_bloques(self):
         self.un_bloque()
@@ -1308,15 +1308,38 @@ class VocesDirectoTests(Base):
         with open(os.path.join(os.path.dirname(voces_directo.__file__), "app_carpetas.py"), encoding="utf-8") as f:
             src = f.read()
         self.assertIn("voces_directo.movida(self.jobs, old, new)", src)
-        self.assertIn("voces_directo.movida(self.jobs, r, moved_rel(r, old, new, folder=True))", src)
+
+    def test_renombrar_la_carpeta_lleva_sus_bloques(self):
+        """También sin huellas en memoria (la app se reinició con la identificación a medias)."""
+        for con_huellas in (True, False):
+            with self.subTest(con_huellas=con_huellas):
+                self.vd.hechos.clear()
+                self.vd.finales.clear()
+                self.un_bloque()
+                if not con_huellas:
+                    self.vd.huellas.clear()
+                de, a = os.path.dirname(self.rel), os.path.dirname(self.rel) + " 2"
+                self.wav(self.rel, 2.0)
+                os.rename(os.path.join(self.root, de), os.path.join(self.root, a))
+                otra = a + self.rel[len(de):]
+                with mock.patch.object(self.a.jobs, "outputs_moved", lambda *x, **k: None, create=True):
+                    self.a._folder_moved(de, a)
+                self.assertEqual(self.quedan(), (1, [otra] if con_huellas else []))
+                self.assertTrue(os.path.isdir(voces_directo.cache_dir(os.path.join(self.root, otra))))
+                self.vd.huellas.clear()
+                voces_directo.purgar(todo=True)
+                os.rename(os.path.join(self.root, a), os.path.join(self.root, de))
 
     def test_voces_apagado_con_un_bloque_en_marcha(self):
+        cortado = []
+
         def sub(job, args, **kw):
             r = self.con_bloque(job, args, **kw)
             self.a.jobs.voices_on = lambda: False  # se apaga (y se purga) antes de que el subproceso escriba lo suyo
-            self.assertTrue(kw["cancel"]())
+            cortado.append(kw["cancel"]())
             return r
         self.un_bloque(sub)
+        self.assertEqual(cortado, [True])
         self.assertEqual(self.quedan(), (0, []))
         self.assertFalse(os.path.exists(voices.sidecar_path(os.path.join(self.root, self.rel))))
 

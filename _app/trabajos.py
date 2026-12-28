@@ -1690,8 +1690,6 @@ class Jobs:
             voices.write_sidecar(side, data)
             restore = None
             self.voice_vectors[job.path] = huellas
-            if vd is not None:
-                vd.huellas.pop(job.path, None)
             try:
                 self._suggest_participants(abs_path, data)
             except OSError:
@@ -1734,8 +1732,11 @@ class Jobs:
             if job.then_summary:
                 self.auto_summary(job.path)
 
-    @staticmethod
-    def _sin_bloques(rel):
+    def _sin_bloques(self, rel):
+        """Lo que «Quien habla» guardo mientras se grababa: los bloques en disco y las huellas en memoria."""
+        vd = getattr(self, "voces_directo", None)
+        if vd is not None:
+            vd.huellas.pop(rel, None)
         try:
             voces_directo.borrar_cache(safe(rel))
         except ApiError:  # ya no esta: si se borro o se movio, sus bloques se fueron con ella
