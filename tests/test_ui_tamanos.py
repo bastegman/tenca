@@ -334,7 +334,7 @@ class TamanosTests(unittest.TestCase):
                     if (i % 2) {
                       b.textContent = 'Reintentar';
                       const otro = b.cloneNode(true);
-                      otro.textContent = 'Revisar en Ajustes';
+                      otro.textContent = i % 4 === 1 ? 'Revisar en Ajustes' : 'Abrir console.example.com';
                       b.before(otro);
                     }
                     lista.append(f);
