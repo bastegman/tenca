@@ -366,6 +366,20 @@ class Revision1PendientesTests(unittest.TestCase):
         self.assertIn("- [ ] Yo: revisar el borrador del contrato [30:10]", out)
         self.assertIn("- [x] Ana: revisar el borrador del contrato [30:10]", out)
 
+    def test_habia_otra_igual_sin_hacer(self):
+        """Dos iguales de dos personas, una hecha: la que vuelve sin responsable claro puede ser la abierta."""
+        viejo = ("## Próximos pasos\n- [x] Persona 2: enviar el acta al cliente\n"
+                 "- [ ] Persona 3: enviar acta al cliente\n")
+        out = pendientes.conservar_hechas(viejo, "## Próximos pasos\n- [ ] Ana: enviar el acta al cliente\n")
+        self.assertEqual(out, "## Próximos pasos\n- [ ] Ana: enviar el acta al cliente\n"
+                              "- [x] Persona 2: enviar el acta al cliente\n")
+
+    def test_en_el_mismo_minuto_pero_de_otra_persona(self):
+        out = pendientes.conservar_hechas("## Próximos pasos\n- [x] Luis: revisar el contrato marco [10:00]\n",
+                                          "## Próximos pasos\n- [ ] Ana: revisar el contrato marco [10:40]\n")
+        self.assertEqual(out, "## Próximos pasos\n- [ ] Ana: revisar el contrato marco [10:40]\n"
+                              "- [x] Luis: revisar el contrato marco [10:00]\n")
+
     def test_minutos_sin_cerrar_no_cuelgan(self):
         t0 = time.time()
         pendientes.normalizar("[ 1:23" * 12000)

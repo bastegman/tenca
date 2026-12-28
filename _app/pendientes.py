@@ -242,19 +242,19 @@ def _responsable_casa(viejo, nuevo):
     return a == b or not a or not b or bool(_SIN_NOMBRE.match(a) and not _SIN_NOMBRE.match(b))
 
 
-def _misma_tarea(vieja, tareas, usadas, claves_viejas=(), minuto_s=60):
+def _misma_tarea(vieja, tareas, usadas, viejas=(), minuto_s=60):
     """La tarea del resumen nuevo que es `vieja` con otro responsable o sin un artículo, o None (ver
-    conservar_hechas). Nunca una que ya estaba tal cual en el resumen viejo (otra tarea, abierta, de otra persona). Si
-    las dos citan su minuto, tiene que ser el mismo; si falta en alguna, el responsable tiene que casar
-    (_responsable_casa). En la duda, ninguna: quedan las dos tareas."""
+    conservar_hechas). El responsable tiene que casar (_responsable_casa) y, si las dos citan su minuto, ser el mismo.
+    Nunca una que ya estaba tal cual en el resumen viejo (`viejas`, sus tareas), ni si allí había otra igual sin hacer:
+    la del nuevo puede ser esa. En la duda, ninguna: quedan las dos tareas."""
     k = normalizar(vieja["tarea"])
-    if len(k.split()) < 3:
+    if len(k.split()) < 3 or any(not t["hecha"] and _casi(normalizar(t["tarea"])) == _casi(k) for t in viejas):
         return None
+    claves_viejas = {t["clave"] for t in viejas}
 
     def encaja(t):
-        if vieja["segundo"] is None or t["segundo"] is None:
-            return _responsable_casa(vieja["responsable"], t["responsable"])
-        return abs(t["segundo"] - vieja["segundo"]) <= minuto_s
+        return _responsable_casa(vieja["responsable"], t["responsable"]) and (
+            None in (vieja["segundo"], t["segundo"]) or abs(t["segundo"] - vieja["segundo"]) <= minuto_s)
     cand = [t for t in tareas if not t["hecha"] and t["i"] not in usadas and _casi(normalizar(t["tarea"])) == _casi(k)
             and t["clave"] not in claves_viejas and encaja(t)]
     return cand[0] if len(cand) == 1 else None
@@ -275,7 +275,8 @@ def conservar_hechas(viejo, nuevo):
         próximos pasos: tras la última tarea de esa sección o, sin tareas, tras su cabecera (sin el «Ninguno» que
         hubiera); sin esa cabecera, tras la última tarea, o al final con la cabecera en el idioma del resumen.
     Nunca se marca hecha una tarea nueva por parecido: solo por igualdad normalizada."""
-    hechas = [t for t in extraer(viejo) if t["hecha"]]
+    viejas = extraer(viejo)
+    hechas = [t for t in viejas if t["hecha"]]
     if not hechas:
         return nuevo
     lineas = nuevo.split("\n")
@@ -285,15 +286,14 @@ def conservar_hechas(viejo, nuevo):
         lineas[t["i"]] = _poner(lineas[t["i"]], t, True)
     en_el_nuevo, sobran = {t["clave"] for t in tareas}, []
     usadas = {t["i"] for t in marcadas}
-    claves_viejas = {t["clave"] for t in extraer(viejo)}
     for t in hechas:
         if t["clave"] not in en_el_nuevo:
             en_el_nuevo.add(t["clave"])  # (una vez aunque el viejo la tuviera repetida)
             # la misma tarea con otro responsable: «Persona 2: enviar el acta» y, tras poner nombre a esa voz y
             # regenerar, «Ana: enviar el acta». Solo si la tarea, sin el responsable ni los artículos, es la misma,
-            # tiene al menos tres palabras y una sola del nuevo encaja (en el mismo minuto o, si falta en alguna, con
-            # un responsable que case): nunca por parecido
-            otra = _misma_tarea(t, tareas, usadas, claves_viejas)
+            # tiene al menos tres palabras y una sola del nuevo encaja (el responsable casa y, si las dos lo citan, es
+            # el mismo minuto): nunca por parecido
+            otra = _misma_tarea(t, tareas, usadas, viejas)
             if otra is not None:
                 usadas.add(otra["i"])
                 lineas[otra["i"]] = _poner(lineas[otra["i"]], otra, True)
