@@ -374,6 +374,13 @@ class Revision1PendientesTests(unittest.TestCase):
         self.assertEqual(out, "## Próximos pasos\n- [ ] Ana: enviar el acta al cliente\n"
                               "- [x] Persona 2: enviar el acta al cliente\n")
 
+    def test_la_otra_igual_sigue_en_el_nuevo(self):
+        """La abierta de Luis sale tal cual: la de Ana solo puede ser la de «Persona 2»."""
+        viejo = "- [x] Persona 2: enviar el acta al cliente\n- [ ] Luis: enviar el acta al cliente\n"
+        out = pendientes.conservar_hechas(viejo, "- [ ] Ana: enviar el acta al cliente\n"
+                                                 "- [ ] Luis: enviar el acta al cliente\n")
+        self.assertEqual(out, "- [x] Ana: enviar el acta al cliente\n- [ ] Luis: enviar el acta al cliente\n")
+
     def test_en_el_mismo_minuto_pero_de_otra_persona(self):
         out = pendientes.conservar_hechas("## Próximos pasos\n- [x] Luis: revisar el contrato marco [10:00]\n",
                                           "## Próximos pasos\n- [ ] Ana: revisar el contrato marco [10:40]\n")

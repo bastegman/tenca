@@ -245,10 +245,11 @@ def _responsable_casa(viejo, nuevo):
 def _misma_tarea(vieja, tareas, usadas, viejas=(), minuto_s=60):
     """La tarea del resumen nuevo que es `vieja` con otro responsable o sin un artículo, o None (ver
     conservar_hechas). El responsable tiene que casar (_responsable_casa) y, si las dos citan su minuto, ser el mismo.
-    Nunca una que ya estaba tal cual en el resumen viejo (`viejas`, sus tareas), ni si allí había otra igual sin hacer:
-    la del nuevo puede ser esa. En la duda, ninguna: quedan las dos tareas."""
-    k = normalizar(vieja["tarea"])
-    if len(k.split()) < 3 or any(not t["hecha"] and _casi(normalizar(t["tarea"])) == _casi(k) for t in viejas):
+    Nunca una que ya estaba tal cual en el resumen viejo (`viejas`, sus tareas), ni si allí había otra igual sin hacer
+    que ya no sale: la del nuevo puede ser esa. En la duda, ninguna: quedan las dos tareas."""
+    k, claves = normalizar(vieja["tarea"]), {t["clave"] for t in tareas}
+    if len(k.split()) < 3 or any(not t["hecha"] and _casi(normalizar(t["tarea"])) == _casi(k)
+                                 and t["clave"] not in claves for t in viejas):
         return None
     claves_viejas = {t["clave"] for t in viejas}
 
