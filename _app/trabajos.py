@@ -1003,6 +1003,7 @@ class Jobs:
                 self.submit_voices(rel, auto=True)
             except ApiError as e:
                 log(f"   {os.path.basename(rel)}: no se reintenta «Quién habla» ({e.msg})")
+                self._sin_bloques(rel)
                 continue
             sm["intentos"][rel] = sm["intentos"].get(rel, 0) + 1  # si vuelve a fallar, _run_voices lo mira
             sm["reintentando"].add(rel)
@@ -1751,7 +1752,7 @@ class Jobs:
                     if j.status == "queued":
                         j.status, j.stage, j.finished = "cancelled", "Cancelado", time.time()
                         queued_pass = j.path if getattr(j, "final_pass", False) else None
-                        if j.kind == "voces":
+                        if j.kind == "voces" and j.path not in self._sin_memoria()["pend"]:
                             self._sin_bloques(j.path)
                     else:
                         j.stage = "Cancelando…"

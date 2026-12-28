@@ -468,6 +468,31 @@ class VigiaTests(Base):
         self.assertIsNone(conservar.papelera_motivo(__file__, 10))
 
 
+class ReunionExcluidaMovidaTests(Base):
+    """Una carpeta de reunión excluida para los asistentes de IA (MCP) que se renombra o se mueve desde Tenca: se crea
+    otra carpeta en el disco, pero es la suya y no falta."""
+
+    def test_renombrar_y_mover(self):
+        d = "2026-12-02 Comité"
+        self.reunion("Alfa/2026-12-01 10-00-00 - Alfa.wav", 2.0)
+        rel, _ = self.reunion(f"{d}/2026-12-02 10-00-00 - Comité.wav", 2.0)
+        server.carpetas_reunion().add(d)
+        self.assertEqual(self.a.mcp_ajuste({"excluidas": [d]})["faltan"], [])
+        for b, queda in (({"folder": "", "name": "2026-12-02 10-00-00 - Dirección"}, "2026-12-02 Dirección"),
+                         ({"folder": "Alfa"}, "Alfa/2026-12-02 Dirección")):
+            with self.subTest(queda):
+                rel = self.a.move(dict(b, path=rel))["path"]
+                st = self.a.mcp_ajuste(None)
+                self.assertEqual((st["excluidas"], st["faltan"]), ([queda], []))
+        # y si ya faltaba antes de moverla, sigue faltando
+        st = os.path.join(self.root, "Alfa", "2026-12-02 Dirección")
+        os.rename(st, st + " vieja")
+        shutil.copytree(st + " vieja", st)
+        self.assertTrue(self.a.mcp_ajuste(None)["faltan"])
+        self.a.move({"path": rel, "folder": ""})
+        self.assertEqual([f["path"] for f in self.a.mcp_ajuste(None)["faltan"]], ["2026-12-02 Dirección"])
+
+
 class Revision1ConservarTests(Base):
     """Casos límite del audio de cada reunión (primera tanda)."""
 
@@ -1281,7 +1306,23 @@ class VocesDirectoTests(Base):
         j = FakeJob(self.rel, status="queued", kind="voces")
         j.id = "voces1"
         self.a.jobs.list.append(j)
-        self.assertTrue(self.a.jobs.cancel(j.id))
+        sm = {"pend": {self.rel}, "reintentando": set(), "intentos": {}}
+        with mock.patch.object(self.a.jobs, "_sin_memoria", lambda: sm):  # el reintento por memoria los necesita
+            self.assertTrue(self.a.jobs.cancel(j.id))
+            self.assertEqual(self.quedan(), (1, [self.rel]))
+            j.status = "queued"
+            sm["pend"].clear()
+            self.assertTrue(self.a.jobs.cancel(j.id))
+        self.assertEqual(self.quedan(), (0, []))
+
+    def test_los_bloques_se_borran_si_ya_no_se_reintenta(self):
+        self.un_bloque()
+        sm = {"pend": {self.rel}, "reintentando": set(), "intentos": {}}
+        with mock.patch.multiple(self.a.jobs, _sin_memoria=lambda: sm, _sin_memoria_guardar=lambda: None,
+                                 voices_on=lambda: True, active_for=lambda *a, **k: None, create=True,
+                                 submit_voices=mock.Mock(side_effect=server.ApiError("sin audio"))), \
+                mock.patch("trabajos.carga.poca_memoria", return_value=False):
+            self.assertEqual(self.a.jobs.reintentar_sin_memoria(), 0)
         self.assertEqual(self.quedan(), (0, []))
 
     def test_borrar_la_reunion_borra_sus_bloques(self):
