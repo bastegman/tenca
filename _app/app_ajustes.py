@@ -28,9 +28,19 @@ from rutas import APP_DIR, DATA_DIR, LINK, rel_of, safe
 
 class Ajustes:
     def mcp_ajuste(self, b):
-        """GET o POST /api/mcp {activado?, excluidas?}: los asistentes de IA por MCP (mcp_tenca.py), con su propia
+        """GET o POST /api/mcp {activado?, excluidas?, revisadas?}: los asistentes de IA (mcp_tenca.py), con su propia
         petición, como «Ocultar al compartir pantalla». Devuelve el estado con los bloques para copiar y los últimos
-        accesos. El servidor MCP lo relee en cada llamada: apagarlo corta al momento."""
+        accesos. El servidor MCP lo relee en cada llamada: apagarlo corta al momento. revisadas: las excluidas que ya no
+        están en su sitio y se dan por revisadas (se olvida la que sigue sin estar)."""
+        if isinstance(b, dict) and isinstance(b.get("revisadas"), list):
+            st = self.settings.get()
+            vistas = [x for x in mcp_tenca.faltan(mcp_tenca.excluidas(st), mcp_tenca.leer_foto(DATA_DIR))
+                      if x in b["revisadas"]]
+            fuera = {x for x in vistas if mcp_tenca._ino(x) is None}
+            self.settings.update(lambda d: d.update(
+                mcp_excluidas=[x for x in mcp_tenca.excluidas(d) if x not in fuera]))
+            mcp_tenca.confirmar(vistas, DATA_DIR)
+            log(f"ajustes: asistentes de IA (MCP): {len(vistas)} carpetas excluidas que faltaban, revisadas")
         if isinstance(b, dict) and ("activado" in b or "excluidas" in b):
             excl = b.get("excluidas")
             if excl is not None:
@@ -43,9 +53,11 @@ class Ajustes:
                     try:  # la ruta interna de siempre («./Privada» o «A/../Privada» son «Privada»), sin salir de la app
                         rel = rel_of(safe(x))
                     except ApiError as e:
-                        if e.code == 404:  # una carpeta que ya no está vinculada: se olvida, no bloquea lo demás
-                            continue
-                        raise
+                        if e.code != 404:
+                            raise
+                        # una carpeta que ya no está vinculada no bloquea lo demás: la que ya estaba excluida se queda
+                        # (falta, y se revisa aparte); otra se olvida
+                        rel = x if x in mcp_tenca.excluidas(self.settings.get()) else ""
                     if rel and rel not in limpias:
                         limpias.append(rel)
                 excl = limpias

@@ -4,7 +4,7 @@
    cada proyecto y workstream y si son suyos o heredados. «Calendario y Teams» dice el estado en una frase. */
 // orden de arranque: este fichero se evalúa justo después de recibir.js (la cadena, en main.js)
 import './recibir.js';
-import { $, $$, api, APP_NAME, copy, esc, flatFolders, fold, I, LANGS, nfc, openSettings, S, setConfig, toast,
+import { $, $$, allAudios, api, APP_NAME, copy, esc, flatFolders, fold, I, LANGS, nfc, openSettings, S, setConfig, toast,
   txtPlatNodo } from './app.js';
 import { loadVocab, openVocabEditor } from './notas.js';
 import { reunionEstadoHtml, reunionFieldsetHtml } from './reunion.js';
@@ -555,9 +555,12 @@ function ajMcpDetalleHtml(m) {
   // las excluidas que no son de primer nivel; si ya no están (renombrada o borrada fuera de Tenca), se dice
   const hay = new Set(flatFolders().map(f => f.path));
   const sueltas = [...excl].filter(p => !tops.some(t => t.path === p))
-    .map(p => ({ path: p, name: nfc(p) + (S.tree && !hay.has(p) ? ' (ya no está: si la renombraste fuera de Tenca, marca la nueva)' : '') }));
-  const carpetas = [...tops, ...sueltas];
-  return `<div class="mcp-t">Claude Desktop</div>
+    .map(p => ({ path: p, name: nfc((m.faltan || []).find(f => f.path === p)?.nombre || p), nota: S.tree && !hay.has(p) ? ' (ya no está)' : '' }));
+  const nuevas = ajMcpNuevas(m, excl);
+  const carpetas = [...tops, ...sueltas, ...nuevas.filter(p => !tops.some(t => t.path === p)).map(p => ({ path: p, name: nfc(p) }))];
+  for (const c of carpetas) if (nuevas.includes(c.path)) c.nota = ' (nueva)';
+  return `<div id="mcpFalta">${ajMcpFaltaHtml(m)}</div>
+      <div class="mcp-t">Claude Desktop</div>
       <div class="help" style="margin-top:2px">En los ajustes de Claude Desktop (los de la app, no los de tu cuenta): Settings… › Developer › Edit Config, que abre <code>claude_desktop_config.json</code> (suele estar en <code>${esc(m.config_desktop)}</code>). Pega esto; si ya tienes otros servidores, añade solo «${esc(APP_NAME.toLowerCase())}» dentro de «mcpServers». Después, cierra Claude Desktop del todo y vuelve a abrirlo.</div>
       <pre class="mcp-bloque">${esc(m.claude_desktop)}</pre>
       <div class="row"><button class="btn sm" type="button" data-mcp-copiar="claude_desktop">${I.clipboard}Copiar</button></div>
@@ -567,10 +570,31 @@ function ajMcpDetalleHtml(m) {
       <div class="row"><button class="btn sm" type="button" data-mcp-copiar="claude_code">${I.clipboard}Copiar</button></div>
       <div class="help">¿Otra app con MCP? Es un servidor «stdio»: el programa y los argumentos son los de «command» y «args» de arriba.</div>
       <div class="mcp-t">Carpetas que no ven</div>
-      ${carpetas.length ? `<div class="mcp-excl">${carpetas.map(c => `<label class="ag-sw"><input type="checkbox" data-mcp-excl="${esc(c.path)}"${excl.has(c.path) ? ' checked' : ''}>${esc(c.name)}</label>`).join('')}</div>` : '<div class="help" style="margin-top:2px">Todavía no hay carpetas.</div>'}
+      ${carpetas.length ? `<div class="mcp-excl">${carpetas.map(c => `<label class="ag-sw"><input type="checkbox" data-mcp-excl="${esc(c.path)}"${excl.has(c.path) ? ' checked' : ''}><span><span class="usr">${esc(c.name)}</span>${c.nota || ''}</span></label>`).join('')}</div>` : '<div class="help" style="margin-top:2px">Todavía no hay carpetas.</div>'}
       <div class="help">Lo que esté en una carpeta marcada (y en las de dentro) no sale en ninguna lista ni búsqueda.</div>
       <div class="mcp-t">Últimos accesos</div>
       <div id="mcpAcc">${ajMcpAccHtml(m)}</div>`;
+}
+/* falta una excluida: los asistentes solo ven lo que ya veían (mcp_tenca.py). Se dice, y se confirma aquí */
+function ajMcpFaltaHtml(m) {
+  const f = m.faltan || [];
+  if (!f.length) return '';
+  const una = f.length === 1;
+  return `<div class="notice">${f.map(x => `«<span class="usr">${esc(nfc(x.nombre))}</span>»`).join(', ')} ya no ${una ? 'es la carpeta que marcaste' : 'son las carpetas que marcaste'} en «Carpetas que no ven»: puede que ${una ? 'esté' : 'estén'} con otro nombre, en otro sitio o en un disco sin conectar. Por si acaso, los asistentes no ven ninguna reunión nueva hasta que lo revises: si la renombraste o la moviste, marca la nueva más abajo, y después pulsa el botón.
+      <div class="row" style="margin-top:6px"><button class="btn sm" type="button" data-mcp-revisado>Ya está revisado</button></div></div>`;
+}
+/* las carpetas con reuniones que los asistentes aún no ven, por la más alta que es nueva */
+function ajMcpNuevas(m, excl) {
+  if (!(m.faltan || []).length) return [];
+  const prefijos = p => p.split('/').map((_, i, t) => t.slice(0, i + 1).join('/'));
+  const vistas = new Set((m.conocidas || []).flatMap(prefijos)), out = new Set();
+  for (const a of allAudios()) {
+    const ps = prefijos(a.folder || '');
+    if (ps.some(p => excl.has(p))) continue;
+    const nueva = ps.find(p => p && !vistas.has(p));
+    if (nueva) out.add(nueva);
+  }
+  return [...out];
 }
 function ajMcpAccHtml(m) {
   const fecha = t => String(t || '').replace('T', ' ').slice(0, 16);
@@ -587,7 +611,8 @@ function bindAjMcp(d) {
       const r = await api('/api/mcp', cuerpo);
       if (S.config) S.config.mcp = r;
       x.checked = !!r.activado;
-      if ('activado' in cuerpo) { det.hidden = !r.activado; det.innerHTML = ajMcpDetalleHtml(r); }
+      if ('activado' in cuerpo || 'revisadas' in cuerpo) { det.hidden = !r.activado; det.innerHTML = ajMcpDetalleHtml(r); }
+      else { const f = $('#mcpFalta', det); if (f) f.innerHTML = ajMcpFaltaHtml(r); }
       if (d.ajMarca) d.ajMarca(el, 'ok');
       else toast('activado' in cuerpo ? (r.activado ? 'Los asistentes ya pueden leer tus reuniones' : 'Los asistentes ya no pueden leer tus reuniones') : 'Guardado');
     } catch (err) {
@@ -600,6 +625,7 @@ function bindAjMcp(d) {
   if (x.checked) {
     api('/api/mcp').then(r => {
       if (!S.config || !document.body.contains(det)) return;
+      if ((r.faltan || []).length !== ((S.config.mcp || {}).faltan || []).length) { S.config.mcp = r; det.innerHTML = ajMcpDetalleHtml(r); return; }
       S.config.mcp = Object.assign(S.config.mcp || {}, { ultimos: r.ultimos });
       const box = $('#mcpAcc', det);
       if (box) box.innerHTML = ajMcpAccHtml(r);
@@ -612,6 +638,8 @@ function bindAjMcp(d) {
     guardar({ excluidas: excl }, c, () => { c.checked = !c.checked; });
   });
   det.addEventListener('click', e => {
+    const rev = e.target.closest('[data-mcp-revisado]');
+    if (rev) return guardar({ revisadas: ((S.config?.mcp || {}).faltan || []).map(f => f.path) }, rev, () => {});
     const b = e.target.closest('[data-mcp-copiar]');
     if (b) copy((S.config?.mcp || {})[b.dataset.mcpCopiar] || '', b.dataset.mcpCopiar === 'claude_code' ? 'Copiado: pégalo en una terminal' : 'Copiado: pégalo en la configuración de Claude Desktop');
   });

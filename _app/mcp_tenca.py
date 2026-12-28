@@ -10,8 +10,12 @@ configurado, con tu usuario. Ajustes › Avanzado › «Asistentes de IA (MCP)»
 Reglas (las comprueban tests/test_mcp.py):
 - Apagado de serie (ajuste «mcp_activado»). Se relee en cada llamada: al apagarlo en Tenca, la siguiente llamada ya
   no lee nada, aunque la app de IA siga con el proceso abierto.
-- Solo lectura: ninguna herramienta escribe, mueve ni borra nada de tus reuniones. Lo único que escribe es su propio
-  registro de accesos (mcp-accesos.jsonl en la carpeta de datos), que Tenca enseña en ese mismo ajuste.
+- Solo lectura: ninguna herramienta escribe, mueve ni borra nada de tus reuniones. Lo único que escribe, en la carpeta
+  de datos, es su registro de accesos (mcp-accesos.jsonl), que Tenca enseña en ese mismo ajuste, y, si hay carpetas
+  excluidas, qué reuniones se podían ver la última vez que todas estaban en su sitio (mcp-carpetas.json).
+- Falla cerrado: si una carpeta excluida ya no está en su ruta (renombrada o movida fuera de Tenca, borrada, en un disco
+  sin conectar), puede ser cualquiera de las nuevas. Hasta que vuelva o se confirme en Ajustes, solo se enseñan las
+  reuniones que ya se podían ver.
 - Respeta lo que excluyes: lee el disco con biblioteca.scan, como el panel de reuniones. Lo que borraste (a la
   papelera) ya no está; las carpetas que excluyas para los asistentes («mcp_excluidas») tampoco, ni las de dentro, ni
   a través de un enlace o de otra carpeta vinculada. Lo que solo escondes de la vista (carpetas ocultas en «Ordenar y
@@ -55,6 +59,7 @@ TTL_MS = 0  # las listas no cambian solas, pero las reuniones sí: que el client
 AJUSTE_ACTIVADO = "mcp_activado"
 AJUSTE_EXCLUIDAS = "mcp_excluidas"
 REGISTRO = "mcp-accesos.jsonl"
+FOTO = "mcp-carpetas.json"
 REGISTRO_MAX = 256 * 1024  # al pasar de esto se queda la mitad más reciente
 MAX_FICHERO = 25 * 1024 * 1024  # un .srt o un .md más grande no es de una reunión
 MAX_CHARS = 60000  # tope de lo que devuelve una llamada (el cliente suele cortar hacia los 25 000 tokens)
@@ -63,6 +68,10 @@ ESCANEO_S = 3.0  # el árbol se reutiliza este tiempo: una conversación hace va
 
 APAGADO = (f"{APP_NAME} has assistant access turned off. Ask the user to turn it on in {APP_NAME} › Settings › "
            "Advanced › AI assistants (MCP), then try again. Nothing was read.")
+
+AVISO_FALTA = (f"A folder the user excluded from assistants is no longer where it was, so anything added since then is "
+               f"hidden (it could be that folder, renamed). Tell the user to check {APP_NAME} › Settings › Advanced › "
+               "AI assistants (MCP).")
 
 INSTRUCCIONES = (
     f"Read-only access to the user's meetings recorded with {APP_NAME} (transcripts, AI summaries and notes). "
@@ -235,6 +244,69 @@ def excluidas_reales(excl):
     return out
 
 
+def leer_foto(data_dir=None):
+    """Lo que había la última vez que todas las excluidas estaban en su sitio: {"vistas": [ids que se podían ver],
+    "excluidas": {ruta: {"ino", "nombre", "ids"}}}. None si no hay o no se entiende."""
+    try:
+        with open(os.path.join(data_dir or datos_dir(), FOTO), "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d["vistas"], list) and all(isinstance(v["ids"], list) for v in d["excluidas"].values()):
+            return d
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def guardar_foto(foto, data_dir=None):
+    """De golpe (temporal y os.replace): dos apps de IA a la vez tienen cada una su proceso."""
+    path = os.path.join(data_dir or datos_dir(), FOTO)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(foto, f)
+    os.replace(tmp, path)
+
+
+def _ino(x):
+    """El número con el que el disco identifica la carpeta interna `x`, o None si no está."""
+    try:
+        p = rutas.safe(x)
+        return os.stat(p).st_ino if os.path.isdir(p) else None
+    except (ApiError, OSError, ValueError):
+        return None
+
+
+def _sigue(rel):
+    try:
+        return os.path.exists(rutas.safe(rel))
+    except (ApiError, OSError, ValueError):
+        return False
+
+
+def faltan(excl, foto, carpetas=()):
+    """Las excluidas que ya no están en su ruta. También la que está pero es otra: renombrada fuera de Tenca y vuelta a
+    crear con el mismo nombre (es otra carpeta en el disco y no queda ninguna de las reuniones que tenía; solo lo
+    primero pasa al volver a conectar un disco de red). `carpetas`: las del escaneo, por si solo cambian las
+    mayúsculas."""
+    out = []
+    for x in excl:
+        ino, antes = _ino(x), ((foto or {}).get("excluidas") or {}).get(x)
+        if ino is None:
+            falta = not any(excluida(c, [x]) for c in carpetas)
+        else:
+            falta = bool(antes) and antes.get("ino") != ino and not any(_sigue(i) for i in antes["ids"])
+        if falta:
+            out.append(x)
+    return out
+
+
+def confirmar(revisadas, data_dir=None):
+    """Las excluidas que faltaban, ya revisadas en Ajustes. La que se volvió a crear con el mismo nombre sigue excluida
+    y vale como es ahora."""
+    foto = leer_foto(data_dir)
+    if foto and any(foto["excluidas"].pop(x, None) for x in revisadas):
+        guardar_foto(foto, data_dir)
+
+
 def dentro(path, base):
     """`path`, con los enlaces simbólicos resueltos, está dentro de `base` (también resuelta)."""
     p, b = os.path.normcase(os.path.realpath(path)), os.path.normcase(os.path.realpath(base))
@@ -270,9 +342,10 @@ def carpeta_visible(rel_folder):
 
 class Biblioteca:
     """Las reuniones que se pueden leer ahora: el escaneo de la app (biblioteca.scan) sin las de carpetas excluidas,
-    con sus propiedades. Se reutiliza ESCANEO_S segundos."""
+    con sus propiedades. Se reutiliza ESCANEO_S segundos. falta: las excluidas que no estaban en su sitio."""
 
     def __init__(self):
+        self.falta = []
         self.lock, self.at, self.items, self.clave = threading.Lock(), 0.0, [], None
 
     def reuniones(self, st):
@@ -308,9 +381,30 @@ class Biblioteca:
                 if _EXCL_REALES and os.path.islink(a["_abs"]) and bajo(clave_real(a["_abs"]), _EXCL_REALES):
                     continue  # un enlace a la reunión de una carpeta excluida
                 items.append(_reunion(a, durs))
+            items = self._sin_lo_nuevo(items, excl, flat)
             items.sort(key=lambda r: (r["date"] or "", r["id"]), reverse=True)
             self.items, self.at, self.clave = items, time.time(), clave
             return items
+
+    def _sin_lo_nuevo(self, items, excl, flat):
+        """Con las excluidas en su sitio, todo, y se apunta qué hay (la foto). Si falta alguna, solo lo que ya se veía:
+        sin foto, nada. Se mira después de escanear: una renombrada a mitad del escaneo también cuenta."""
+        foto = leer_foto() if excl else None
+        self.falta = faltan(excl, foto, [a["folder"] for a in flat])
+        if self.falta:
+            vistas = set((foto or {}).get("vistas") or [])
+            return [r for r in items if r["id"] in vistas]
+        if excl:
+            nueva = {"vistas": sorted(r["id"] for r in items),
+                     "excluidas": {x: {"ino": _ino(x), "nombre": carpeta_visible(x),
+                                       "ids": sorted(a["path"] for a in flat if excluida(a["folder"], [x]))}
+                                   for x in excl}}
+            if nueva != foto:
+                try:
+                    guardar_foto(nueva)
+                except OSError as e:  # queda la de antes: si luego falta una, se enseña de menos, no de más
+                    print(f"mcp_tenca: {FOTO}: {e.__class__.__name__}", file=sys.stderr)
+        return items
 
     def una(self, st, meeting_id):
         if not isinstance(meeting_id, str) or not meeting_id.strip():
@@ -804,11 +898,18 @@ def _linea_de_comandos(partes):
 
 def estado(st, data_dir, exe=None):
     """Para Ajustes › Avanzado › «Asistentes de IA (MCP)»: si está encendido, las carpetas excluidas, los bloques para
-    copiar en Claude Desktop y en Claude Code y los últimos accesos."""
+    copiar en Claude Desktop y en Claude Code y los últimos accesos. Si falta alguna excluida, cuáles, y las carpetas
+    de las reuniones que se siguen viendo (las demás son las que hay que revisar)."""
+    excl = excluidas(st)
+    foto = leer_foto(data_dir) if excl else None
+    falta = [{"path": x, "nombre": ((foto or {}).get("excluidas") or {}).get(x, {}).get("nombre") or x}
+             for x in faltan(excl, foto)]
+    conocidas = sorted({v.rpartition("/")[0] for v in (foto or {}).get("vistas") or []}) if falta else []
     exe, args = comando(data_dir, exe)
     desktop = json.dumps({"mcpServers": {NOMBRE: {"command": exe, "args": args}}}, ensure_ascii=False, indent=2)
     code = _linea_de_comandos(["claude", "mcp", "add", "--scope", "user", NOMBRE, "--", exe] + args)
-    return {"activado": activado(st), "excluidas": excluidas(st), "claude_desktop": desktop, "claude_code": code,
+    return {"activado": activado(st), "excluidas": excl, "faltan": falta, "conocidas": conocidas,
+            "claude_desktop": desktop, "claude_code": code,
             "config_desktop": (r"%APPDATA%\Claude\claude_desktop_config.json" if WINDOWS
                                else "~/Library/Application Support/Claude/claude_desktop_config.json"),
             "ultimos": ultimos_accesos(data_dir)}
@@ -927,6 +1028,8 @@ class Servidor:
         except OSError as e:
             out, ok = f"Could not read the file ({e.__class__.__name__}). If it is in OneDrive, check that it is " \
                       "synced.", False
+        if self.lib.falta:
+            out = dict(out, notice=AVISO_FALTA) if ok else f"{out} {AVISO_FALTA}"
         registrar(self.cliente, nombre, args, ok)
         if not ok:
             return {"content": [{"type": "text", "text": out}], "isError": True}

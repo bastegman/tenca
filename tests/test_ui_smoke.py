@@ -1677,6 +1677,50 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         pg.wait_for_selector("#modal .dialog.aj", timeout=5000)
         pg.click(f".aj-nav [data-sec='{sec}']")
 
+    def test_ajustes_mcp_falta_una_carpeta_excluida(self):
+        """Una carpeta de «Carpetas que no ven» renombrada fuera de Tenca: Ajustes lo dice, marca la nueva y, hasta
+        «Ya está revisado», los asistentes no la ven."""
+        secreta = os.path.join(self.root, "Secreta")
+        otra = os.path.join(self.root, "Otro nombre")
+        self.addCleanup(shutil.rmtree, secreta, True)
+        self.addCleanup(shutil.rmtree, otra, True)
+        os.makedirs(secreta)
+        shutil.copy(next(os.path.join(d, n) for d, _, fs in os.walk(os.path.join(self.root, "Proyecto"))
+                         for n in fs if n.endswith(".wav")), os.path.join(secreta, "2026-11-01 10-00 Privada.wav"))
+
+        def titulos():
+            r = json.loads(self.mcp(("list_meetings", {}))[0][1])
+            return [m["title"] for m in r["meetings"]], "notice" in r
+        pg, errores, red = self.pagina()
+        try:
+            self.abrir_ajustes(pg, "avanzado")
+            pg.check("#mcpOn")
+            pg.wait_for_selector("#mcpDetalle", state="visible", timeout=5000)
+            pg.check("#mcpDetalle [data-mcp-excl='Secreta']")
+            pg.wait_for_function("api('/api/mcp').then(r => r.excluidas.includes('Secreta'))", timeout=8000)
+            self.assertEqual(titulos(), (["Comité de prueba"], False))
+            self.assertEqual(pg.locator("[data-mcp-revisado]").count(), 0)
+            os.rename(secreta, otra)
+            self.assertEqual(titulos(), (["Comité de prueba"], True))
+            pg.wait_for_function("refreshTree(true).then(() => S.folders.has('Otro nombre'))", timeout=15000)
+            self.abrir_ajustes(pg, "avanzado")
+            pg.wait_for_selector("[data-mcp-revisado]", timeout=8000)
+            self.assertIn("«Secreta» ya no es la carpeta que marcaste", pg.inner_text("#mcpFalta"))
+            self.assertIn("Otro nombre (nueva)", pg.inner_text(".mcp-excl"))
+            self.assertIn("Secreta (ya no está)", pg.inner_text(".mcp-excl"))
+            pg.check("#mcpDetalle [data-mcp-excl='Otro nombre']")
+            pg.wait_for_function("api('/api/mcp').then(r => r.excluidas.includes('Otro nombre'))", timeout=8000)
+            self.assertTrue(titulos()[1])  # falta confirmarlo
+            pg.click("[data-mcp-revisado]")
+            pg.wait_for_selector("[data-mcp-revisado]", state="detached", timeout=8000)
+            self.assertTrue(pg.is_checked("#mcpDetalle [data-mcp-excl='Otro nombre']"))
+            self.assertEqual(pg.locator("[data-mcp-excl='Secreta']").count(), 0)
+            self.assertEqual(titulos(), (["Comité de prueba"], False))
+            err, red = self.limpiar(errores, red)
+            self.assertEqual(err, [])
+        finally:
+            pg.evaluate("api('/api/mcp', {activado: false, excluidas: []})")
+
     def guardado_junto_a(self, pg, sel, txt="Guardado ✓"):
         """Espera el «Guardado ✓» (o el error) junto al control."""
         pg.wait_for_function("""([s, t]) => { const el = document.querySelector(s); if (!el) return false;
