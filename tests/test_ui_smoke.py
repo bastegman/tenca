@@ -1684,6 +1684,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         otra = os.path.join(self.root, "Otro nombre")
         self.addCleanup(shutil.rmtree, secreta, True)
         self.addCleanup(shutil.rmtree, otra, True)
+        self.addCleanup(shutil.rmtree, os.path.join(self.root, "Renombrada"), True)
         os.makedirs(secreta)
         shutil.copy(next(os.path.join(d, n) for d, _, fs in os.walk(os.path.join(self.root, "Proyecto"))
                          for n in fs if n.endswith(".wav")), os.path.join(secreta, "2026-11-01 10-00 Privada.wav"))
@@ -1718,6 +1719,17 @@ class InterfazEnNavegadorTests(unittest.TestCase):
             self.assertTrue(pg.is_checked("#mcpDetalle [data-mcp-excl='Otro nombre']"))
             self.assertTrue(pg.is_checked("#mcpDetalle [data-mcp-excl='Secreta']"))  # si vuelve, sigue sin verse
             self.assertEqual(titulos(), (["Comité de prueba"], False))
+            # renombrada desde Tenca, sin recargar la página: marcar otra casilla no le quita la exclusión
+            pg.keyboard.press("Escape")
+            pg.wait_for_selector("#modal.hidden", state="attached", timeout=5000)
+            pg.evaluate("api('/api/rename-folder', {path: 'Otro nombre', name: 'Renombrada'})")
+            pg.wait_for_function("refreshTree(true).then(() => S.folders.has('Renombrada'))", timeout=15000)
+            pg.click("#btnSettings")
+            pg.click(".aj-nav [data-sec='avanzado']")
+            pg.wait_for_selector("#mcpDetalle [data-mcp-excl='Renombrada']:checked", timeout=8000)
+            pg.check("#mcpDetalle [data-mcp-excl='Proyecto']")
+            pg.wait_for_function("api('/api/mcp').then(r => r.excluidas.includes('Proyecto'))", timeout=8000)
+            self.assertIn("Renombrada", pg.evaluate("api('/api/mcp').then(r => r.excluidas)"))
             err, red = self.limpiar(errores, red)
             self.assertEqual(err, [])
         finally:

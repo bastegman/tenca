@@ -679,18 +679,25 @@ class FaltaUnaExcluidaTests(_Reuniones):
     def test_movida_mientras_se_escanea(self):
         """El escaneo ya ha pasado por Privada y se mueve a una carpeta que aún no ha mirado."""
         os.makedirs(os.path.join(self.root, "Zeta"))
-        self.ids()
+        for con_foto, ven in ((False, []), (True, [self.ALFA, self.BETA])):
+            with self.subTest(con_foto=con_foto):
+                if con_foto:
+                    self.renombrar("Zeta/Archivo", "Privada")
+                    self.ids()
+                self.movida_al_escanear(ven)
+
+    def movida_al_escanear(self, ven):
         real, hecho = os.scandir, []
 
         def scandir(p):
             if os.path.basename(str(p)) == "Zeta" and not hecho:
                 hecho.append(1)
                 self.renombrar("Privada", "Zeta/Archivo")
-            return real(p)
+            return sorted(real(p), key=lambda e: e.name)  # Zeta, la última
         with mock.patch.object(mcp_tenca.biblioteca.os, "scandir", scandir):
             r = self.ids()
-        self.assertEqual((hecho, r), ([1], ([self.ALFA, self.BETA], True)))
-        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], True))
+        self.assertEqual((hecho, r), ([1], (ven, True)))
+        self.assertEqual(self.ids(), (ven, True))
 
     def test_excluida_en_ajustes_y_recreada_antes_de_la_primera_lectura(self):
         """Lo que se marca en Ajustes queda apuntado ya, sin esperar a que un asistente lea."""
@@ -820,6 +827,91 @@ class FaltaUnaExcluidaTests(_Reuniones):
         self.assertEqual(self.ids(), ([self.ALFA, self.BETA], False))
         self.ajustes(dict(con, mcp_excluidas=self.app.settings.get()["mcp_excluidas"]))  # se vuelve a vincular
         self.assertEqual(self.ids(), ([self.ALFA, self.BETA], False))
+
+    def vinculada(self, excl):
+        """Una carpeta de fuera vinculada, con `excl` (dentro de ella) excluida. Devuelve su ruta."""
+        d = os.path.join(self.tmp, "Fuera")
+        os.makedirs(os.path.join(d, "Privada2"))
+        with open(os.path.join(d, "Privada2", "2026-11-26 10-00 X.wav"), "wb") as f:
+            f.write(wav_bytes(0.1))
+        self.ajustes({"mcp_activado": True, "mcp_excluidas": [self.lid(d) + excl],
+                      "links": [{"path": d, "name": "Fuera"}]})
+        self.app.settings = server.Store(os.path.join(self.data_dir, "settings.json"), server.DEFAULT_SETTINGS)
+        self.app.jobs, self.app.rec, self.app.library = mock.Mock(snapshot=lambda: []), None, mock.Mock()
+        self.app._load_links()
+        return d
+
+    @staticmethod
+    def lid(p):
+        return ":" + mcp_tenca.rutas.link_id(p)
+
+    def test_desvinculada_y_vinculada_en_su_sitio_nuevo(self):
+        """Con la carpeta movida antes o después de quitarla de Tenca: es otra ruta, así que se avisa."""
+        for excl in ("", "/Privada2"):
+            for movida_antes in (True, False):
+                with self.subTest(excl=excl, movida_antes=movida_antes):
+                    d = self.vinculada(excl)
+                    antes = self.ids()
+                    self.assertFalse(antes[1])
+                    if movida_antes:
+                        os.rename(d, d + " 2")
+                        self.assertEqual(self.ids(), (antes[0], True))
+                    self.app._link_remove({"path": self.lid(d)})
+                    self.assertEqual(self.ids(), (antes[0], movida_antes))
+                    if not movida_antes:
+                        os.rename(d, d + " 2")
+                    self.app.link_add({"path": d + " 2"})
+                    self.assertEqual(self.ids(), (antes[0], True))
+                    self.app._link_remove({"path": self.lid(d + " 2")})
+                    shutil.rmtree(d + " 2")
+                    os.remove(os.path.join(self.data_dir, mcp_tenca.FOTO))
+
+    def test_vinculada_otra_vez_y_renombrada_antes_de_leer(self):
+        d = self.vinculada("/Privada2")
+        antes = self.ids()[0]
+        self.app._link_remove({"path": self.lid(d)})
+        self.app.link_add({"path": d})
+        self.assertEqual(mcp_tenca.leer_foto(self.data_dir)["excluidas"],
+                         {self.lid(d) + "/Privada2": os.stat(os.path.join(d, "Privada2")).st_ino})
+        self.assertEqual(self.app.mcp_ajuste(None)["faltan"], [])
+        os.rename(os.path.join(d, "Privada2"), os.path.join(d, "Otra"))
+        self.assertEqual(self.ids(), (antes, True))
+
+    def test_la_que_vuelve_se_apunta_al_abrir_ajustes(self):
+        self.ids()
+        self.renombrar("Privada", "../Privada desconectada")
+        self.app.mcp_ajuste({"revisadas": ["Privada"]})
+        self.renombrar("../Privada desconectada", "Privada")
+        self.assertEqual(self.app.mcp_ajuste(None)["faltan"], [])
+        self.renombrar("Privada", "Confidencial")
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], True))
+
+    def test_renombrada_en_tenca_y_otra_vez_fuera(self):
+        self.ids()
+        self.renombrar("Privada", "Reservada")
+        self.app._rename_refs("Privada", "Reservada", folder=True)
+        self.renombrar("Reservada", "Confidencial")
+        os.makedirs(os.path.join(self.root, "Reservada"))
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], True))
+
+    def test_renombrar_en_tenca_la_de_encima_no_da_por_buena_la_que_falta(self):
+        os.makedirs(os.path.join(self.root, "Beta", "Dentro"))
+        self.app.mcp_ajuste({"excluidas": ["Beta/Dentro"]})
+        self.renombrar("Beta/Dentro", "Beta/Otra")
+        self.assertTrue(self.ids()[1])
+        self.renombrar("Beta", "Beta 2")
+        self.app._rename_refs("Beta", "Beta 2", folder=True)
+        self.assertEqual([f["path"] for f in self.app.mcp_ajuste(None)["faltan"]], ["Beta 2/Dentro"])
+        self.assertTrue(self.ids()[1])
+
+    def test_recien_excluida_que_vuelve_a_su_nombre_de_antes(self):
+        """Lo que se veía de ella antes de excluirla ya no cuenta como «ya se veía»."""
+        self.ids()
+        self.app.mcp_ajuste({"excluidas": ["Privada", "Beta"]})
+        self.renombrar("Beta", "Beta 2")
+        self.app._rename_refs("Beta", "Beta 2", folder=True)
+        self.renombrar("Beta 2", "Beta")
+        self.assertEqual(self.ids(), ([self.ALFA], True))
 
 
 class AjusteEnLaAppTests(_Reuniones):

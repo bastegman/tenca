@@ -105,6 +105,10 @@ class Listas:
             LINKS[lid] = {"name": clean_name(b.get("name") or os.path.basename(path)), "path": path}
             self._save_links()
             log(f"🔗 carpeta vinculada: {path}")
+            try:
+                mcp_tenca.foto_vinculada(DATA_DIR)
+            except OSError:
+                log_exc()
             if before:
                 self._vocab_ids_moved(before)
         return {"rel": LINK + lid, "name": LINKS[lid]["name"]}
@@ -124,6 +128,10 @@ class Listas:
         if busy or (self.rec and self.rec.alive() and rel_of(self.rec.path).startswith(LINK + lid)):
             raise ApiError("Se está grabando o transcribiendo algo de esa carpeta; espera a que termine.")
         before = self._vocab_ids() if VOCAB_LINKS else {}
+        # las excluidas para los asistentes (MCP) que hay dentro dejan de estar a propósito: no «faltan», salvo la que
+        # ya faltaba (puede ser cualquiera de las nuevas)
+        suyas = [x for x in mcp_tenca.excluidas(self.settings.get()) if mcp_tenca.excluida(x, [LINK + lid])]
+        faltaban = mcp_tenca.faltan({x: mcp_tenca._numero(x) for x in suyas}, mcp_tenca.leer_foto(DATA_DIR))
         l = LINKS.pop(lid)
         self._save_links()
         if before:
@@ -143,9 +151,8 @@ class Listas:
             if isinstance(pf, dict) and (pf.get("folder") or "").startswith(LINK + lid):
                 pf["folder"] = None
         self.settings.update(quitar)
-        try:  # las excluidas para los asistentes (MCP) que había dentro no «faltan»: se ha quitado a propósito
-            mcp_tenca.dar_por_buenas([x for x in mcp_tenca.excluidas(self.settings.get())
-                                      if mcp_tenca.excluida(x, [LINK + lid])], DATA_DIR)
+        try:
+            mcp_tenca.dar_por_buenas([x for x in suyas if x not in faltaban], DATA_DIR)
         except OSError:
             log_exc()
         log(f"🔗 carpeta desvinculada (no se ha tocado nada): {l['path']}")

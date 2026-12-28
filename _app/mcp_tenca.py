@@ -300,7 +300,27 @@ def dar_por_buenas(excl, data_dir=None):
     if excl:
         foto = leer_foto(data_dir) or {"vistas": {}, "excluidas": {}}
         foto["excluidas"].update({x: _numero(x) for x in excl})
+        foto["vistas"] = {k: v for k, v in foto["vistas"].items() if not excluida(k, excl)}  # recién excluidas
         guardar_foto(foto, data_dir)
+
+
+def foto_renombrada(movida, data_dir=None):
+    """Una carpeta renombrada desde Tenca: lo apuntado de cada excluida pasa a su ruta nueva (`movida(ruta)`). La que
+    faltaba sigue faltando."""
+    foto = leer_foto(data_dir)
+    if foto:
+        nuevas = {movida(x): n for x, n in foto["excluidas"].items()}
+        if nuevas != foto["excluidas"]:
+            guardar_foto(dict(foto, excluidas=nuevas), data_dir)
+
+
+def foto_vinculada(data_dir=None):
+    """Al vincular una carpeta: puede ser la de una excluida que no estaba y se dio por buena (desvinculada, movida y
+    vinculada en su sitio nuevo). La que ya está en su ruta se apunta; las demás vuelven a faltar."""
+    foto = leer_foto(data_dir)
+    if foto and None in foto["excluidas"].values():
+        ahora = {x: n or _numero(x) for x, n in foto["excluidas"].items()}
+        guardar_foto(dict(foto, excluidas={x: n for x, n in ahora.items() if n}), data_dir)
 
 
 def dentro(path, base):
@@ -907,13 +927,17 @@ def estado(st, data_dir, exe=None):
     de las reuniones que se siguen viendo (las demás son las que hay que revisar)."""
     excl = excluidas(st)
     foto = leer_foto(data_dir) if excl else None
-    if excl and not foto and not faltan({x: _numero(x) for x in excl}, None):
-        try:  # recién actualizada: se apuntan ya, sin esperar a que lea un asistente
-            dar_por_buenas(excl, data_dir)
-        except OSError:
-            pass
+    ahora = {x: _numero(x) for x in excl}
+    if foto:  # la que no estaba y ha vuelto
+        apuntar = [x for x in excl if ahora[x] and foto["excluidas"].get(x, 0) is None]
+    else:  # recién actualizada
+        apuntar = [] if faltan(ahora, None) else excl
+    try:  # se apuntan ya, sin esperar a que lea un asistente
+        dar_por_buenas(apuntar, data_dir)
+    except OSError:
+        pass
     falta = [{"path": x, "nombre": carpeta_visible(x) if _vinculada(x) else "una carpeta que ya no está vinculada"}
-             for x in faltan({x: _numero(x) for x in excl}, foto)]
+             for x in faltan(ahora, foto)]
     conocidas = sorted({v.rpartition("/")[0] for v in (foto or {}).get("vistas") or {}}) if falta else []
     exe, args = comando(data_dir, exe)
     desktop = json.dumps({"mcpServers": {NOMBRE: {"command": exe, "args": args}}}, ensure_ascii=False, indent=2)

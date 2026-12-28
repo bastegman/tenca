@@ -626,7 +626,9 @@ function bindAjMcp(d) {
   if (x.checked) {
     api('/api/mcp').then(r => {
       if (!S.config || !document.body.contains(det)) return;
-      if ((r.faltan || []).length !== ((S.config.mcp || {}).faltan || []).length) { S.config.mcp = r; det.innerHTML = ajMcpDetalleHtml(r); return; }
+      // también las excluidas: al renombrar una desde Tenca cambian, y guardar con la lista vieja le quitaría la marca
+      const ve = m => JSON.stringify([(m || {}).faltan || [], (m || {}).excluidas || []]);
+      if (ve(r) !== ve(S.config.mcp)) { S.config.mcp = r; det.innerHTML = ajMcpDetalleHtml(r); return; }
       S.config.mcp = Object.assign(S.config.mcp || {}, { ultimos: r.ultimos });
       const box = $('#mcpAcc', det);
       if (box) box.innerHTML = ajMcpAccHtml(r);
