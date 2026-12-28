@@ -17,8 +17,8 @@ está en este repositorio. «Desarrollo y CI» es para quien mantiene el reposit
   descarga entonces.
 - **Asistentes de IA (MCP):** si una carpeta de «Carpetas que no ven» desaparece de su sitio (la renombraste en el
   Explorador o el Finder, la moviste, su disco no está conectado), los asistentes dejan de ver cualquier reunión nueva
-  hasta que vuelva o lo confirmes en Ajustes. Antes, la carpeta renombrada se volvía a ver. Una carpeta vinculada que
-  desvinculas y vuelves a vincular sigue sin verse, y si la vinculas desde otro sitio, te lo pregunta.
+  hasta que vuelva o lo confirmes en Ajustes. Antes, la carpeta renombrada se volvía a ver. Lo mismo si desvinculas una
+  carpeta que no veían.
 - **Grabar en una unidad de red** con menos de 500 MB libres: avisa y deja grabar, porque ese dato no siempre es de
   fiar. En un disco del equipo sigue sin empezar.
 - **Quién habla:** un nombre puesto mientras se graba solo pasa al resultado final si la voz es la misma; si no se
