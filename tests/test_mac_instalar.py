@@ -555,6 +555,40 @@ class CarpetaPrivadaTests(unittest.TestCase):
         self.assertIn('raiz_privada "$RAIZ"', principal)
         self.assertNotIn('mkdir -p "$RAIZ"', principal)
 
+    def test_si_no_se_puede_privatizar_dice_que_hacer(self):
+        """chmod falla (una unidad de red, un disco sin permisos, otro dueño, un enlace): la instalación se para, y el
+        mensaje dice qué pasa y qué hacer."""
+        falso = os.path.join(self.base, "bin-falso")
+        os.makedirs(falso)
+        with open(os.path.join(falso, "chmod"), "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\nexit 1\n")
+        os.chmod(os.path.join(falso, "chmod"), 0o755)
+        env = dict(self.env, PATH=falso + ":" + self.env["PATH"])
+        codigo = lineas_de_codigo(leer(INSTALAR))
+        k = next(k for k, x in enumerate(codigo) if 'raiz_privada "$RAIZ" ||' in x)
+        linea = "\n".join(codigo[k:k + 2])
+        raiz, otra = os.path.join(self.base, "Tenca"), os.path.join(self.base, "en el NAS")
+
+        def mensaje(env=env, raiz=raiz):
+            r = correr_funciones(INSTALAR, 'RAIZ=$1; ' + linea + "; echo SIGUE", env, raiz)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertNotIn("SIGUE", r.stdout)
+            self.assertIn("ahí van tus reuniones", r.stderr)
+            return r.stderr
+        os.makedirs(raiz)
+        self.assertIn("pásala al disco de este Mac", mensaje())
+        os.rmdir(raiz)
+        os.makedirs(otra)
+        os.symlink(otra, raiz)
+        self.assertIn(f"Es un enlace a {otra}. Quita el enlace", mensaje())
+        os.remove(raiz)
+        with open(raiz, "w", encoding="utf-8"):
+            pass
+        self.assertIn("Ya hay un archivo con ese nombre", mensaje(self.env))
+        if os.getuid():  # de otra cuenta: /usr es de root (el chmod falso no lo toca)
+            self.assertIn("La carpeta es de otra cuenta de este Mac: cámbiale el nombre", mensaje(raiz="/usr"))
+            self.assertIn("Comprueba que puedes crear carpetas en /usr", mensaje(self.env, "/usr/Tenca-no-existe"))
+
     def test_umask_sin_pisar_el_del_usuario(self):
         for antes, despues in (("077", 0o077), ("027", 0o027), ("022", 0o022), ("002", 0o022), ("000", 0o022)):
             r = correr_funciones(INSTALAR, f"umask {antes}; umask_prudente; umask", self.env)

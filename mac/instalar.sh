@@ -114,6 +114,23 @@ raiz_privada() {  # CARPETA
     fi
 }
 
+# Qué hacer si raiz_privada falla: depende de qué hay en esa ruta.
+raiz_que_hacer() {  # CARPETA
+    if [ -L "$1" ]; then
+        printf '%s %s' "Es un enlace a $(readlink "$1"). Quita el enlace o apúntalo a una carpeta tuya en el disco" \
+            "de este Mac (en una unidad de red no se puede dejar privada)."
+    elif [ -e "$1" ] && [ ! -d "$1" ]; then
+        printf '%s' "Ya hay un archivo con ese nombre: cámbiale el nombre."
+    elif [ -d "$1" ] && [ ! -O "$1" ]; then
+        printf '%s' "La carpeta es de otra cuenta de este Mac: cámbiale el nombre y se creará una nueva, tuya."
+    elif [ -d "$1" ]; then
+        printf '%s %s' "Suele pasar si está en una unidad de red o en un disco externo que no guarda permisos:" \
+            "pásala al disco de este Mac."
+    else
+        printf '%s' "Comprueba que puedes crear carpetas en $(dirname "$1") y que queda espacio en el disco."
+    fi
+}
+
 escapar_xml() {
     printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
 }
@@ -361,7 +378,8 @@ principal() {
             || falla "no he podido copiar desinstalar.sh."
     fi
     escribir_version "$CODIGO/_app" "$SHA" || falla "no he podido escribir _app/version.txt."
-    raiz_privada "$RAIZ" || falla "no puedo crear $RAIZ (o dejarla solo para tu cuenta)."
+    raiz_privada "$RAIZ" || falla "no puedo crear $RAIZ o dejarla solo para tu cuenta, y ahí van tus" \
+        "reuniones. $(raiz_que_hacer "$RAIZ")"
     rm -rf "${RAIZ:?}/.tenca-app-nuevo" "${RAIZ:?}/.tenca-app-viejo"
     mv "$CODIGO/_app" "$RAIZ/.tenca-app-nuevo" || falla "no he podido preparar el código en $RAIZ."
     if [ -e "$RAIZ/_app" ]; then
