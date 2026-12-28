@@ -1693,6 +1693,8 @@ class InterfazEnNavegadorTests(unittest.TestCase):
             return [m["title"] for m in r["meetings"]], "notice" in r
         pg, errores, red = self.pagina()
         try:
+            self.abrir_ajustes(pg)
+            pg.wait_for_function("refreshTree(true).then(() => S.folders.has('Secreta'))", timeout=15000)
             self.abrir_ajustes(pg, "avanzado")
             pg.check("#mcpOn")
             pg.wait_for_selector("#mcpDetalle", state="visible", timeout=5000)
@@ -1714,7 +1716,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
             pg.click("[data-mcp-revisado]")
             pg.wait_for_selector("[data-mcp-revisado]", state="detached", timeout=8000)
             self.assertTrue(pg.is_checked("#mcpDetalle [data-mcp-excl='Otro nombre']"))
-            self.assertEqual(pg.locator("[data-mcp-excl='Secreta']").count(), 0)
+            self.assertTrue(pg.is_checked("#mcpDetalle [data-mcp-excl='Secreta']"))  # si vuelve, sigue sin verse
             self.assertEqual(titulos(), (["Comité de prueba"], False))
             err, red = self.limpiar(errores, red)
             self.assertEqual(err, [])

@@ -660,8 +660,78 @@ class FaltaUnaExcluidaTests(_Reuniones):
         self.app.mcp_ajuste({"excluidas": ["Privada", "Confidencial"]})
         self.assertEqual(self.ids(), ([self.ALFA, self.BETA], True))
         st = self.app.mcp_ajuste({"revisadas": ["Privada"]})
-        self.assertEqual((st["excluidas"], st["faltan"]), (["Confidencial"], []))
+        self.assertEqual((st["excluidas"], st["faltan"]), (["Privada", "Confidencial"], []))
         self.assertEqual(self.ids(), (["Alfa/2026-12-02 10-00 Otra.wav", self.ALFA, self.BETA], False))
+
+    def test_dada_por_buena_sigue_excluida_cuando_vuelve(self):
+        """El disco no estaba conectado, se pulsa «Ya está revisado» y luego vuelve: no se ve. Y si vuelve a faltar,
+        se vuelve a avisar."""
+        self.ids()
+        self.renombrar("Privada", "../Privada desconectada")
+        self.assertTrue(self.ids()[1])
+        self.app.mcp_ajuste({"revisadas": ["Privada"]})
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], False))
+        self.renombrar("../Privada desconectada", "Privada")
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], False))
+        self.renombrar("Privada", "Confidencial")
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], True))
+
+    def test_movida_mientras_se_escanea(self):
+        """El escaneo ya ha pasado por Privada y se mueve a una carpeta que aún no ha mirado."""
+        os.makedirs(os.path.join(self.root, "Zeta"))
+        self.ids()
+        real, hecho = os.scandir, []
+
+        def scandir(p):
+            if os.path.basename(str(p)) == "Zeta" and not hecho:
+                hecho.append(1)
+                self.renombrar("Privada", "Zeta/Archivo")
+            return real(p)
+        with mock.patch.object(mcp_tenca.biblioteca.os, "scandir", scandir):
+            r = self.ids()
+        self.assertEqual((hecho, r), ([1], ([self.ALFA, self.BETA], True)))
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], True))
+
+    def test_excluida_en_ajustes_y_recreada_antes_de_la_primera_lectura(self):
+        """Lo que se marca en Ajustes queda apuntado ya, sin esperar a que un asistente lea."""
+        self.ids()
+        self.app.mcp_ajuste({"excluidas": ["Privada", "Beta"]})
+        self.renombrar("Beta", "Beta 2")
+        os.makedirs(os.path.join(self.root, "Beta"))
+        self.assertEqual(self.ids(), ([self.ALFA], True))
+
+    def test_excluir_se_guarda_aunque_no_se_pueda_apuntar(self):
+        with mock.patch.object(mcp_tenca, "guardar_foto", side_effect=PermissionError("ocupado")), \
+                mock.patch("app_ajustes.log_exc"):
+            self.assertEqual(self.app.mcp_ajuste({"excluidas": ["Privada", "Beta"]})["excluidas"], ["Privada", "Beta"])
+
+    def test_recien_actualizada_abrir_la_app_ya_las_apunta(self):
+        self.app.mcp_ajuste(None)
+        self.renombrar("Privada", "Confidencial")
+        os.makedirs(os.path.join(self.root, "Privada"))
+        self.assertEqual(self.ids(), ([], True))
+
+    def test_guardar_ajustes_con_el_arbol_de_antes_no_la_da_por_buena(self):
+        """Renombrada en Tenca con Ajustes abierto en otra ventana, que aún manda el nombre viejo."""
+        self.ids()
+        self.renombrar("Privada", "Reservada")
+        self.app._rename_refs("Privada", "Reservada", folder=True)
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], False))
+        self.app.mcp_ajuste({"excluidas": ["Privada"]})
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], True))
+
+    def test_con_los_nombres_cambiados_no_se_lee_la_otra(self):
+        """Dos reuniones con el mismo nombre de fichero: la carpeta que ocupa el sitio de una visible no es ella."""
+        self.wav("Alfa/audio.wav", seconds=0.1)
+        self.wav("Privada/audio.wav", seconds=0.1)
+        self.write("Privada/audio.srt", srt_text([(0, 3, "Lo de la fusión.")]))
+        self.assertIn("Alfa/audio.wav", self.ids()[0])
+        self.renombrar("Alfa", "Alfa vieja")
+        self.renombrar("Privada", "Alfa")
+        self.assertEqual(self.ids(), ([self.BETA], True))
+        self.assertTrue(self.usar("get_transcript", {"meeting_id": "Alfa/audio.wav"})[0])
+        self.renombrar("Alfa vieja", "Privada")  # y con los dos nombres intercambiados, igual
+        self.assertEqual(self.ids(), ([self.BETA], True))
 
     def test_vuelve_a_su_sitio_y_todo_como_antes(self):
         self.ids()
@@ -690,18 +760,17 @@ class FaltaUnaExcluidaTests(_Reuniones):
         self.assertEqual((st["excluidas"], st["faltan"]), (["Privada", "Confidencial"], []))
         self.assertEqual(self.ids(), ([self.ALFA, self.BETA], False))
 
-    def test_otro_numero_en_el_disco_con_las_mismas_reuniones_no_es_otra(self):
-        """Un disco de red puede dar otro número a la misma carpeta al volver a conectarlo."""
+    def test_recreada_con_parte_de_lo_que_tenia(self):
         self.ids()
-        foto = mcp_tenca.leer_foto()
-        foto["excluidas"]["Privada"]["ino"] = 1
-        mcp_tenca.guardar_foto(foto)
-        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], False))
+        self.renombrar("Privada", "Confidencial")
+        os.makedirs(os.path.join(self.root, "Privada"))
+        self.renombrar(self.NUEVA, self.PRIVADA)
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], True))
 
     def test_sin_foto_o_ilegible_no_se_ve_nada(self):
         self.renombrar("Privada", "Confidencial")
         self.assertEqual(self.ids(), ([], True))
-        for malo in ("", "[]", "{}", '{"vistas": 3, "excluidas": {}}', '{"vistas": [], "excluidas": {"x": 1}}'):
+        for malo in ("", "[]", "{}", '{"vistas": [1], "excluidas": {}}', '{"vistas": {}, "excluidas": [1]}'):
             with open(os.path.join(self.data_dir, mcp_tenca.FOTO), "w", encoding="utf-8") as f:
                 f.write(malo)
             self.assertEqual(self.ids(), ([], True), malo)
@@ -731,9 +800,26 @@ class FaltaUnaExcluidaTests(_Reuniones):
                       "links": [{"path": otra, "name": "Fuera 2"}]})
         self.assertEqual(self.ids(), (antes, True))
         self.app.settings = server.Store(os.path.join(self.data_dir, "settings.json"), server.DEFAULT_SETTINGS)
-        st = self.app.mcp_ajuste({"excluidas": [lid + "/Privada2"]})  # cambiar otra casilla no la olvida
-        self.assertEqual(st["faltan"], [{"path": lid + "/Privada2", "nombre": "Fuera/Privada2"}])
+        st = self.app.mcp_ajuste({"excluidas": []})  # cambiar otra casilla no la olvida (en Ajustes no se enseña)
+        self.assertEqual(st["faltan"], [{"path": lid + "/Privada2", "nombre": "una carpeta que ya no está vinculada"}])
         self.assertEqual(self.ids(), (antes, True))
+
+    def test_desvinculada_desde_tenca_no_falta_y_al_volver_sigue_excluida(self):
+        fuera = os.path.join(self.tmp, "Fuera")
+        os.makedirs(fuera)
+        with open(os.path.join(fuera, "2026-11-26 10-00 X.wav"), "wb") as f:
+            f.write(wav_bytes(0.1))
+        lid = ":" + mcp_tenca.rutas.link_id(fuera)
+        con = {"mcp_activado": True, "mcp_excluidas": ["Privada", lid], "links": [{"path": fuera, "name": "Fuera"}]}
+        self.ajustes(con)
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], False))
+        self.app.settings = server.Store(os.path.join(self.data_dir, "settings.json"), server.DEFAULT_SETTINGS)
+        self.app.jobs, self.app.rec, self.app.library = mock.Mock(snapshot=lambda: []), None, mock.Mock()
+        self.app._link_remove({"path": lid})
+        self.assertEqual(self.app.mcp_ajuste(None)["faltan"], [])
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], False))
+        self.ajustes(dict(con, mcp_excluidas=self.app.settings.get()["mcp_excluidas"]))  # se vuelve a vincular
+        self.assertEqual(self.ids(), ([self.ALFA, self.BETA], False))
 
 
 class AjusteEnLaAppTests(_Reuniones):

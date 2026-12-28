@@ -12,7 +12,8 @@ Reglas (las comprueban tests/test_mcp.py):
   no lee nada, aunque la app de IA siga con el proceso abierto.
 - Solo lectura: ninguna herramienta escribe, mueve ni borra nada de tus reuniones. Lo único que escribe, en la carpeta
   de datos, es su registro de accesos (mcp-accesos.jsonl), que Tenca enseña en ese mismo ajuste, y, si hay carpetas
-  excluidas, qué reuniones se podían ver la última vez que todas estaban en su sitio (mcp-carpetas.json).
+  excluidas, cuáles eran y qué reuniones se podían ver la última vez que todas estaban en su sitio
+  (mcp-carpetas.json).
 - Falla cerrado: si una carpeta excluida ya no está en su ruta (renombrada o movida fuera de Tenca, borrada, en un disco
   sin conectar), puede ser cualquiera de las nuevas. Hasta que vuelva o se confirme en Ajustes, solo se enseñan las
   reuniones que ya se podían ver.
@@ -69,8 +70,8 @@ ESCANEO_S = 3.0  # el árbol se reutiliza este tiempo: una conversación hace va
 APAGADO = (f"{APP_NAME} has assistant access turned off. Ask the user to turn it on in {APP_NAME} › Settings › "
            "Advanced › AI assistants (MCP), then try again. Nothing was read.")
 
-AVISO_FALTA = (f"A folder the user excluded from assistants is no longer where it was, so anything added since then is "
-               f"hidden (it could be that folder, renamed). Tell the user to check {APP_NAME} › Settings › Advanced › "
+AVISO_FALTA = ("A folder the user excluded from assistants is no longer where it was, so some meetings are hidden (a "
+               f"new folder could be that one, renamed). Tell the user to check {APP_NAME} › Settings › Advanced › "
                "AI assistants (MCP).")
 
 INSTRUCCIONES = (
@@ -205,6 +206,11 @@ def cargar_carpetas(st):
                                                      "path": l["path"]}
 
 
+def _vinculada(rel):
+    """La carpeta interna es de las de Tenca o de una que sigue vinculada."""
+    return not rel.startswith(rutas.LINK) or rel[len(rutas.LINK):].partition("/")[0] in rutas.LINKS
+
+
 def _base_de(rel):
     """La carpeta de la que no puede salir `rel`: la de Tenca o la vinculada en la que está."""
     rel = (rel or "").replace("\\", "/").strip("/")
@@ -245,14 +251,15 @@ def excluidas_reales(excl):
 
 
 def leer_foto(data_dir=None):
-    """Lo que había la última vez que todas las excluidas estaban en su sitio: {"vistas": [ids que se podían ver],
-    "excluidas": {ruta: {"ino", "nombre", "ids"}}}. None si no hay o no se entiende."""
+    """Lo que había la última vez que todas las excluidas estaban en su sitio, con el número que el disco da a cada
+    carpeta: {"vistas": {id de reunión que se podía ver: el de su carpeta}, "excluidas": {ruta: el suyo, o None si no
+    estaba y se dio por bueno en Ajustes}}. None si no hay o no se entiende."""
     try:
         with open(os.path.join(data_dir or datos_dir(), FOTO), "r", encoding="utf-8") as f:
             d = json.load(f)
-        if isinstance(d["vistas"], list) and all(isinstance(v["ids"], list) for v in d["excluidas"].values()):
+        if isinstance(d["vistas"], dict) and isinstance(d["excluidas"], dict):
             return d
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError, KeyError, TypeError):
         pass
     return None
 
@@ -260,50 +267,39 @@ def leer_foto(data_dir=None):
 def guardar_foto(foto, data_dir=None):
     """De golpe (temporal y os.replace): dos apps de IA a la vez tienen cada una su proceso."""
     path = os.path.join(data_dir or datos_dir(), FOTO)
-    tmp = f"{path}.{os.getpid()}.tmp"
+    tmp = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(foto, f)
     os.replace(tmp, path)
 
 
-def _ino(x):
-    """El número con el que el disco identifica la carpeta interna `x`, o None si no está."""
-    try:
-        p = rutas.safe(x)
-        return os.stat(p).st_ino if os.path.isdir(p) else None
-    except (ApiError, OSError, ValueError):
-        return None
+def _numero(x, carpetas=()):
+    """El número de la carpeta interna `x` en el disco, o None si ahora mismo no está. `carpetas`: las del escaneo, por
+    si está escrita de otra forma (mayúsculas, tildes)."""
+    n = x.count("/") + 1
+    for c in [x] + sorted({"/".join(c.split("/")[:n]) for c in carpetas if excluida(c, [x])}):
+        try:
+            p = rutas.safe(c)
+            if os.path.isdir(p):
+                return os.stat(p).st_ino
+        except (ApiError, OSError, ValueError):
+            continue
+    return None
 
 
-def _sigue(rel):
-    try:
-        return os.path.exists(rutas.safe(rel))
-    except (ApiError, OSError, ValueError):
-        return False
+def faltan(numeros, foto):
+    """Las excluidas ({ruta: _numero}) que ya no son la carpeta que eran: no están, o hay otra con su nombre (renombrada
+    fuera de Tenca y vuelta a crear). La que faltaba y se dio por buena no cuenta hasta que vuelva y falte otra vez."""
+    antes = (foto or {}).get("excluidas") or {}
+    return [x for x, n in numeros.items() if (n is None if x not in antes else antes[x] not in (None, n))]
 
 
-def faltan(excl, foto, carpetas=()):
-    """Las excluidas que ya no están en su ruta. También la que está pero es otra: renombrada fuera de Tenca y vuelta a
-    crear con el mismo nombre (es otra carpeta en el disco y no queda ninguna de las reuniones que tenía; solo lo
-    primero pasa al volver a conectar un disco de red). `carpetas`: las del escaneo, por si solo cambian las
-    mayúsculas."""
-    out = []
-    for x in excl:
-        ino, antes = _ino(x), ((foto or {}).get("excluidas") or {}).get(x)
-        if ino is None:
-            falta = not any(excluida(c, [x]) for c in carpetas)
-        else:
-            falta = bool(antes) and antes.get("ino") != ino and not any(_sigue(i) for i in antes["ids"])
-        if falta:
-            out.append(x)
-    return out
-
-
-def confirmar(revisadas, data_dir=None):
-    """Las excluidas que faltaban, ya revisadas en Ajustes. La que se volvió a crear con el mismo nombre sigue excluida
-    y vale como es ahora."""
-    foto = leer_foto(data_dir)
-    if foto and any(foto["excluidas"].pop(x, None) for x in revisadas):
+def dar_por_buenas(excl, data_dir=None):
+    """Desde ahora cada una de `excl` es la carpeta que haya en su ruta, o ninguna. Siguen excluidas: si vuelve la que
+    no estaba, no se ve."""
+    if excl:
+        foto = leer_foto(data_dir) or {"vistas": {}, "excluidas": {}}
+        foto["excluidas"].update({x: _numero(x) for x in excl})
         guardar_foto(foto, data_dir)
 
 
@@ -387,23 +383,32 @@ class Biblioteca:
             return items
 
     def _sin_lo_nuevo(self, items, excl, flat):
-        """Con las excluidas en su sitio, todo, y se apunta qué hay (la foto). Si falta alguna, solo lo que ya se veía:
-        sin foto, nada. Se mira después de escanear: una renombrada a mitad del escaneo también cuenta."""
+        """Con las excluidas en su sitio, todo, y se apunta qué hay (la foto). Si falta alguna, solo lo que ya se veía
+        y sigue en la misma carpeta: sin foto, nada. Se mira en el disco después de escanear: la que se renombra a
+        mitad del escaneo también cuenta."""
         foto = leer_foto() if excl else None
-        self.falta = faltan(excl, foto, [a["folder"] for a in flat])
-        if self.falta:
-            vistas = set((foto or {}).get("vistas") or [])
-            return [r for r in items if r["id"] in vistas]
-        if excl:
-            nueva = {"vistas": sorted(r["id"] for r in items),
-                     "excluidas": {x: {"ino": _ino(x), "nombre": carpeta_visible(x),
-                                       "ids": sorted(a["path"] for a in flat if excluida(a["folder"], [x]))}
-                                   for x in excl}}
-            if nueva != foto:
+        numeros = {x: _numero(x, [a["folder"] for a in flat]) for x in excl}
+        self.falta = faltan(numeros, foto)
+        if not excl:
+            return items
+        nums, vistas = {}, {}
+        for r in items:
+            d = os.path.dirname(r["_a"]["_abs"])
+            if d not in nums:
                 try:
-                    guardar_foto(nueva)
-                except OSError as e:  # queda la de antes: si luego falta una, se enseña de menos, no de más
-                    print(f"mcp_tenca: {FOTO}: {e.__class__.__name__}", file=sys.stderr)
+                    nums[d] = os.stat(d).st_ino
+                except OSError:
+                    nums[d] = None
+            vistas[r["id"]] = nums[d]
+        if self.falta:
+            antes = (foto or {}).get("vistas") or {}
+            return [r for r in items if vistas[r["id"]] is not None and antes.get(r["id"]) == vistas[r["id"]]]
+        nueva = {"vistas": vistas, "excluidas": numeros}
+        if nueva != foto:
+            try:
+                guardar_foto(nueva)
+            except OSError as e:  # queda la de antes: si luego falta una, se enseña de menos, no de más
+                print(f"mcp_tenca: {FOTO}: {e.__class__.__name__}", file=sys.stderr)
         return items
 
     def una(self, st, meeting_id):
@@ -902,9 +907,14 @@ def estado(st, data_dir, exe=None):
     de las reuniones que se siguen viendo (las demás son las que hay que revisar)."""
     excl = excluidas(st)
     foto = leer_foto(data_dir) if excl else None
-    falta = [{"path": x, "nombre": ((foto or {}).get("excluidas") or {}).get(x, {}).get("nombre") or x}
-             for x in faltan(excl, foto)]
-    conocidas = sorted({v.rpartition("/")[0] for v in (foto or {}).get("vistas") or []}) if falta else []
+    if excl and not foto and not faltan({x: _numero(x) for x in excl}, None):
+        try:  # recién actualizada: se apuntan ya, sin esperar a que lea un asistente
+            dar_por_buenas(excl, data_dir)
+        except OSError:
+            pass
+    falta = [{"path": x, "nombre": carpeta_visible(x) if _vinculada(x) else "una carpeta que ya no está vinculada"}
+             for x in faltan({x: _numero(x) for x in excl}, foto)]
+    conocidas = sorted({v.rpartition("/")[0] for v in (foto or {}).get("vistas") or {}}) if falta else []
     exe, args = comando(data_dir, exe)
     desktop = json.dumps({"mcpServers": {NOMBRE: {"command": exe, "args": args}}}, ensure_ascii=False, indent=2)
     code = _linea_de_comandos(["claude", "mcp", "add", "--scope", "user", NOMBRE, "--", exe] + args)

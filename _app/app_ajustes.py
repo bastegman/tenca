@@ -30,17 +30,11 @@ class Ajustes:
     def mcp_ajuste(self, b):
         """GET o POST /api/mcp {activado?, excluidas?, revisadas?}: los asistentes de IA (mcp_tenca.py), con su propia
         petición, como «Ocultar al compartir pantalla». Devuelve el estado con los bloques para copiar y los últimos
-        accesos. El servidor MCP lo relee en cada llamada: apagarlo corta al momento. revisadas: las excluidas que ya no
-        están en su sitio y se dan por revisadas (se olvida la que sigue sin estar)."""
+        accesos. El servidor MCP lo relee en cada llamada: apagarlo corta al momento. revisadas: las excluidas que
+        faltaban y se dan por buenas como están ahora (siguen excluidas)."""
+        previas = mcp_tenca.excluidas(self.settings.get())
         if isinstance(b, dict) and isinstance(b.get("revisadas"), list):
-            st = self.settings.get()
-            vistas = [x for x in mcp_tenca.faltan(mcp_tenca.excluidas(st), mcp_tenca.leer_foto(DATA_DIR))
-                      if x in b["revisadas"]]
-            fuera = {x for x in vistas if mcp_tenca._ino(x) is None}
-            self.settings.update(lambda d: d.update(
-                mcp_excluidas=[x for x in mcp_tenca.excluidas(d) if x not in fuera]))
-            mcp_tenca.confirmar(vistas, DATA_DIR)
-            log(f"ajustes: asistentes de IA (MCP): {len(vistas)} carpetas excluidas que faltaban, revisadas")
+            mcp_tenca.dar_por_buenas([x for x in previas if x in b["revisadas"]], DATA_DIR)
         if isinstance(b, dict) and ("activado" in b or "excluidas" in b):
             excl = b.get("excluidas")
             if excl is not None:
@@ -53,14 +47,13 @@ class Ajustes:
                     try:  # la ruta interna de siempre («./Privada» o «A/../Privada» son «Privada»), sin salir de la app
                         rel = rel_of(safe(x))
                     except ApiError as e:
-                        if e.code != 404:
-                            raise
-                        # una carpeta que ya no está vinculada no bloquea lo demás: la que ya estaba excluida se queda
-                        # (falta, y se revisa aparte); otra se olvida
-                        rel = x if x in mcp_tenca.excluidas(self.settings.get()) else ""
+                        if e.code == 404:  # una carpeta que ya no está vinculada: no bloquea lo demás
+                            continue
+                        raise
                     if rel and rel not in limpias:
                         limpias.append(rel)
-                excl = limpias
+                # una ya excluida que no está vinculada no sale en la lista de Ajustes: se queda, por si vuelve
+                excl = limpias + [x for x in previas if not mcp_tenca._vinculada(x)]
 
             def upd(d):
                 if "activado" in b:
@@ -69,6 +62,11 @@ class Ajustes:
                     d["mcp_excluidas"] = excl
             self.settings.update(upd)
             st = self.settings.get()
+            try:  # las que se marcan ahora y están; una que no está (una página con el árbol de antes) falta
+                mcp_tenca.dar_por_buenas([x for x in mcp_tenca.excluidas(st) if x not in previas
+                                          and mcp_tenca._numero(x)], DATA_DIR)
+            except OSError:
+                log_exc()
             log(f"ajustes: asistentes de IA (MCP) {'activados' if st.get('mcp_activado') else 'desactivados'}"
                 + (f", {len(st.get('mcp_excluidas') or [])} carpetas excluidas" if excl is not None else ""))
         return mcp_tenca.estado(self.settings.get(), DATA_DIR)

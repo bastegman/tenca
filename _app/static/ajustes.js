@@ -554,8 +554,9 @@ function ajMcpDetalleHtml(m) {
   const tops = (S.tree?.folders || []).map(f => ({ path: f.path, name: (f.linked ? '🔗 ' : '') + nfc(f.name) }));
   // las excluidas que no son de primer nivel; si ya no están (renombrada o borrada fuera de Tenca), se dice
   const hay = new Set(flatFolders().map(f => f.path));
-  const sueltas = [...excl].filter(p => !tops.some(t => t.path === p))
-    .map(p => ({ path: p, name: nfc((m.faltan || []).find(f => f.path === p)?.nombre || p), nota: S.tree && !hay.has(p) ? ' (ya no está)' : '' }));
+  // (la de una carpeta que ya no está vinculada no se enseña: el servidor la conserva)
+  const sueltas = [...excl].filter(p => !tops.some(t => t.path === p) && (!p.startsWith(':') || tops.some(t => p.startsWith(t.path + '/'))))
+    .map(p => ({ path: p, name: nfc(p), nota: S.tree && !hay.has(p) ? ' (ya no está)' : '' }));
   const nuevas = ajMcpNuevas(m, excl);
   const carpetas = [...tops, ...sueltas, ...nuevas.filter(p => !tops.some(t => t.path === p)).map(p => ({ path: p, name: nfc(p) }))];
   for (const c of carpetas) if (nuevas.includes(c.path)) c.nota = ' (nueva)';
@@ -580,7 +581,7 @@ function ajMcpFaltaHtml(m) {
   const f = m.faltan || [];
   if (!f.length) return '';
   const una = f.length === 1;
-  return `<div class="notice">${f.map(x => `«<span class="usr">${esc(nfc(x.nombre))}</span>»`).join(', ')} ya no ${una ? 'es la carpeta que marcaste' : 'son las carpetas que marcaste'} en «Carpetas que no ven»: puede que ${una ? 'esté' : 'estén'} con otro nombre, en otro sitio o en un disco sin conectar. Por si acaso, los asistentes no ven ninguna reunión nueva hasta que lo revises: si la renombraste o la moviste, marca la nueva más abajo, y después pulsa el botón.
+  return `<div class="notice">${f.map(x => `«<span class="usr">${esc(nfc(x.nombre))}</span>»`).join(', ')} ya no ${una ? 'es la carpeta que marcaste' : 'son las carpetas que marcaste'} en «Carpetas que no ven»: puede que ${una ? 'esté' : 'estén'} con otro nombre, en otro sitio o en un disco sin conectar. Por si acaso, los asistentes no ven ninguna reunión nueva hasta que lo revises. Si la renombraste o la moviste, marca la nueva más abajo antes de pulsar el botón. Si es un disco sin conectar, seguirá sin verse cuando vuelva.
       <div class="row" style="margin-top:6px"><button class="btn sm" type="button" data-mcp-revisado>Ya está revisado</button></div></div>`;
 }
 /* las carpetas con reuniones que los asistentes aún no ven, por la más alta que es nueva */

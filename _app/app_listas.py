@@ -9,14 +9,15 @@ import sys
 import unicodedata
 
 import engines
+import mcp_tenca
 from ajustes import settings_moved
 from biblioteca import temas
 from carpetas import project_folders_resolved, rec_folder_origin, to_recycle_bin
-from common import APP_NAME, ApiError, clean_name, fold, log, save_text
+from common import APP_NAME, ApiError, clean_name, fold, log, log_exc, save_text
 from listas import (_list_vocab, _one_per_line, check_perfil, check_vocab_link, find_vocab, import_vocab, list_vocab,
                     perfil_de, read_vocab, resolve_perfil, update_perfil, vocab_fit, vocab_info, vocab_link_name,
                     vocab_links_estado)
-from rutas import LINK, LINKS, ROOT, VLINK, VOCAB_LINKS, _inside, in_app_dir, link_id, rel_of, safe
+from rutas import DATA_DIR, LINK, LINKS, ROOT, VLINK, VOCAB_LINKS, _inside, in_app_dir, link_id, rel_of, safe
 
 
 _PC_CASE_SENSITIVE = 11  # el de <unistd.h> de macOS: os.pathconf_names no lo trae
@@ -142,6 +143,11 @@ class Listas:
             if isinstance(pf, dict) and (pf.get("folder") or "").startswith(LINK + lid):
                 pf["folder"] = None
         self.settings.update(quitar)
+        try:  # las excluidas para los asistentes (MCP) que había dentro no «faltan»: se ha quitado a propósito
+            mcp_tenca.dar_por_buenas([x for x in mcp_tenca.excluidas(self.settings.get())
+                                      if mcp_tenca.excluida(x, [LINK + lid])], DATA_DIR)
+        except OSError:
+            log_exc()
         log(f"🔗 carpeta desvinculada (no se ha tocado nada): {l['path']}")
         return {"ok": True}
 
