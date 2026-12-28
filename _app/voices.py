@@ -2170,13 +2170,24 @@ def join_speakers(data, h, con, usuario=None, names=None):
     return data
 
 
-def carry_manual(old, new, usuario=None, known=None, hasta=None):
+def misma_voz(a, b, segundos_a=0.0, segundos_b=0.0):
+    """¿Las huellas de dos grupos son de la misma voz? Con el umbral con el que consolidate los uniria. Sin alguna de
+    las dos, no se sabe: False."""
+    if not a or not b:
+        return False
+    grandes = min(float(segundos_a or 0), float(segundos_b or 0)) >= GRANDE_S
+    return cosine(a, b) >= (FUSION_GRANDES if grandes else FUSION)
+
+
+def carry_manual(old, new, usuario=None, known=None, hasta=None, huellas_antes=None, huellas=None):
     """Volver a identificar no borra lo que el usuario ya dijo: cada hablante nuevo hereda la decision manual del
     hablante antiguo con el que mas coincide en el tiempo (si cubre al menos la mitad de su voz), salvo que esa
     persona ya no exista (`known`: ids que siguen en voces.json). Modifica new.
     hasta: el antiguo solo llegaba hasta ese segundo (lo identificado por bloques mientras se grababa): la
     mitad se mide con la voz del nuevo hasta ahi, no con la de toda la reunion (si no, quien sigue hablando despues
-    perdia el nombre que le pusiste durante la grabacion)."""
+    perdia el nombre que le pusiste durante la grabacion). Entonces el nombre se hereda solo si ademas la voz es la
+    misma (huellas_antes, huellas: {h: vector} del antiguo y del nuevo): coincidir en el tiempo no basta (quien se
+    parte en dos o quien habla encima se llevaba el nombre de otro) y un nombre equivocado es peor que «Persona 2»."""
     olds = {h: i for h, i in (old.get("hablantes") or {}).items() if i.get("origen") == "manual"}
     if not olds or not new.get("tramos"):
         return new
@@ -2215,6 +2226,9 @@ def carry_manual(old, new, usuario=None, known=None, hasta=None):
             info = new["hablantes"][h]
             if corte is not None and info.get("origen") == "huella" and info.get("persona") \
                     and not info.get("provisional") and info.get("persona") != pid:
+                continue
+            if corte is not None and pid and not misma_voz((huellas_antes or {}).get(best), (huellas or {}).get(h),
+                                                           olds[best].get("segundos"), info.get("segundos")):
                 continue
             assign(new, h, pid, usuario)
     return new

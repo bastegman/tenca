@@ -1682,14 +1682,16 @@ class Jobs:
                 raise engines.EngineError("No se ha detectado voz en la grabación.")
             voices.identify(data, huellas, self.voices, proyecto=self.proyecto_de(abs_path))
             # lo que dijiste de sus voces; si era lo parcial de mientras se grababa, medido hasta donde llegaba
-            voices.carry_manual(old, data, usuario=uid, known=self.voices.names(), hasta=hasta)
+            voices.carry_manual(old, data, usuario=uid, known=self.voices.names(), hasta=hasta, huellas=huellas,
+                                huellas_antes=vd.huellas.get(job.path) if vd is not None else None)
             srt = Transcripts().load(os.path.splitext(abs_path)[0])
             if srt and srt["kind"] == "srt":
                 voices.refresh_frases(data, srt["segments"])
             voices.write_sidecar(side, data)
             restore = None
             self.voice_vectors[job.path] = huellas
-            if rejilla:  # lo de sus bloques ya no hace falta (y lleva huellas de voz): fuera
+            if vd is not None:  # lo de sus bloques ya no hace falta (y lleva huellas de voz): fuera, tambien si la
+                vd.huellas.pop(job.path, None)  # grabacion termino antes de acabar el primero (sin «rejilla»)
                 voces_directo.borrar_cache(abs_path)
             try:
                 self._suggest_participants(abs_path, data)

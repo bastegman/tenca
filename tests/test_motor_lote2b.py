@@ -1379,6 +1379,9 @@ class VocesDirectoTests(Base):
             j.then_summary, j.started, j.name, j.error = False, 0, "Comité", None
             jobs._run_voices(j)
             self.assertNotIn("--rejilla", visto[0])
+            # la grabación terminó antes de acabar el primer bloque: lo que dejó en su carpeta, fuera también
+            self.assertFalse(os.path.exists(voces_directo.cache_dir(abs_path)))
+            os.makedirs(voces_directo.cache_dir(abs_path))
             voices.write_sidecar(side, {"version": 1, "tramos": [{"inicio": 0.0, "fin": 5.0, "h": "h1"}],
                                         "hablantes": {"h1": {"segundos": 5.0}}, "parcial": {"hasta": 1800},
                                         "rejilla": 1800, "creado": "x"})
@@ -1432,9 +1435,64 @@ class Revision1VocesTests(VocesDirectoTests):
         voices.carry_manual(old, sin, known={"p-ana": "Ana", "p-luis": "Luis"})
         self.assertEqual((sin["hablantes"]["h1"].get("persona"), sin["hablantes"]["h2"].get("persona")),
                          (None, None))  # lo de antes: perdía los dos
-        voices.carry_manual(old, nuevo, known={"p-ana": "Ana", "p-luis": "Luis"}, hasta=1800)
+        ana, luis = eje(0), eje(1)
+        voices.carry_manual(old, nuevo, known={"p-ana": "Ana", "p-luis": "Luis"}, hasta=1800,
+                            huellas_antes={"h1": ana, "h2": luis}, huellas={"h1": luis, "h2": ana})
         self.assertEqual((nuevo["hablantes"]["h1"]["persona"], nuevo["hablantes"]["h2"]["persona"]),
                          ("p-luis", "p-ana"))
+
+    def test_sin_la_misma_voz_no_se_hereda_el_nombre(self):
+        """Coincidir en el tiempo no basta: un trozo de la voz de otro que caía dentro de Ana se quedaba con su
+        nombre. Sin huella de alguno de los dos, o con otra voz, sigue siendo «Persona 2»."""
+        known = {"p-ana": "Ana"}
+
+        def heredado(antes, ahora, persona="p-ana"):
+            old = self._sidecar({"h1": {"persona": persona, "origen": "manual", "segundos": 1800}},
+                                [{"inicio": 0, "fin": 1800, "h": "h1"}], parcial={"hasta": 1800})
+            nuevo = self._sidecar({"h1": {"segundos": 1700}, "h2": {"segundos": 1300}},
+                                  [{"inicio": 0, "fin": 1700, "h": "h1"}, {"inicio": 1700, "fin": 3000, "h": "h2"}])
+            voices.carry_manual(old, nuevo, known=known, hasta=1800, huellas_antes=antes, huellas=ahora)
+            return [(i.get("persona"), i.get("origen")) for i in nuevo["hablantes"].values()]
+        ana, otra, nada = eje(0), eje(1), (None, None)
+        self.assertEqual(heredado({"h1": ana}, {"h1": ana, "h2": otra}), [("p-ana", "manual"), nada])
+        for antes, ahora in ((None, None), ({}, {"h1": ana}), ({"h1": ana}, {}), ({"h1": ana}, {"h1": otra})):
+            self.assertEqual(heredado(antes, ahora), [nada, nada])
+        # «No es nadie» puesto a mano no es un nombre: se conserva
+        self.assertEqual(heredado(None, None, persona=None)[0], (None, "manual"))
+        # parecida pero no lo bastante para que la app las juntara (dos grupos de mas de 30 s: 0,70)
+        casi = [0.65, (1 - 0.65 ** 2) ** 0.5] + [0.0] * (voices.DIM - 2)
+        self.assertEqual(heredado({"h1": ana}, {"h1": casi}), [nada, nada])
+        self.assertTrue(voices.misma_voz(ana, casi, 20, 20))
+
+    def test_el_nombre_puesto_mientras_se_graba_llega_al_final(self):
+        """De punta a punta: nombre puesto con el primer bloque, segundo bloque y la identificación final, con las
+        huellas que devuelve el subproceso; tras el final no queda ninguna en memoria."""
+        side = voices.sidecar_path(os.path.join(self.root, self.rel))
+
+        def bloque(n):
+            self.job.recorded = n * voices.BLOQUE_S + 30
+            with mock.patch.object(self.a.jobs, "_voices_subprocess", self.subproceso, create=True):
+                self.vd.paso()
+        bloque(1)
+        voices.write_sidecar(side, voices.assign(voices.read_sidecar(side), "h1", "p-ana"))
+        bloque(2)
+        self.assertEqual(voices.read_sidecar(side)["hablantes"]["h1"]["persona"], "p-ana")
+        self.assertNotIn("vector", json.dumps(voices.read_sidecar(side)))
+        jobs = self.a.jobs
+        jobs.voces_directo, jobs.settings = self.vd, self.a.settings
+        jobs.schedule_outputs = lambda rel, delay=4.0: None
+
+        def final(job, args, **kw):
+            voices.write_sidecar(side, {"version": 1, "tramos": [{"inicio": 0.0, "fin": 4000.0, "h": "h1"}],
+                                        "hablantes": {"h1": {"segundos": 4000.0, "breve": False}}, "creado": "y"})
+            return {"huellas": {"h1": [0.1] * voices.DIM}}
+        j = FakeJob(self.rel, kind="voces")
+        j.then_summary, j.started, j.name, j.error = False, 0, "Comité", None
+        with mock.patch.object(jobs, "_voices_subprocess", final, create=True):
+            jobs._run_voices(j)
+        self.assertEqual((j.status, j.error), ("done", None))
+        self.assertEqual(voices.read_sidecar(side)["hablantes"]["h1"]["persona"], "p-ana")
+        self.assertEqual(self.vd.huellas, {})
 
     def test_una_correccion_y_el_parcial_no_se_pisan(self):
         """Corregir un hablante coge el candado del sidecar; el parcial espera a que se escriba la corrección."""
@@ -1474,8 +1532,63 @@ class Revision1VocesTests(VocesDirectoTests):
         self.assertEqual((os.path.isdir(vieja), os.path.isdir(nueva)), (False, True))
         with mock.patch.object(self.a, "_download_models", create=True), \
                 mock.patch.object(self.a, "voices_state", return_value={}, create=True):
+            self.a.jobs.voces_directo = self.vd
+            self.vd.huellas["b.wav"] = {"h1": eje(0)}
             self.a.voices_toggle({"on": False})
         self.assertFalse(os.path.isdir(nueva))
+        self.assertEqual(self.vd.huellas, {})
+
+    def test_los_bloques_fuera_de_time_machine(self):
+        """En Mac, la carpeta de los bloques se excluye al crearla, una vez por arranque; un fallo se registra y no
+        para nada; fuera de Mac, no se llama a nada."""
+        base = os.path.join(self.data_dir, voices.BLOQUES_DIR)
+        hecho = {"rc": 0}
+
+        def tmutil(args, **kw):
+            hecho.setdefault("args", []).append((args, os.path.isdir(base)))
+            if isinstance(hecho["rc"], Exception):
+                raise hecho["rc"]
+            return mock.Mock(returncode=hecho["rc"])
+        self.job.recorded = voices.BLOQUE_S + 30
+        with mock.patch.object(voces_directo, "MAC", True), mock.patch.object(voces_directo, "_EXCLUIDAS", set()), \
+                mock.patch.object(voces_directo.subprocess, "run", tmutil), \
+                mock.patch.object(self.a.jobs, "_voices_subprocess", self.subproceso, create=True):
+            self.vd.paso()
+            self.assertEqual(hecho["args"], [(["/usr/bin/tmutil", "addexclusion", base], True)])
+            self.job.recorded = 2 * voices.BLOQUE_S + 30
+            self.vd.paso()
+            self.assertEqual((len(hecho["args"]), len(self.llamadas)), (1, 2))
+        for rc in (80, OSError("no está"), voces_directo.subprocess.TimeoutExpired("tmutil", 10)):
+            hecho["rc"] = rc
+            with mock.patch.object(voces_directo, "MAC", True), mock.patch.object(voces_directo, "_EXCLUIDAS", set()), \
+                    mock.patch.object(voces_directo.subprocess, "run", tmutil), \
+                    mock.patch.object(voces_directo, "log") as reg:
+                voces_directo.excluir_de_copias(base)
+            self.assertIn("Time Machine", reg.call_args[0][0])
+        with mock.patch.object(voces_directo, "MAC", False), \
+                mock.patch.object(voces_directo.subprocess, "run", side_effect=AssertionError):
+            voces_directo.excluir_de_copias(base)
+
+    @unittest.skipUnless(sys.platform == "darwin", "tmutil, solo en Mac")
+    def test_time_machine_de_verdad(self):
+        base = os.path.join(self.data_dir, voices.BLOQUES_DIR)
+        with mock.patch.object(voces_directo, "_EXCLUIDAS", set()):
+            voces_directo.excluir_de_copias(base)
+        x = subprocess.run(["xattr", base], capture_output=True, text=True, timeout=30).stdout
+        self.assertIn("com.apple.metadata:com_apple_backup_excludeItem", x)
+
+    def test_lo_viejo_se_borra_sin_reiniciar(self):
+        """Los bloques de una identificación que falló o se canceló no esperan al próximo arranque de Tenca."""
+        vueltas = iter([None, None])
+
+        def dormir(s):
+            if next(vueltas, "fin") == "fin":
+                self.vd.jobs.closing = True
+        with mock.patch.object(voces_directo, "purgar") as purgar, mock.patch.object(voces_directo, "PURGA_S", -1), \
+                mock.patch.object(voces_directo.time, "sleep", dormir), mock.patch.object(self.vd, "paso"):
+            self.vd.bucle()
+        self.assertGreaterEqual(purgar.call_count, 2)
+        purgar.assert_called_with()
 
     def test_el_subproceso_vigila_a_la_app(self):
         src = open(os.path.join(os.path.dirname(server.__file__), "voices.py"), encoding="utf-8").read()
@@ -1493,12 +1606,13 @@ class Revision2VocesTests(VocesDirectoTests):
         nuevo = {"hablantes": {"h1": {"segundos": 1500}, "h3": {"segundos": 1204}},
                  "tramos": [{"inicio": 0, "fin": 1500, "h": "h1"}, {"inicio": 1796, "fin": 1800, "h": "h3"},
                             {"inicio": 1800, "fin": 3000, "h": "h3"}]}
-        voices.carry_manual(old, nuevo, known={"p-ana": "Ana"}, hasta=1800)
+        voz = {"huellas_antes": {"h1": eje(0)}, "huellas": {"h1": eje(0), "h3": eje(0)}}
+        voices.carry_manual(old, nuevo, known={"p-ana": "Ana"}, hasta=1800, **voz)
         self.assertEqual(nuevo["hablantes"]["h1"].get("persona"), "p-ana")
         self.assertIsNone(nuevo["hablantes"]["h3"].get("persona"))
         otro = {"hablantes": {"h1": {"segundos": 1500, "persona": "p-marta", "origen": "huella", "provisional": False}},
                 "tramos": [{"inicio": 0, "fin": 1500, "h": "h1"}]}
-        voices.carry_manual(old, otro, known={"p-ana": "Ana", "p-marta": "Marta"}, hasta=1800)
+        voices.carry_manual(old, otro, known={"p-ana": "Ana", "p-marta": "Marta"}, hasta=1800, **voz)
         self.assertEqual(otro["hablantes"]["h1"]["persona"], "p-marta")
 
     def test_recordar_con_lo_parcial_no_pone_el_nombre(self):
@@ -1535,9 +1649,15 @@ class Revision3VocesTests(VocesDirectoTests):
         nuevo = {"hablantes": {"h1": {"segundos": 1780}, "h3": {"segundos": 620}},
                  "tramos": [{"inicio": 0, "fin": 1780, "h": "h1"}, {"inicio": 1780, "fin": 1800, "h": "h3"},
                             {"inicio": 1800, "fin": 2400, "h": "h3"}]}
-        voices.carry_manual(old, nuevo, known={"p-ana": "Ana", "p-pepe": "Pepe"}, hasta=1800)
+        voices.carry_manual(old, nuevo, known={"p-ana": "Ana", "p-pepe": "Pepe"}, hasta=1800,
+                            huellas_antes={"h1": eje(0), "h2": eje(1)}, huellas={"h1": eje(0), "h3": eje(1)})
         self.assertEqual(nuevo["hablantes"]["h1"].get("persona"), "p-ana")
         self.assertEqual(nuevo["hablantes"]["h3"].get("persona"), "p-pepe")
+
+
+def eje(i):
+    """Una huella de mentira, distinta de las demás (coseno 0 entre dos ejes)."""
+    return [1.0 if k == i else 0.0 for k in range(voices.DIM)]
 
 
 def engines_error(msg):

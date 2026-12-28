@@ -18,17 +18,19 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import threading
 import time
 import uuid
 
 import engines
 import voices
-from common import log, log_exc
+from common import MAC, log, log_exc
 from rutas import DATA_DIR, safe
 
 PASO_S = 15        # cada cuánto se mira si algún directo en la nube ha completado un bloque
 VIEJO_S = 12 * 3600  # lo de los bloques de una reunión que no se ha cerrado en tanto tiempo (la app se cerró…), fuera
+PURGA_S = 3600     # cada cuánto se mira si hay algo viejo
 MARGEN_S = 20      # segundos grabados más allá del bloque: la grabadora escribe con ~1 s de retraso
 HILOS = 1          # hilos de onnxruntime: el resto de la CPU, para el directo y la llamada
 
@@ -47,6 +49,28 @@ def cache_dir(audio_abs):
 
 def borrar_cache(audio_abs):
     shutil.rmtree(cache_dir(audio_abs), ignore_errors=True)
+
+
+_EXCLUIDAS = set()  # las carpetas ya excluidas de Time Machine por este proceso
+
+
+def excluir_de_copias(carpeta):
+    """Crea la carpeta de los bloques y, en Mac, la saca de las copias de Time Machine: lo que hay dentro lleva
+    huellas de voz sin cifrar y dura lo que la grabación. Una vez por arranque (también la que dejó otra versión). Si
+    no se puede, se sigue y queda en el registro."""
+    nueva = not os.path.isdir(carpeta)
+    os.makedirs(carpeta, exist_ok=True)
+    if not MAC or (carpeta in _EXCLUIDAS and not nueva):
+        return
+    _EXCLUIDAS.add(carpeta)
+    try:
+        r = subprocess.run(["/usr/bin/tmutil", "addexclusion", carpeta], stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=10)
+        por_que = f"código {r.returncode}" if r.returncode else None
+    except (OSError, subprocess.SubprocessError) as e:
+        por_que = e.__class__.__name__
+    if por_que:
+        log(f"   {voices.BLOQUES_DIR} no se ha podido excluir de Time Machine ({por_que}); se borra al terminar")
 
 
 def purgar(todo=False):
@@ -78,15 +102,20 @@ class VocesDirecto:
         self.jobs = jobs
         self.lock = threading.Lock()   # el del sidecar: el parcial no se escribe a la vez que el de _run_voices
         self.hechos = {}               # reunión -> segundos ya identificados en directo
+        self.huellas = {}              # reunión -> {h: vector} del último parcial, solo en memoria (carry_manual)
         self.finales = set()           # reuniones cuya identificación de siempre ya ha empezado: nada parcial después
         self.en_curso = None           # (reunión, hasta) mientras corre un subproceso
 
     # --- el hilo
     def bucle(self):
+        purga = time.monotonic()
         while not getattr(self.jobs, "closing", False):
             time.sleep(PASO_S)
             try:
                 self.paso()
+                if time.monotonic() - purga > PURGA_S:  # lo de una identificación que falló o se canceló, sin esperar
+                    purga = time.monotonic()            # al próximo arranque
+                    purgar()
             except Exception:
                 log_exc()
 
@@ -131,6 +160,7 @@ class VocesDirecto:
         t0 = time.time()
         self.en_curso = (rel, hasta)
         try:
+            excluir_de_copias(os.path.join(DATA_DIR, voices.BLOQUES_DIR))
             args = ["--diarize", abs_path, "--out", tmp, "--rejilla", "--cache", cache_dir(abs_path),
                     "--hasta", str(hasta)]
             # en dos pistas, por pistas como al terminar (con la suma, sus bloques no servirian entonces)
@@ -171,11 +201,14 @@ class VocesDirecto:
                             proyecto=getattr(jobs, "proyecto_de", lambda p: "")(abs_path))
             # lo que dijiste de las voces del bloque anterior (sus nombres), medido solo hasta donde llegaba
             antes = (old.get("parcial") or {}).get("hasta") if isinstance(old.get("parcial"), dict) else None
-            voices.carry_manual(old, data, usuario=uid, known=jobs.voices.names(), hasta=antes)
+            huellas = res.get("huellas") or {}
+            voices.carry_manual(old, data, usuario=uid, known=jobs.voices.names(), hasta=antes,
+                                huellas_antes=self.huellas.get(rel), huellas=huellas)
             data["micro"] = old.get("micro")
             data["parcial"] = {"hasta": hasta}
             data["rejilla"] = voices.BLOQUE_S  # al terminar, los mismos bloques (_run_voices: --rejilla y la cache)
             voices.write_sidecar(side, data)
+            self.huellas[rel] = huellas
             # (las huellas no se guardan en jobs.voice_vectors: con el bloque siguiente, «h2» puede ser otra voz;
             # «Recordar» espera al final: Jobs.speaker_vector)
             jobs.voice_vectors.pop(rel, None)

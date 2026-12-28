@@ -176,6 +176,9 @@ class Voces:
             threading.Thread(target=self.rehacer_huellas, daemon=True, name="rehacer-huellas").start()
         else:  # lo de los bloques de «Quién habla» mientras se graba lleva huellas de voz: fuera
             voces_directo.purgar(todo=True)
+            vd = getattr(self.jobs, "voces_directo", None)
+            if vd is not None:
+                vd.huellas.clear()
         log(f"🗣 voces {'activadas' if on else 'desactivadas'}")
         return self.voices_state()
 
