@@ -510,7 +510,7 @@ def transcribe_txt(live, p, motores, subir=False):
 def resume_txt(p, motores):
     modo = motores.get("procesado") or "local"
     if modo == "local":
-        return "No se resume: todo se queda en este PC"
+        return "No se resume" if motores.get("asistentes") else "No se resume: todo se queda en este PC"
     quien = f"{motores.get('agente') or 'Claude'} con tu cuenta" if modo == "agente" else (
         motores.get("proveedor") or "la nube")
     nube = p.get("engine") == "cloud"

@@ -51,10 +51,19 @@ def _accion(tipo, url=None, host=None):
     return a
 
 
+# un trozo de código o de traza de un programa («662 | var file = this.spawnfile…», «at ChildProcess.spawn (…)»)
+CODIGO = re.compile(r"^\d+ ?\||[{};]\s*$|=>|\b(?:var|let|const) [\w$]+ ?=|\bfunction ?[\w$]*\(|"
+                    r"\b(?:return|throw|await) (?:new )?[\w$.]+[(;]|^\s*at \S+ ?\(|"
+                    r"\w\.\w+\(|\$bunfs|node:internal|\^\s*$", re.I)
+
+
 def _detalle(texto, n=120):
-    """La primera línea útil del error técnico (sin el «Claude Code ha fallado (código 1):» de delante)."""
+    """La primera línea útil del error técnico (sin el «Claude Code ha fallado (código 1):» de delante). Nada si es
+    código: a quien lo lee no le dice nada, y sigue entero en «tecnico» (el diagnóstico)."""
     t = texto.split(": ", 1)[1] if ": " in texto else texto
     t = " ".join(t.strip().splitlines()[0].split()) if t.strip() else ""
+    if CODIGO.search(t):
+        return ""
     return t if len(t) <= n else t[:n - 1] + "…"
 
 

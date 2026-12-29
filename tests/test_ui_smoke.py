@@ -1715,6 +1715,7 @@ class InterfazEnNavegadorTests(unittest.TestCase):
             pg.wait_for_function("api('/api/mcp').then(r => r.excluidas.includes('Otro nombre'))", timeout=8000)
             self.assertTrue(titulos()[1])  # falta confirmarlo
             pg.click("[data-mcp-revisado]")
+            pg.click("#modalSobre [data-m='ok']")
             pg.wait_for_selector("[data-mcp-revisado]", state="detached", timeout=8000)
             self.assertTrue(pg.is_checked("#mcpDetalle [data-mcp-excl='Otro nombre']"))
             self.assertTrue(pg.is_checked("#mcpDetalle [data-mcp-excl='Secreta']"))  # si vuelve, sigue sin verse

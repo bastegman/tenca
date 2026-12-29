@@ -99,6 +99,7 @@ class Grabar:
                 "procesado": mode, "agente": "Claude" if cls.tipo == "claude" else cls.label,
                 "proveedor": (engines.PROVIDERS.get((st.get("cloud") or {}).get("provider") or "groq") or {}).get(
                     "label") or "la nube",
+                "asistentes": bool(st.get("mcp_activado")),  # lo que lean (MCP) sí sale del PC
                 "resumen_auto": st.get("summary_auto", True) is not False,
                 "resumen_local": bool(st.get("summary_auto_local")),
                 "sin_clave": not ((st.get("cloud") or {}).get("api_key") or "").strip()}

@@ -3,6 +3,8 @@
 Chromium) con la app de verdad. Se salta sin Playwright."""
 import json
 import os
+import subprocess
+import sys
 from datetime import datetime, timedelta
 
 from test_ui_hoy import Base, reunion
@@ -204,4 +206,211 @@ class QuienHablaTests(UsuariosBase):
         pg.click("#toasts [data-voz-deshacer]")
         pg.wait_for_selector(chip + ":has-text('Carmen')", timeout=8000)
         self.assertEqual(pg.locator(chip + ":has-text('Carmen')").count(), n)
+        self.sin_errores()
+
+
+class EnMacTests(UsuariosBase):
+    """Los textos de Windows que se colaban en Mac: conectar Claude y compartir la app."""
+
+    def en(self, plataforma, permitidas=()):
+        pg = self.pagina(1280, 800)
+
+        def config(route):
+            r = route.fetch()
+            route.fulfill(response=r, json=dict(r.json(), plataforma=plataforma))
+        pg.route("**/api/config", config)
+        self.addCleanup(pg.unroute_all, behavior="ignoreErrors")
+        pg.reload(wait_until="networkidle")
+        pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
+        return pg
+
+    def conectar_claude(self, pg):
+        """El paso 2 del asistente «Configurar» con Claude Code."""
+        pg.click("#btnSettings")
+        pg.click(".aj-nav [data-sec='procesado']")
+        pg.click("#modal [data-cfg='cambiar']")
+        pg.check("#modal input[name='wzModo'][value='agente']")
+        pg.click("#modal [data-wz='sig']")
+        pg.wait_for_selector("#modal .wz-code", timeout=8000)
+        return pg.inner_text("#modal")
+
+    def test_conectar_claude(self):
+        for plataforma, linea, ventana, otro in (
+                ("mac", "curl -fsSL https://claude.ai/install.sh | bash", "Terminal", ("PowerShell", "winget", "irm")),
+                ("windows", "irm https://claude.ai/install.ps1 | iex", "PowerShell", ("Terminal", "Homebrew"))):
+            with self.subTest(plataforma):
+                pg = self.en(plataforma)
+                txt = self.conectar_claude(pg)
+                self.captura(pg, "claude_" + plataforma)
+                self.assertEqual(pg.inner_text("#modal .wz-code code"), linea)
+                self.assertIn(f"Pulsa «Abrir {ventana}» (abajo)", txt)
+                self.assertEqual(pg.inner_text("#modal [data-wz='powershell']"), f"Abrir {ventana}")
+                for t in otro:
+                    self.assertNotIn(t, txt)
+                self.sin_errores()
+
+    def test_compartir_la_app(self):
+        for plataforma, si, no in (
+                ("mac", ("para alguien que use Windows", "Si usa Mac, el zip no le vale", "abra el instalador"),
+                 ("INSTALAR.bat", "un la instalación", "su la instalación")),
+                ("windows", ("la app completa y un INSTALAR.bat", "que ejecute su INSTALAR.bat"), ("Si usa Mac",))):
+            with self.subTest(plataforma):
+                pg = self.en(plataforma)
+                pg.click("#btnSettings")
+                pg.click(".aj-nav [data-sec='ayuda']")
+                txt = pg.inner_text("#modal [data-secc='ayuda']")
+                self.captura(pg, "compartir_" + plataforma)
+                for t in si:
+                    self.assertIn(t, txt)
+                for t in no:
+                    self.assertNotIn(t, txt)
+
+
+class ConfigurarTests(UsuariosBase):
+    """Asistente «Configurar», paso 1."""
+    AJUSTES = {"mcp_activado": False}
+
+    def paso1(self, pg):
+        pg.evaluate("document.querySelector('#btnSettings').click()")
+        pg.click(".aj-nav [data-sec='procesado']")
+        pg.click("#modal [data-cfg='cambiar']")
+        pg.wait_for_selector("#modal .wz-opts", timeout=8000)
+
+    def test_elegir_no_mueve_nada(self):
+        for ancho, alto in ((1280, 800), (900, 600)):
+            pg = self.pagina(ancho, alto)
+            self.paso1(pg)
+            medidas = set()
+            for modo, aviso in (("local", ""), ("agente", "se envía a Anthropic"), ("api", "salen del"),
+                                ("local", "")):
+                pg.check(f"#modal input[name='wzModo'][value='{modo}']")
+                pg.wait_for_timeout(100)
+                self.captura(pg, f"paso1_{modo}_{ancho}")
+                self.assertEqual(aviso in "".join(pg.locator("#modal .wz-aviso:visible").all_inner_texts()), True)
+                self.assertEqual(pg.locator("#modal .wz-aviso:visible").count(), 1 if aviso else 0)
+                medidas.add(pg.evaluate("""() => ['.dialog', "[data-wz='sig']", "input[value='local']",
+                    "input[value='agente']", "input[value='api']"].map(s => {
+                        const r = document.querySelector('#modal ' + s).getBoundingClientRect();
+                        return [s, Math.round(r.top), Math.round(r.height)].join(' '); }).join(' | ')"""))
+            self.assertEqual(len(medidas), 1, medidas)
+            self.sin_errores()
+
+    def test_dice_cuanto_se_guarda_el_audio(self):
+        pg = self.pagina(1280, 800)
+        self.paso1(pg)
+        self.assertIn("El audio, 3 días: después va a la", pg.inner_text("#modal .wz-audio"))
+        self.assertIn("tu archivo no se toca", pg.inner_text("#modal .wz-audio"))
+
+    def test_con_los_asistentes_encendidos_no_dice_que_nada_sale(self):
+        pg = self.pagina(1280, 800)
+        try:
+            for on in (False, True):
+                pg.evaluate("""on => fetch('/api/mcp', {method: 'POST', headers: {'Content-Type': 'application/json',
+                    'X-Audios': '1'}, body: JSON.stringify({activado: on})})""", on)
+                pg.reload(wait_until="networkidle")
+                pg.evaluate("localStorage.removeItem('procElegido')")
+                pg.reload(wait_until="networkidle")
+                pg.wait_for_selector("#main h1:has-text('Hoy')", timeout=15000)
+                self.paso1(pg)
+                txt = pg.inner_text("#modal .wz-opts")
+                self.assertEqual("nada sale del" in txt, not on)
+                self.assertEqual("asistentes de IA que has conectado sí sale" in txt, on)
+        finally:
+            pg.evaluate("""() => fetch('/api/mcp', {method: 'POST', headers: {'Content-Type': 'application/json',
+                'X-Audios': '1'}, body: JSON.stringify({activado: false})})""")
+
+
+class LaCarpetaOcultaYaNoEstaTests(UsuariosBase):
+    """Una carpeta oculta a los asistentes, renombrada fuera de la app: se ve en Hoy, y «Ya está revisado» dice qué
+    carpeta van a poder leer antes de abrirla."""
+    AJUSTES = {"mcp_activado": True, "mcp_excluidas": []}
+
+    @classmethod
+    def preparar(cls, root):
+        now = datetime.now()
+        con_texto(reunion(root, "Clientes", now - timedelta(hours=2), "Comité", 5))
+        con_texto(reunion(root, "Privada", now - timedelta(hours=1), "Despido", 5))
+
+    def api(self, pg, cuerpo=None):
+        return pg.evaluate("""async b => (await fetch('/api/mcp', b ? {method: 'POST', body: JSON.stringify(b),
+            headers: {'Content-Type': 'application/json', 'X-Audios': '1'}} : {})).json()""", cuerpo)
+
+    def test_se_avisa_y_se_pregunta(self):
+        pg = self.pagina(1280, 800)
+        self.api(pg, {"excluidas": ["Privada"]})
+        self.assertEqual(self.leer_mcp(), ["Comité"])
+        self.assertEqual(pg.locator("#avisoOculta").count(), 0)
+        os.rename(os.path.join(self.srv.root, "Privada"), os.path.join(self.srv.root, "Personas"))
+        self.assertEqual(self.leer_mcp(), ["Comité"])
+        pg.reload(wait_until="networkidle")
+        pg.wait_for_selector("#avisoOculta", timeout=15000)
+        self.assertIn("«Privada», que ocultaste a los asistentes de IA, ya no está en su sitio",
+                      pg.inner_text("#avisoOculta"))
+        self.captura(pg, "oculta_hoy")
+        pg.wait_for_selector("#tree .trow.folder[data-folder='Personas']", timeout=15000)
+        pg.click("#avisoOculta a")
+        pg.wait_for_selector("#modal [data-mcp-revisado]", timeout=8000)
+        pg.click("[data-mcp-revisado]")
+        sobre = pg.locator("#modalSobre .dialog")
+        sobre.wait_for(timeout=5000)
+        self.captura(pg, "oculta_revisar")
+        self.assertIn("van a poder leer lo que hay en «Personas»", sobre.inner_text())
+        sobre.locator("[data-m='no']").click()
+        pg.wait_for_timeout(500)
+        self.assertEqual(self.leer_mcp(), ["Comité"])
+        self.assertEqual([f["nombre"] for f in self.api(pg)["faltan"]], ["Privada"])
+        pg.click("[data-mcp-revisado]")
+        pg.click("#modalSobre [data-m='ok']")
+        pg.wait_for_selector("[data-mcp-revisado]", state="detached", timeout=8000)
+        self.assertEqual(self.leer_mcp(), ["Comité", "Despido"])
+        self.sin_errores()
+
+    def leer_mcp(self):
+        """Los títulos que ve un asistente ahora mismo, por el servidor MCP de verdad."""
+        lineas = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "prueba", "version": "1"}}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list_meetings", "arguments": {}}}]
+        r = subprocess.run([sys.executable, os.path.join(self.srv.root, "_app", "mcp_tenca.py"), "--datos",
+                            self.srv.datos], input="".join(json.dumps(x) + "\n" for x in lineas), timeout=60,
+                           capture_output=True, text=True, encoding="utf-8", cwd=self.srv.tmp)
+        res = [json.loads(x) for x in r.stdout.splitlines() if x.strip()]
+        texto = next(x for x in res if x.get("id") == 2)["result"]["content"][0]["text"]
+        return sorted(m["title"] for m in json.loads(texto)["meetings"])
+
+
+class BuscarYTituloTests(UsuariosBase):
+    """El nombre que se le pone es el título, y pulsar una frase encontrada lleva a la frase."""
+
+    @classmethod
+    def preparar(cls, root):
+        now = datetime.now()
+        cls.base = reunion(root, "Vecinos", now - timedelta(hours=1), "Junta de vecinos", 5,
+                           resumen="# Resumen\n\nSe habló del ascensor.\n")
+        con_texto(cls.base)
+        with open(cls.base + ".md", "w", encoding="utf-8") as f:
+            f.write("---\nestado: hecho\n---\nLlamar al fontanero.\n")
+
+    def test_el_nombre_es_el_titulo(self):
+        pg = self.pagina(1280, 800)
+        self.abrir(pg, rel_de(self.srv.root, self.base))
+        self.captura(pg, "titulo")
+        self.assertEqual(pg.evaluate("document.querySelector('#pTitleTxt').dataset.ph"), "Junta de vecinos")
+        self.assertIn(str(datetime.now().year), pg.inner_text(".pmeta"))  # la fecha sigue debajo
+
+    def test_pulsar_una_frase_encontrada(self):
+        pg = self.pagina(1280, 800)
+        for busca, donde, sel in (("proveedor", "tx", "#txBody .s.cur"), ("ascensor", "sum", "#aSum"),
+                                  ("fontanero", "notes", "#aNotes")):
+            with self.subTest(busca):
+                pg.evaluate("q => location.hash = '#/s/' + encodeURIComponent(q)", busca)
+                pg.locator("#sRes .hit").first.click()
+                pg.wait_for_selector("#aTabs [data-tab].on", timeout=15000)
+                pg.wait_for_function("([s, t]) => document.querySelector(s)?.innerText.includes(t)", arg=[sel, busca],
+                                     timeout=8000)
+                self.assertEqual(pg.evaluate(VISTA)["marcada"], donde)
+        # desde el título del resultado, como siempre: el resumen
+        pg.evaluate("location.hash = '#/s/proveedor'")
+        pg.locator("#sRes .sres > .h").first.click()
+        pg.wait_for_selector("#aTabs [data-tab='sum'].on", timeout=15000)
         self.sin_errores()

@@ -877,6 +877,9 @@ ol.pasos code { user-select: all; }
 .wz-opt input { margin-top: 4px; accent-color: var(--accent); }
 .wz-opt .t { font-weight: 600; color: var(--ink); }
 .wz-opt .d { color: var(--ink-2); font-size: 13px; margin-top: 2px; }
+.wz-avisos { display: grid; align-items: start; }
+.wz-avisos > * { grid-area: 1 / 1; }
+.wz-aviso.no { visibility: hidden; }
 .wz-aviso { margin-top: 8px; padding: 8px 10px; border-radius: 7px; background: var(--warn-soft); color: var(--warn); font-size: 12.5px; line-height: 1.5; }
 .wz-chip { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 10px; background: var(--hover); color: var(--ink-2); margin-left: 6px; vertical-align: 1px; }
 .wz-chip.g { background: var(--ok-soft); color: var(--ok); }

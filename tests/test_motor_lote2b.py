@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -493,6 +494,25 @@ class ReunionExcluidaMovidaTests(Base):
         self.assertTrue(self.a.mcp_ajuste(None)["faltan"])
         self.a.move({"path": rel, "folder": ""})
         self.assertEqual([f["path"] for f in self.a.mcp_ajuste(None)["faltan"]], ["2026-12-02 Dirección"])
+
+
+class RelojDelDirectoTests(Base):
+    """Primera grabación, con el modelo aún cargando: el directo no mira lo grabado hasta que termina su trozo."""
+
+    def test_el_reloj_y_en_vivo_los_dice_la_grabadora(self):
+        rel, p = self.reunion("2026-12-05 10-00-00.wav", 2.0)
+        otra, _ = self.reunion("2026-12-05 11-00-00.wav", 2.0)
+        viva = [True]
+        self.a.rec = types.SimpleNamespace(path=p, status={"t": 82.04}, alive=lambda: viva[0])
+
+        def trabajos():
+            base = {"live": True, "recording": True, "recorded": 28.0, "status": "running"}
+            jobs = [dict(base, path=rel), dict(base, path=otra), {"path": rel, "status": "running"}]
+            with mock.patch.object(self.a.jobs, "snapshot", return_value=jobs):
+                return [(j.get("recording"), j.get("recorded")) for j in self.a.jobs_list({})["jobs"]]
+        self.assertEqual(trabajos(), [(True, 82.0), (True, 28.0), (None, None)])
+        viva[0] = False
+        self.assertEqual(trabajos(), [(False, 82.0), (True, 28.0), (None, None)])
 
 
 class SaleDeUnaOcultaTests(Base):

@@ -195,6 +195,11 @@ document.addEventListener('modelos', () => {
   if (!$('#jobsPanel').classList.contains('hidden')) renderJobsPanel();
 });
 
+/* el comando de instalación de Claude Code en cada sistema, el de su documentación oficial
+   (https://code.claude.com/docs/en/quickstart, mirada el 29/12/2026) */
+const esMac = () => S.config?.plataforma === 'mac';
+const claudeInstalar = () => esMac() ? 'curl -fsSL https://claude.ai/install.sh | bash' : 'irm https://claude.ai/install.ps1 | iex';
+
 /* ================================================================ asistente «Configurar» de la app (3 pasos)
    1 · elegir dónde se procesan · 2 · prepararlo (descarga, Claude Code o la clave) · 3 · «Probar» de punta a punta.
    No guarda nada hasta terminar el paso 3: un clic de prueba no cambia nada. Es el único sitio donde se cambia de opción
@@ -235,24 +240,36 @@ function wzParar() {
 function wzProv() { return S.config.providers?.[W.cloud.provider]?.label || 'la API'; }
 /* el proveedor elegido en el asistente es el que ya está guardado (y elegido: en una instalación nueva no hay ninguno) */
 function wzMisma() { const c = S.config.cloud || {}; return !!W.cloud.provider && c.elegido !== false && W.cloud.provider === c.provider; }
-function wzOpcion(v, titulo, chip, chipCls, texto, aviso) {
+function wzOpcion(v, titulo, chip, chipCls, texto) {
   const on = W.modo === v;
   return `<label class="wz-opt${on ? ' on' : ''}"><input type="radio" name="wzModo" value="${v}"${on ? ' checked' : ''}>
     <div><div class="t">${titulo} <span class="wz-chip ${chipCls}">${chip}</span></div><div class="d">${texto}</div>
-    ${aviso && on ? `<div class="wz-aviso">${aviso}</div>` : ''}</div></label>`;
+    </div></label>`;
 }
 function wzCabecera() {
   return `<div class="wz-head"><img src="/logo.svg" alt="">Configurar ${esc(APP_NAME)}
     <div class="wz-steps" aria-label="Paso ${W.paso} de 3">Paso ${W.paso} de 3 ${[1, 2, 3].map(n => `<i class="${n <= W.paso ? 'on' : ''}"></i>`).join('')}</div></div>`;
 }
+/* cuánto se guarda el audio: de serie va a la papelera a los 3 días y nadie lo contaba al empezar */
+function wzAudioHtml() {
+  const n = { '3-dias': 3, '15-dias': 15, '60-dias': 60 }[S.config.audio_defecto];
+  if (!n) return '';
+  return `<p class="help wz-audio">El texto de tus reuniones se guarda siempre. El audio, ${n} días: después va a la papelera de Windows. Si subes un audio tuyo, se guarda una copia y tu archivo no se toca. Lo cambias en Ajustes › Al grabar.</p>`;
+}
+/* con los asistentes de IA (MCP) encendidos, lo que lean sí sale del PC: no se dice «nada sale» */
+const conAsistentes = () => !!S.config?.mcp?.activado;
+/* los avisos de las tres opciones ocupan siempre su sitio, uno encima del otro, y se ve el de la marcada: así la ventana
+   no cambia de alto al elegir y los botones no se mueven bajo el ratón */
 function wzPaso1() {
   return `<h2 tabindex="-1">¿Dónde se procesan tus reuniones?</h2>
     <p class="wz-lead">Elige una opción. Puedes cambiarla cuando quieras en Ajustes.</p>
     <fieldset class="wz-opts"><legend class="sr-only">Dónde se procesan tus reuniones</legend>
-      ${wzOpcion('local', 'Solo en este PC', 'Lo más privado', 'g', 'Tu PC transcribe las reuniones. No hay resumen con IA y nada sale del PC.')}
-      ${wzOpcion('agente', 'Con tu cuenta de Claude', 'Necesita Claude Code', '', 'Tu PC transcribe y Claude resume, con tu suscripción personal o de empresa.', AVISO_CLAUDE)}
-      ${wzOpcion('api', 'Con una API externa', 'El audio sale del PC', 'w', 'Un proveedor de la nube que elijas, o la API de tu empresa, transcribe y resume con tu clave. Es lo más rápido.', AVISO_API)}
-    </fieldset>`;
+      ${wzOpcion('local', 'Solo en este PC', 'Lo más privado', 'g', 'Tu PC transcribe las reuniones. No hay resumen con IA' + (conAsistentes() ? '. Lo que lean los asistentes de IA que has conectado sí sale del PC.' : ' y nada sale del PC.'))}
+      ${wzOpcion('agente', 'Con tu cuenta de Claude', 'Necesita Claude Code', '', 'Tu PC transcribe y Claude resume, con tu suscripción personal o de empresa.')}
+      ${wzOpcion('api', 'Con una API externa', 'El audio sale del PC', 'w', 'Un proveedor de la nube que elijas, o la API de tu empresa, transcribe y resume con tu clave. Es lo más rápido.')}
+    </fieldset>
+    ${wzAudioHtml()}
+    <div class="wz-avisos">${[['agente', AVISO_CLAUDE], ['api', AVISO_API]].map(([v, t]) => `<div class="wz-aviso${W.modo === v ? '' : ' no'}">${t}</div>`).join('')}</div>`;
 }
 function wzDescargaHtml(strip) {
   const t = cfgDescargaTotal(cfgModelosNecesarios(), S.modelos);
@@ -275,19 +292,19 @@ function wzPaso2() {
       <details class="wz-mas"><summary>Ver los modelos de este PC</summary>${modelosHtml()}</details>`;
   }
   if (W.modo === 'agente') {
-    const ag = S.config.agente || {};
+    const ag = S.config.agente || {}, mac = esMac();
     return `<h2 tabindex="-1">Conecta Claude Code</h2>
       <p class="wz-lead">${esc(APP_NAME)} usa el Claude Code de tu PC para resumir. Tu contraseña no pasa por ${esc(APP_NAME)}: entras tú, en la página de Claude.</p>
       ${wzDescargaHtml(true)}
       <ol class="wz-pasos">
         <li><span class="num${ag.encontrado ? ' ok' : ''}" data-wz-num>${ag.encontrado ? I.check : '1'}</span><div><b>Instala Claude Code (una vez)</b>
-          <div>Pulsa «Abrir PowerShell» (abajo), pega esta línea y pulsa Intro. Tarda menos de un minuto y no hace falta ser administrador.</div>
-          <div class="wz-code"><code>irm https://claude.ai/install.ps1 | iex</code><button class="btn sm" type="button" data-wz="copiar">${I.copy || ''}Copiar</button></div>
-          <div class="help">¿Prefieres winget? <code>winget install Anthropic.ClaudeCode</code> · Si tu empresa no te deja instalar programas, pídele a IT que instale Claude Code.</div>
+          <div>${mac ? 'Pulsa «Abrir Terminal» (abajo), pega esta línea y pulsa Intro. Mientras se descarga no enseña nada: espera a que termine.' : 'Pulsa «Abrir PowerShell» (abajo), pega esta línea y pulsa Intro. Tarda menos de un minuto y no hace falta ser administrador.'}</div>
+          <div class="wz-code"><code>${esc(claudeInstalar())}</code><button class="btn sm" type="button" data-wz="copiar">${I.copy || ''}Copiar</button></div>
+          <div class="help">${mac ? '¿Usas Homebrew? <code>brew install --cask claude-code</code>' : '¿Prefieres winget? <code>winget install Anthropic.ClaudeCode</code>'} · Si tu empresa no te deja instalar programas, pídele a IT que instale Claude Code.</div>
           <div class="wz-est${ag.encontrado ? ' ok' : ''}" data-wz-encontrado>${ag.encontrado ? 'Instalado en este PC' : 'Todavía no lo encuentro en este PC'}</div></div></li>
         <li><span class="num">2</span><div><b>Entra con tu cuenta</b>
-          <div>En esa misma ventana (o con «Abrir PowerShell» otra vez) escribe <code>claude</code> y pulsa Intro. Se abre el navegador con el inicio de sesión de Claude: entra con tu cuenta; si es la de tu empresa, con su inicio de sesión de siempre.</div>
-          <div class="help">Si el navegador no se abre, pulsa <code>c</code> para copiar el enlace; si te enseña un código, pégalo en PowerShell. Cuando ponga «Login successful», pulsa Intro y cierra la ventana. Vale una cuenta Pro, Max, Ultra, Team, Enterprise o de Console.</div></div></li>
+          <div>${mac ? 'Cuando acabe, pulsa «Abrir Terminal» otra vez y, en la ventana nueva,' : 'En esa misma ventana (o con «Abrir PowerShell» otra vez)'} escribe <code>claude</code> y pulsa Intro. Se abre el navegador con el inicio de sesión de Claude: entra con tu cuenta; si es la de tu empresa, con su inicio de sesión de siempre.</div>
+          <div class="help">${mac ? 'Si sale «command not found», escribe <code>~/.local/bin/claude</code> y pulsa Intro. ' : ''}Si el navegador no se abre, pulsa <code>c</code> para copiar el enlace; si te enseña un código, pégalo en ${mac ? 'Terminal' : 'PowerShell'}. Cuando ponga «Login successful», pulsa Intro y cierra la ventana. Vale una cuenta Pro, Max, Ultra, Team, Enterprise o de Console.</div></div></li>
         <li><span class="num">3</span><div><b>Pruébalo</b>
           <div>Pulsa Siguiente y luego «Probar»: ${esc(APP_NAME)} graba 3 s de tu voz, los transcribe en tu PC y le pide a Claude que los resuma.</div></div></li>
       </ol>
@@ -353,7 +370,7 @@ function wzResHtml(r) {
 function wzPie() {
   const r = W.prueba;
   if (W.paso === 1) return `<button class="btn ghost" type="button" data-wz="cerrar">Ahora no</button><span class="sp"></span><button class="btn primary" type="button" data-wz="sig">Siguiente</button>`;
-  if (W.paso === 2) return `<button class="btn ghost" type="button" data-wz="atras">Atrás</button><span class="sp"></span>${W.modo === 'agente' ? `<button class="btn" type="button" data-wz="powershell">Abrir PowerShell</button>` : ''}<button class="btn primary" type="button" data-wz="sig">Siguiente</button>`;
+  if (W.paso === 2) return `<button class="btn ghost" type="button" data-wz="atras">Atrás</button><span class="sp"></span>${W.modo === 'agente' ? `<button class="btn" type="button" data-wz="powershell">${esMac() ? 'Abrir Terminal' : 'Abrir PowerShell'}</button>` : ''}<button class="btn primary" type="button" data-wz="sig">Siguiente</button>`;
   const fallo = r && r.terminada && !r.listo, bien = r && r.terminada && r.listo;
   return `<button class="btn ghost" type="button" data-wz="atras">Atrás</button><span class="sp"></span>
     ${fallo || !r ? '<button class="btn ghost" type="button" data-wz="guardar">Guardar sin probar</button>' : ''}
@@ -554,7 +571,7 @@ document.addEventListener('click', async e => {
   }
   if (q === 'prov') { W.provAbierto = true; return wzPintar(); }
   if (q === 'claves') return api('/api/acerca/abrir', { que: 'claves', proveedor: W.cloud.provider }).catch(() => window.open(S.config.providers?.[W.cloud.provider]?.keys, '_blank'));
-  if (q === 'copiar') return copy('irm https://claude.ai/install.ps1 | iex', 'Copiado: pégalo en PowerShell y pulsa Intro');
+  if (q === 'copiar') return copy(claudeInstalar(), `Copiado: pégalo en ${esMac() ? 'Terminal' : 'PowerShell'} y pulsa Intro`);
   if (q === 'powershell') return api('/api/abrir-powershell', {}).catch(err => toast(esc(err.message), 'err'));
   if (q === 'bajar') return wzBajar();
   if (q === 'probar') return wzProbar();
@@ -594,7 +611,7 @@ function arranqueHtml(all) {
   if ((all || allAudios()).length) {
     return `<div class="card welcome arranque" data-arranque="despues"><div class="wi">${I.spark}</div><div>
       <b>¿Quieres resúmenes con IA?</b>
-      <div class="arr-txt">Hasta ahora todo se ha quedado en este PC: ${esc(APP_NAME)} transcribe aquí y no resume. Para resumir tus reuniones (decisiones, próximos pasos y tareas), el texto tiene que salir del PC:</div>
+      <div class="arr-txt">${conAsistentes() ? `${esc(APP_NAME)} transcribe en este PC y no resume. Solo sale lo que lean los asistentes de IA que has conectado.` : `Hasta ahora todo se ha quedado en este PC: ${esc(APP_NAME)} transcribe aquí y no resume.`} Para resumir tus reuniones (decisiones, próximos pasos y tareas), el texto tiene que salir del PC:</div>
       <ul class="arr-opc"><li><b>Con tu cuenta de Claude:</b> se sigue transcribiendo aquí y a Claude solo le llega el texto.</li>
         <li><b>Con una API externa:</b> el audio y el texto van al servicio que elijas, que transcribe y resume.</li></ul>
       <div class="arr-acts"><button class="btn sm" type="button" data-act="cfg-abrir">Ver las opciones</button>
@@ -607,7 +624,7 @@ function arranqueHtml(all) {
   }
   return `<div class="card welcome arranque" data-arranque="nueva"><div class="wi">${I.spark}</div><div>
     <b>Bienvenido a ${esc(APP_NAME)}</b>
-    <div class="arr-txt">Ya puedes grabar: ${esc(APP_NAME)} transcribe en este PC y no sale nada de él. Después de tu primera reunión te contará cómo resumirlas con IA, por si te interesa.</div>
+    <div class="arr-txt">Ya puedes grabar: ${esc(APP_NAME)} transcribe en este PC${conAsistentes() ? '. Solo sale lo que lean los asistentes de IA que has conectado' : ' y no sale nada de él'}. Después de tu primera reunión te contará cómo resumirlas con IA, por si te interesa.</div>
     ${arranqueDescHtml()}
     <div class="arr-acts"><button class="btn sm ghost" type="button" data-act="cfg-abrir">${I.gear}Elegir ya dónde se procesa</button></div></div></div>`;
 }

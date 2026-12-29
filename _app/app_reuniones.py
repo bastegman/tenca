@@ -450,7 +450,8 @@ class Reuniones:
             hits = [s for s in data["segments"] if all(t in s["_f"] for t in terms)] if data else []
             if a.get("_sum"):  # y en el resumen con IA
                 try:
-                    hits = [{"start": None, "text": "✨ " + l} for l, f in self.transcripts.doc_lines(a["_sum"])
+                    hits = [{"start": None, "en": "sum", "text": "✨ " + l}
+                            for l, f in self.transcripts.doc_lines(a["_sum"])
                             if all(t in f for t in terms)
                             and not l.startswith(("---", "modelo:", "proveedor:", "generado:", "voces:",
                                                   "voces_de:", "voces_desactualizado:"))] + hits
@@ -458,7 +459,8 @@ class Reuniones:
                     pass
             if a.get("_md"):  # tambien en las notas y propiedades (titulo, etiquetas, participantes)
                 try:
-                    hits = [{"start": None, "text": "📝 " + l} for l, f in self.transcripts.doc_lines(a["_md"])
+                    hits = [{"start": None, "en": "notes", "text": "📝 " + l}
+                            for l, f in self.transcripts.doc_lines(a["_md"])
                             if all(t in f for t in terms) and l.strip() != "---"] + hits
                 except OSError:
                     pass
@@ -466,7 +468,9 @@ class Reuniones:
             if hits or in_name:
                 results.append({"kind": "audio", "path": a["path"], "name": a["name"], "folder": a["folder"],
                                 "date": a["date"], "label": a["label"], "count": len(hits),
-                                "hits": [{"start": s["start"], "text": s["text"]} for s in hits[:6]]})
+                                # en: la pestaña de la reunión donde está la frase (al pulsarla, se abre esa)
+                                "hits": [{"start": s["start"], "text": s["text"], "en": s.get("en", "tx")}
+                                         for s in hits[:6]]})
         tree, _ = self.library.refresh(max_age=5)
         stack = [tree]
         while stack:
@@ -486,7 +490,20 @@ class Reuniones:
         results.sort(key=lambda r: -r["count"])
         return {"results": results[:100], "total": sum(r["count"] for r in results)}
 
+    def _con_la_grabadora(self, jobs):
+        """El directo solo mira cuánto se ha grabado entre un trozo y otro. Mientras carga el modelo (la primera vez,
+        minutos) su reloj se quedaba quieto y, ya parada la grabación, seguía «EN VIVO» y «Al día». De lo que graba la
+        propia app lo sabe la grabadora."""
+        r = getattr(self, "rec", None)
+        if r and r.path:
+            rel, t = rel_of(r.path), (r.status or {}).get("t") or 0
+            for j in jobs:
+                if j.get("live") and j["path"] == rel and j["status"] == "running":
+                    j["recording"] = j["recording"] and bool(r.alive())
+                    j["recorded"] = max(j["recorded"], round(t, 1))
+        return jobs
+
     def jobs_list(self, q):
         # hilos_caidos: un hilo vigia que se ha parado (fallos.py): la interfaz avisa de reiniciar
-        return {"jobs": self.jobs.snapshot(), "movimientos": self.movimientos_publicos(),
+        return {"jobs": self._con_la_grabadora(self.jobs.snapshot()), "movimientos": self.movimientos_publicos(),
                 "hilos_caidos": fallos.caidos()}

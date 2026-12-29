@@ -621,6 +621,17 @@ function bindAjMcp(d) {
       if (d.ajMarca) d.ajMarca(el, 'err', err.message, err.detalle); else toast(esc(err.message), 'err');
     } finally { el.disabled = false; }
   };
+  /* «Ya está revisado» abre lo que estaba cerrado por si acaso: antes se dice qué carpetas pasan a verse. La que se
+     renombró y no se marcó quedaba a la vista sin una palabra */
+  const revisar = async el => {
+    const m = S.config?.mcp || {}, f = m.faltan || [];
+    const excl = $$('[data-mcp-excl]', det).filter(i => i.checked).map(i => i.dataset.mcpExcl);
+    const nombre = p => `«<span class="usr">${esc(nfc(p))}</span>»`;
+    const ven = ajMcpNuevas(m, new Set(excl)).map(nombre).join(', ');
+    const ok = await ask('¿Seguro que está revisado?', `<p>${ven ? `Los asistentes de IA van a poder leer lo que hay en <b>${ven}</b>.` : 'Los asistentes de IA van a poder leer lo que hay en las carpetas sin marcar.'}</p>
+      <p>Si ${f.map(q => nombre(q.nombre)).join(', ')} ahora se llama de otra manera, pulsa «Cancelar», marca su nombre nuevo en «Carpetas que no ven» y vuelve aquí.</p>`, ven ? 'Sí, que lo lean' : 'Sí, está revisado');
+    if (ok) guardar({ revisadas: f.map(q => q.path) }, el, () => {});
+  };
   x.onchange = () => { const on = x.checked; guardar({ activado: on }, x, () => { x.checked = !on; }); };
   // los accesos de ahora (los de /api/config son de cuando arrancó la página): solo esa lista, sin tocar lo demás
   if (x.checked) {
@@ -642,7 +653,7 @@ function bindAjMcp(d) {
   });
   det.addEventListener('click', e => {
     const rev = e.target.closest('[data-mcp-revisado]');
-    if (rev) return guardar({ revisadas: ((S.config?.mcp || {}).faltan || []).map(f => f.path) }, rev, () => {});
+    if (rev) return revisar(rev);
     const b = e.target.closest('[data-mcp-copiar]');
     if (b) copy((S.config?.mcp || {})[b.dataset.mcpCopiar] || '', b.dataset.mcpCopiar === 'claude_code' ? 'Copiado: pégalo en una terminal' : 'Copiado: pégalo en la configuración de Claude Desktop');
   });

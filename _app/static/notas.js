@@ -35,7 +35,8 @@ const CONSENT_TEXT = 'Aviso: voy a grabar y transcribir esta reunión para tomar
 const titleOf = a => nfc((a && a.props && a.props.titulo) || '');
 // el icono viene del .md (que puede estar en una carpeta compartida) y se pinta como HTML: siempre escapado
 const iconOf = a => esc((a && a.props && a.props.icono) || '');
-const pageTitle = a => titleOf(a) || longTitle(a);
+// sin título escrito, el nombre que se le puso al subirla o grabarla; sin nombre, la fecha
+const pageTitle = a => titleOf(a) || nfc(a.label || '') || longTitle(a);
 const fIcon = f => (S.config && S.config.folder_icons && S.config.folder_icons[f.path]) || (f.linked ? '🔗' : '');
 const aDay = a => { const d = aDate(a) || new Date(a.mtime * 1000); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 
@@ -304,7 +305,7 @@ function titleRowHtml(a) {
   const fav = isFav('a', a.path);
   return `<div class="ptitle-row">
     <button class="picon" data-act="pick-icon" data-path="${esc(a.path)}" title="Cambiar icono">${iconOf(a) || '<span class="picon-add">' + I.face + '</span>'}</button>
-    <h1 class="ptitle" id="pTitleTxt" contenteditable="plaintext-only" spellcheck="false" data-ph="${esc(longTitle(a))}" title="Haz clic para poner un título">${esc(titleOf(a))}</h1>
+    <h1 class="ptitle" id="pTitleTxt" contenteditable="plaintext-only" spellcheck="false" data-ph="${esc(pageTitle({ ...a, props: null }))}" title="Haz clic para poner un título">${esc(titleOf(a))}</h1>
     <button class="pfav${fav ? ' on' : ''}" data-act="fav" data-kind="a" data-path="${esc(a.path)}" title="Favorito">${fav ? I.starOn : I.star}</button>
   </div>`;
 }
@@ -1021,7 +1022,7 @@ function rowHtml(a, cols = { carpeta: true, tags: true, estado: true }) {
   // un workstream sin proyecto va en «Sin proyecto» (el grupo y el filtro), y así lo dice su celda
   const p = a.props || {}, d = aDate(a), proy = !cols.proy ? '' : tblProy(a) ? tblProyTxt(a) : p.workstream ? `Sin proyecto › ${p.workstream}` : '';
   return `<tr data-go="a" data-path="${esc(a.path)}" draggable="true" data-drag="${esc(a.path)}">
-    <td class="nm usr"><span class="ticon">${iconOf(a) || I.mic}</span>${esc(titleOf(a) || longTitle(a))}${titleOf(a) ? '' : (a.label ? ` <small class="muted">${esc(nfc(a.label))}</small>` : '')}</td>
+    <td class="nm usr"><span class="ticon">${iconOf(a) || I.mic}</span>${esc(pageTitle(a))}</td>
     <td class="nw">${d ? `${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}` : '—'}</td>
     <td class="nw num">${fmtDur(estDuration(a))}</td>
     ${cols.proy ? `<td class="${tblProy(a) ? '' : 'muted '}usr">${esc(proy || 'Sin proyecto')}</td>` : ''}

@@ -8,6 +8,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
 import time
 
 import conservar
@@ -466,6 +467,7 @@ class Ajustes:
         c = st.get("cloud") or {}
         key = (c.get("api_key") or "").strip()
         return (procesado_de(st), (st.get("agente") or {}).get("modelo"), c.get("provider"), c.get("model"),
+                st.get("summary_model"),
                 c.get("base_url"), c.get("azure_endpoint"), c.get("azure_deployment"),
                 hashlib.sha256(key.encode("utf-8")).hexdigest()[:16] if key else "")
 
@@ -538,9 +540,15 @@ class Ajustes:
         return env
 
     def abrir_powershell(self, b):
-        """«Abrir PowerShell» del asistente: una ventana vacía, sin ejecutar nada (con Claude Code en su PATH)."""
+        """«Abrir PowerShell» del asistente: una ventana vacía, sin ejecutar nada (con Claude Code en su PATH). En Mac,
+        «Abrir Terminal»: una ventana nueva en la carpeta del usuario."""
+        if os.name != "nt" and sys.platform == "darwin":
+            r = subprocess.run(["/usr/bin/open", "-a", "Terminal", os.path.expanduser("~")], capture_output=True)
+            if r.returncode:
+                raise ApiError("No se ha podido abrir Terminal: ábrela tú (está en Aplicaciones › Utilidades).")
+            return {"ok": True}
         if os.name != "nt":
-            raise ApiError("Este botón solo funciona en Windows: abre una terminal y sigue los pasos.")
+            raise ApiError("Este botón solo funciona en Windows y en Mac: abre una terminal y sigue los pasos.")
         subprocess.Popen(["powershell.exe", "-NoExit", "-NoLogo"], cwd=os.path.expanduser("~"),
                          creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0), env=self._powershell_env())
         return {"ok": True}

@@ -19,7 +19,7 @@
 // orden de arranque: este fichero se evalúa justo después de reunion.js (la cadena, en main.js)
 import './reunion.js';
 import {
-  $, $$, aDate, allAudios, api, APP_NAME, avisoOutlookHtml, avisoResumenLocalHtml, closeModal, detalleHtml, esc, estDuration,
+  $, $$, aDate, allAudios, api, APP_NAME, avisoOcultaHtml, avisoOutlookHtml, avisoResumenLocalHtml, closeModal, detalleHtml, esc, estDuration,
   fmtClock, fmtDur, go, I, isLive, jobFor, LANGS, lastTxJobFor, liveAudios, liveBanner, main, MES, nfc, openModal,
   openRec, openSettings, pad, pollJobs, pollRec, refreshTree, refreshView, renderView, S, statusOf, submitTx, toast,
   verProyectos,
@@ -590,6 +590,7 @@ function viewHoy() {
   main.innerHTML = `<div class="page hoy">
     ${liveAudios().map(liveBanner).join('')}
     ${avisoProbarHtml()}
+    ${avisoOcultaHtml()}
     ${avisoOutlookHtml()}
     ${avisoResumenLocalHtml()}
     <h1>Hoy <span class="sub">· ${esc(hoyFechaLarga(now))}</span></h1>

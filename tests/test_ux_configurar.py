@@ -474,8 +474,29 @@ class ProbarServidorTests(unittest.TestCase):
     def test_abrir_powershell_fuera_de_windows(self):
         if os.name == "nt":
             self.skipTest("en Windows abriría una ventana")
-        with self.assertRaises(server.ApiError):
-            self.app().abrir_powershell({})
+        run = mock.Mock(return_value=types.SimpleNamespace(returncode=0))
+        with mock.patch.object(server.subprocess, "run", run), mock.patch.object(server.sys, "platform", "linux"):
+            with self.assertRaises(server.ApiError):
+                self.app().abrir_powershell({})
+            run.assert_not_called()
+        with mock.patch.object(server.subprocess, "run", run), mock.patch.object(server.sys, "platform", "darwin"):
+            a = self.app()
+            run.reset_mock()
+            self.assertEqual(a.abrir_powershell({}), {"ok": True})  # en Mac, Terminal: ventana nueva, sin ejecutar nada
+            self.assertEqual(run.call_args.args[0], ["/usr/bin/open", "-a", "Terminal", os.path.expanduser("~")])
+            run.return_value.returncode = 1
+            with self.assertRaises(server.ApiError):
+                a.abrir_powershell({})
+
+    def test_un_error_de_claude_no_ensena_codigo(self):
+        crudo = "662 | var file = this.spawnfile, args = this.spawnargs;\n663 | throw new Error()"
+        for det in (crudo, "at ChildProcess.spawn (node:internal/child_process:421:11)", "const x = { a: 1 };"):
+            r = explicar.explicar(f"Claude Code ha fallado (código 1): {det}")
+            self.assertEqual(r["frase"], "Claude Code ha dado un error: si se repite, copia el diagnóstico en "
+                             "Ajustes → Ayuda.")
+            self.assertIn(det, r["tecnico"])  # entero, para el diagnóstico
+        r = explicar.explicar("Claude Code ha fallado (código 1): Your return address is invalid")
+        self.assertIn("(Your return address is invalid)", r["frase"])
 
 
 if __name__ == "__main__":

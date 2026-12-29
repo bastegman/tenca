@@ -390,7 +390,7 @@ function renderLiveHero(a) {
     ${mine ? `<div class="lh-meters">${meterHtml('mic', I.mic + 'Micro')}${meterHtml('sys', I.volume + 'Ordenador')}</div>` : ''}
     <div class="lh-avisos" data-lh-avisos></div>
     ${destinoHtml(a)}
-    <h1 class="usr">${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(pageTitle(a))}${!titleOf(a) && a.label ? `<span class="sub"> · ${esc(nfc(a.label))}</span>` : ''}</h1>
+    <h1 class="usr">${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(pageTitle(a))}</h1>
     <div class="lh-status" data-lh-status>${liveStatus(a, j)}</div>
     <div id="directoBar"></div>
     ${verProyectos() ? `<div class="lh-ws">${I.topic}Proyecto ${wsSelect(a)}</div>` : ''}
@@ -691,13 +691,15 @@ function go(kind, path, params, replace) {
 }
 window.addEventListener('hashchange', route);
 
+/* ir a un minuto o a una frase encontrada: su pestaña, y no la de siempre (el resumen, si lo hay) */
+const tabDeRuta = p => p.has('t') ? 'tx' : ['tx', 'sum', 'notes'].includes(p.get('en')) ? p.get('en') : null;
 function route() {
   if (!S.config) return;  // arrancando (init espera a /api/config): se pinta la ruta cuando llegue, no un error
   flushEdits();  // si se estaba corrigiendo un texto, se guarda antes de cambiar de pagina
   flushNotes();
   const prev = S.route;
   S.route = parseHash();
-  if (prev.kind !== S.route.kind || prev.path !== S.route.path) { main.scrollTop = 0; S.txOpen = false; S.notes = null; S.sum = null; S.tab = S.irQuien && S.irQuien === S.route.path ? 'tx' : null; closePop(); closeSlash(); pushRecent(S.route.kind, S.route.path); }
+  if (prev.kind !== S.route.kind || prev.path !== S.route.path) { main.scrollTop = 0; S.txOpen = false; S.notes = null; S.sum = null; S.tab = S.irQuien && S.irQuien === S.route.path ? 'tx' : tabDeRuta(S.route.params); closePop(); closeSlash(); pushRecent(S.route.kind, S.route.path); }
   const r = S.route;
   if (r.kind === 'a' || r.kind === 'd' || r.kind === 'f') {
     let n = (r.kind === 'f' ? S.folders.get(r.path) : (S.audios.get(r.path) || S.docs.get(r.path)));
@@ -1030,7 +1032,7 @@ function alist(list, opts = {}) {
     const where = opts.folder && a.folder ? `<div class="f">${esc(pathLabel(a.folder))}</div>` : '';
     return `<div class="aitem" data-go="a" data-path="${esc(a.path)}" draggable="true" data-drag="${esc(a.path)}">`
       + `<span class="p"><span class="dot ${statusOf(a)}"></span></span>`
-      + `<span class="t usr">${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(pageTitle(a))}${titleOf(a) ? `<small>${esc(shortTitle(a))}</small>` : (a.label ? `<small>${esc(nfc(a.label))}</small>` : '')}${where}</span>`
+      + `<span class="t usr">${iconOf(a) ? iconOf(a) + ' ' : ''}${esc(pageTitle(a))}${titleOf(a) || a.label ? `<small>${esc(shortTitle(a))}</small>` : ''}${where}</span>`
       + `<span>${right}</span><span class="d">${fmtDur(estDuration(a))}</span>`
       + `<button class="btn ghost sm go" data-act="play-item" data-path="${esc(a.path)}" title="Reproducir">${I.play}</button></div>`;
   }).join('')}</div>`;
@@ -1181,6 +1183,13 @@ function avisoResumenLocalVisto(irAlAjuste) {
 /* Outlook de serie: quien ya tenía Tenca con Outlook apagado lo encuentra
    encendido; se dice una vez, arriba en Inicio, qué lee y que se apaga en Ajustes › Calendario y Teams. Se cierra con
    «Entendido» o yendo al ajuste (POST /api/settings {aviso_outlook_visto}). o: /api/config → outlook_aviso */
+/* falta una carpeta oculta a los asistentes de IA (renombrada o movida fuera de la app): se dice también en Hoy, y no
+   solo dentro de Ajustes › Avanzado */
+function avisoOcultaHtml() {
+  const m = S.config?.mcp, f = (m && m.activado && m.faltan) || [];
+  if (!f.length) return '';
+  return `<div class="notice" id="avisoOculta" style="margin:0 0 14px">${I.info}<span>${f.map(x => `«<span class="usr">${esc(nfc(x.nombre))}</span>»`).join(', ')}, que ocultaste a los asistentes de IA, ya no está en su sitio. Por si acaso, no ven ninguna reunión nueva hasta que lo revises. <a href="#" data-act="aviso-oculta">Revisar</a></span></div>`;
+}
 function avisoOutlookHtml() {
   const o = S.config?.outlook_aviso;
   if (!o || !o.pendiente) return '';
@@ -1918,7 +1927,7 @@ async function viewSearch(q) {
     const a = x.kind === 'audio' ? S.audios.get(x.path) : null;
     const title = a ? fullTitle(a) : nfc(x.name);
     const k = x.kind === 'audio' ? 'a' : 'd';
-    const hits = x.hits.map(h => `<div class="hit" data-go="${k}" data-path="${esc(x.path)}" data-t="${h.start ?? ''}" data-q="${esc(q)}">`
+    const hits = x.hits.map(h => `<div class="hit" data-go="${k}" data-path="${esc(x.path)}" data-t="${h.start ?? ''}" data-en="${esc(h.en || '')}" data-q="${esc(q)}">`
       + `<span class="ts">${h.start != null ? fmtClock(h.start) : '·'}</span><span>${hlTerms(h.text, terms)}</span></div>`).join('');
     return `<div class="card sres"><div class="h" data-go="${k}" data-path="${esc(x.path)}" data-q="${esc(q)}"><b>${x.kind === 'doc' ? I.doc : ''}${esc(title)}</b>`
       + `<span class="f">${esc(x.folder ? nfc(x.folder).replaceAll('/', ' › ') : rootName())} · ${x.count} ${x.count === 1 ? 'vez' : 'veces'}</span></div>${hits}`
@@ -2088,6 +2097,7 @@ main.addEventListener('click', async e => {
     else if (a === 'rename-folder') openRenameFolder(p);
     else if (a === 'link-remove') unlinkFolder(p);
     else if (a === 'aviso-sum-ok' || a === 'aviso-sum-ajuste') { e.preventDefault(); avisoResumenLocalVisto(a === 'aviso-sum-ajuste'); }
+    else if (a === 'aviso-oculta') { e.preventDefault(); openSettings({ sec: 'avanzado', foco: { id: 'mcpOn' } }); }
     else if (a === 'aviso-outlook-ok' || a === 'aviso-outlook-ajuste') { e.preventDefault(); avisoOutlookVisto(a === 'aviso-outlook-ajuste'); }
     else if (a === 'cfg-abrir') abrirConfigurar();
     else if (a === 'cfg-probar' || a === 'cfg-aviso-no') {  // el aviso único de Inicio (configurar.js)
@@ -2127,6 +2137,7 @@ main.addEventListener('click', async e => {
     const params = {};
     if (g.dataset.t) params.t = g.dataset.t;
     if (g.dataset.q) params.q = g.dataset.q;
+    if (g.dataset.en) params.en = g.dataset.en;
     go(g.dataset.go, g.dataset.path, Object.keys(params).length ? params : null);
   }
 });
@@ -2331,7 +2342,7 @@ function applyProgress() {
 /* Acerca de › «Buscar versión nueva»: UNA consulta a GitHub al pulsarlo, nunca sola. Si hay una
    más nueva, su enlace abre la página del Release en el navegador. */
 const VERSION_TXT = {
-  nueva: v => `Hay una versión más nueva: <b>${esc(v.ultima)}</b>${v.fecha ? ` (publicada el ${esc(fmtFechaCorta(v.fecha))})` : ''}. <a href="${esc(v.url)}" id="aVersionVer">Ver la versión</a>: baja el zip y ejecuta su INSTALAR.bat (tus grabaciones y ajustes se quedan).`,
+  nueva: v => `Hay una versión más nueva: <b>${esc(v.ultima)}</b>${v.fecha ? ` (publicada el ${esc(fmtFechaCorta(v.fecha))})` : ''}. <a href="${esc(v.url)}" id="aVersionVer">Ver la versión</a>: ${S.config?.plataforma === 'mac' ? 'ahí está la línea para actualizar en Mac, que se pega en Terminal' : 'baja el zip y ejecuta su INSTALAR.bat'} (tus grabaciones y ajustes se quedan).`,
   al_dia: v => `Tienes la última versión publicada (${esc(v.ultima)}).`,
   posterior: v => `Tu versión es posterior a la última publicada (${esc(v.ultima)}): no hay nada más nuevo.`,
   mismo_dia: v => `Hay otra versión publicada el mismo día que la tuya (${esc(v.ultima)}): puede ser más nueva. <a href="${esc(v.url)}" id="aVersionVer">Ver sus novedades</a>.`,
@@ -2772,6 +2783,7 @@ function openSettings(opts) {
     || (AJ_SECS.some(x => x[0] === S.ajSec) && S.ajSec) || 'algrabar';
   S.ajSec = sec;
   const pedido = opts && typeof opts === 'object' && ['local', 'agente', 'api'].includes(opts.proc) ? opts.proc : null;
+  const mac = S.config.plataforma === 'mac';
   const enApi = S.config.procesado === 'api';  // (no «api»: taparía la función api() en todo Ajustes)
   const c = S.config.cloud;
   const ac = S.config.acerca || {};
@@ -2842,8 +2854,9 @@ function openSettings(opts) {
     <fieldset><legend>${I.package}Compartir ${esc(APP_NAME)}</legend>
       <label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" id="xVocab"> Incluir mis listas de vocabulario <span class="muted" style="font-weight:400">· suelen llevar nombres de personas y empresas: solo para gente del mismo proyecto</span></label>
       <div class="row" style="margin-top:8px"><button class="btn sm" id="xExport" type="button">Crear instalador para otra persona</button><span id="xRes" class="muted" style="font-size:12.5px"></span></div>
-      <div class="help">Crea en el escritorio <b>${esc(APP_NAME)} - instalador.zip</b> con la app completa y un INSTALAR.bat. No lleva tus grabaciones, notas, ajustes ni tu API key: la otra persona conecta su propio proveedor. Compártelo por un enlace de OneDrive o Teams (el correo suele bloquear los .zip con .bat).<br>
-        <b>Para actualizar a alguien que ya lo tiene</b>: mándale el zip nuevo y que ejecute su INSTALAR.bat. El instalador cierra la versión abierta y actualiza la que ya tenía, en su carpeta de siempre (con sus grabaciones).</div>
+      <div class="help">Crea en el escritorio <b>${esc(APP_NAME)} - instalador.zip</b>${mac ? ', con la app completa para alguien que use Windows' : ' con la app completa y un INSTALAR.bat'}. No lleva tus grabaciones, notas, ajustes ni tu API key: la otra persona conecta su propio proveedor. Compártelo por un enlace de OneDrive o Teams (el correo suele bloquear los .zip con .bat).<br>
+        ${mac ? '<b>Si usa Mac</b>, el zip no le vale: mándale <span class="usr">github.com/bastegman/tenca/releases</span>, donde está la línea para instalarla.<br>' : ''}
+        <b>Para actualizar a alguien que ya ${mac ? 'la tiene en Windows' : 'lo tiene'}</b>: mándale el zip nuevo y que ${mac ? 'abra el instalador que lleva dentro' : 'ejecute su INSTALAR.bat'}. El instalador cierra la versión abierta y actualiza la que ya tenía, en su carpeta de siempre (con sus grabaciones).</div>
     </fieldset>
     <div class="help" style="margin-top:16px"><b>Atajos:</b> Ctrl+Alt+R empezar/parar grabación (desde cualquier programa) · Espacio reproducir/pausa · ← → 5 s · Shift + ← → 15 s · [ ] velocidad · Ctrl K buscar en todas las transcripciones · Ctrl P ir a una reunión · Ctrl F buscar en la transcripción</div>
     <fieldset class="acerca" style="margin-top:14px"><legend>${I.info}Acerca de</legend>
@@ -3460,6 +3473,7 @@ const TXT_MAC = [
   [/Windows no lo ha aplicado/g, 'macOS no lo ha aplicado'], [/Como Windows/g, 'Como el Mac'],
   [/las apps de Windows/g, 'las apps del Mac'], [/al iniciar Windows/g, 'al iniciar sesión en el Mac'],
   [/instalada en Windows/g, 'instalada'], [/ o en Windows\?/g, ' o en el Mac?'], [/INSTALAR\.bat/g, 'la instalación'],
+  [/\bPowerShell\b/g, 'Terminal'],  // las frases de Claude Code del servidor (explicar.py): «Abrir Terminal», «en Terminal»
   [/el acceso directo del escritorio/g, 'su icono'], [/con el acceso directo\b/g, 'con su icono'],
   // todos masculinos: «el Mac», «al Mac», «un Mac»; con \p{L} (bandera u), «señal PC» no es «al PC». Lo de delante
   // va capturado y no con lookbehind, que un WebKit anterior a Safari 16.4 no entiende (y tumbaría todo este fichero)
@@ -3597,7 +3611,7 @@ async function init() {
 addEventListener('DOMContentLoaded', init);  // tras cargar tambien notas.js
 
 export {
-  $, $$, aDate, AJ_GUARDA, allAudios, api, APP_NAME, ask, audio, avisoOutlookHtml, avisoResumenLocalHtml, avisosLista,
+  $, $$, aDate, AJ_GUARDA, allAudios, api, APP_NAME, ask, audio, avisoOcultaHtml, avisoOutlookHtml, avisoResumenLocalHtml, avisosLista,
   aplicarProyectos, clockNow,
   closeModal, copy, copyRich, detalleHtml, DIA, enc, errorInterno, esc, estDuration, flatFolders, fmtClock, fmtDur, fmtSize, fold,
   folderName, folderOpts, foldMap, franja, fullTitle, go, hlTerms, href, I, isActive, isLive, jobFor, LANGS,

@@ -120,6 +120,11 @@ CASOS = [
      "este Mac y fuera de iCloud."),
     ("cifrado con tu cuenta de Windows, fuera de OneDrive,",
      "cifrado con una clave del Llavero de este Mac, fuera de iCloud,"),
+    # Claude Code (explicar.py y su botón)
+    ("Claude Code no tiene la sesión iniciada: pulsa «Abrir PowerShell», escribe claude",
+     "Claude Code no tiene la sesión iniciada: pulsa «Abrir Terminal», escribe claude"),
+    ("en PowerShell escribe claude y luego /login", "en Terminal escribe claude y luego /login"),
+    ("vuelve a ejecutar INSTALAR.bat (tus", "vuelve a ejecutar la instalación (tus"),
 ]
 # verdad también en Mac: no se tocan
 IGUALES = ["Solo en Windows", "Lee el título de la ventana de la reunión de Teams en Windows.",
@@ -322,7 +327,8 @@ class ObservadorEnNavegadorTests(unittest.TestCase):
             "const tblProy = a => a.proy, tblProyTxt = a => a.proy, homeFolder = a => a.folder, folderName = f => f;",
             "const audiosUnder = () => [], jobFor = () => null, fIcon = () => '', isFav = () => false;",
             "const txBox = () => '', subFolders = f => f.subs || [], ownAudios = f => f.audios || [];",
-            "const statusOf = () => 'done', pageTitle = a => a.name, shortTitle = () => '', pathLabel = p => p;",
+            "const statusOf = () => 'done', pageTitle = a => a.title || a.name;",
+            "const shortTitle = () => '', pathLabel = p => p;",
             "const flatFolders = () => [], folderOpts = () => '';",
             "const perfilOpt = (v, l, sel) => `<option value=\"${esc(v)}\"${v === sel ? ' selected' : ''}>${esc(l)}"
             "</option>`;",
