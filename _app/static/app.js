@@ -2,7 +2,7 @@
 import {
   applyTab, closePop, closeSlash, curAudio, favHtml, fIcon, fillTagList, flushNotes, iconOf, isFav, loadVocab,
   onSummaryJobs, openPalette, openVocabEditor, pageTitle, propsHtml, pushRecent, renderMeetChip, renderSideNav,
-  tabsHtml, tblProyTxt, titleOf, titleRowHtml, viewCalendar, viewTable, vocabCaben, vocabFit, wsSelect,
+  repintarTabs, tblProyTxt, titleOf, titleRowHtml, viewCalendar, viewTable, vocabCaben, vocabFit, wsSelect,
 } from './notas.js';
 import {
   bindVocesSettings, loadSpeakers, onVoicesJobs, renderVoicesBar, spkChip, spkLabel, spkPopCerrar, vocesFieldsetHtml,
@@ -736,7 +736,7 @@ function refreshView() {
     if ((isLive(a) ? 'live' : 'normal') !== S.viewMode) return renderView();  // empezo o termino la grabacion
     if (S.viewMode === 'live') renderLiveHero(a);
     else { renderAudioHead(a); renderAudioJob(a); }
-    if ($('#aTabs') && !$('#aTabs').contains(document.activeElement)) $('#aTabs').innerHTML = tabsHtml(a);
+    repintarTabs(a);
     if (!S.tx || S.tx.path !== a.path || S.tx.mtime !== a.tx_mtime) loadTranscript(a);
     if (!S.spk || S.spk.path !== a.path || S.spk.mtime !== a.spk_mtime) loadSpeakers(a); else renderVoicesBar(a);
   }

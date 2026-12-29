@@ -394,8 +394,21 @@ function tabsHtml(a) {
     <span class="sp"></span><span class="muted ptab-hint">${tab === 'notes' ? 'Se guardan solas en un .md junto al audio' : ''}</span>
   </div>`;
 }
+/* las pestañas se repintan cada vez que cambia algo (puntos de aviso, «Resumen» en marcha). Si por ese cambio toca otra
+   —sin haber elegido ninguna, al llegar el texto se pasa de Notas a Transcripción— cambia también lo de debajo: si no,
+   quedaba «Transcripción» marcada sobre las notas vacías. Escribiendo notas no se quitan de delante: se queda en Notas */
+let tabVista = '';
+const tabClave = a => `${a.path}|${defaultTab(a)}|${dosCol(a)}`;
+function repintarTabs(a) {
+  const box = $('#aTabs');
+  if (!box) return;
+  if (!S.tab && defaultTab(a) !== 'notes' && $('#aNotes')?.contains(document.activeElement)) S.tab = 'notes';
+  if (tabClave(a) !== tabVista) return applyTab(a);
+  if (!box.contains(document.activeElement)) box.innerHTML = tabsHtml(a);
+}
 function applyTab(a) {
   const tab = defaultTab(a), dual = dosCol(a) && tab !== 'notes', txv = tab === 'tx' || dual;
+  tabVista = tabClave(a);
   $('#aTabs') && ($('#aTabs').innerHTML = tabsHtml(a));
   $('#main .reunion-page')?.classList.toggle('dual', dual);
   $('#aTx')?.classList.toggle('hidden', !txv);
@@ -640,7 +653,7 @@ function onSummaryJobs(prev) {
     }
   }
   if (a && $('#aSum') && !$('#aSum').classList.contains('hidden') && S.sum && S.sum.path === a.path) renderSummary(a);
-  if (a && $('#aTabs') && !$('#aTabs').contains(document.activeElement)) $('#aTabs').innerHTML = tabsHtml(a);
+  if (a) repintarTabs(a);
 }
 main.addEventListener('click', e => {
   const t = e.target.closest('[data-tab]');
@@ -762,7 +775,7 @@ async function saveNotes() {
     const r = await api('/api/notes', { path: n.path, body });
     n.saved = body;
     const a = S.audios.get(n.path);
-    if (a) { const had = a.has_notes; a.has_notes = !!body; a.notes_mtime = r.mtime; if (had !== a.has_notes && curAudio() === a) $('#aTabs').innerHTML = tabsHtml(a); }
+    if (a) { const had = a.has_notes; a.has_notes = !!body; a.notes_mtime = r.mtime; if (had !== a.has_notes && curAudio() === a) repintarTabs(a); }
     setNotesState(blocksToMd(n.blocks) === body ? 'Guardado ✓' : 'Sin guardar…');
   } catch (err) { setNotesState('No se han podido guardar'); toast(esc(err.message), 'err'); }
 }
@@ -1311,6 +1324,6 @@ $('#sideNav').addEventListener('click', e => { const a = e.target.closest('[data
 export {
   applyTab, closePop, closeSlash, CONSENT_TEXT, curAudio, favHtml, fIcon, fillTagList, flushNotes, iconOf,
   importFiles, isFav, loadSummary, loadVocab, onSummaryJobs, openPalette, openVocabEditor, pageTitle, propsHtml, pushRecent,
-  renderMeetChip, renderSideNav, resumenAutor, saveProps, tabsHtml, tblProyTxt, titleOf, titleRowHtml, viewCalendar,
+  renderMeetChip, renderSideNav, resumenAutor, saveProps, repintarTabs, tblProyTxt, titleOf, titleRowHtml, viewCalendar,
   viewTable, vocabCaben, vocabFit, vocabOf, vocabOptions, welcomeCard, wsPatch, wsSelect,
 };
