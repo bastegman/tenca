@@ -268,7 +268,6 @@ function wzPaso1() {
       ${wzOpcion('agente', 'Con tu cuenta de Claude', 'Necesita Claude Code', '', 'Tu PC transcribe y Claude resume, con tu suscripción personal o de empresa.')}
       ${wzOpcion('api', 'Con una API externa', 'El audio sale del PC', 'w', 'Un proveedor de la nube que elijas, o la API de tu empresa, transcribe y resume con tu clave. Es lo más rápido.')}
     </fieldset>
-    ${wzAudioHtml()}
     <div class="wz-avisos">${[['agente', AVISO_CLAUDE], ['api', AVISO_API]].map(([v, t]) => `<div class="wz-aviso${W.modo === v ? '' : ' no'}">${t}</div>`).join('')}</div>`;
 }
 function wzDescargaHtml(strip) {
@@ -349,7 +348,8 @@ function wzPaso3() {
     <div class="wz-probar"><button class="btn primary" type="button" data-wz="probar">Probar</button><span class="muted" data-wz-probando></span><button class="btn ghost sm" type="button" data-wz="cancelar-prueba" hidden>Cancelar la prueba</button></div>
     <div class="wz-check" data-wz-pasos>${wzPasosHtml(W.prueba)}</div>
     <div class="sr-only" aria-live="polite" data-wz-anuncio></div>
-    <div data-wz-res>${wzResHtml(W.prueba)}</div>`;
+    <div data-wz-res>${wzResHtml(W.prueba)}</div>
+    ${wzAudioHtml()}`;
 }
 function wzPasosHtml(r) {
   if (!r) return '';

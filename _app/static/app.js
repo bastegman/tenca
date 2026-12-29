@@ -2858,7 +2858,7 @@ function openSettings(opts) {
         ${mac ? '<b>Si usa Mac</b>, el zip no le vale: mándale <span class="usr">github.com/bastegman/tenca/releases</span>, donde está la línea para instalarla.<br>' : ''}
         <b>Para actualizar a alguien que ya ${mac ? 'la tiene en Windows' : 'lo tiene'}</b>: mándale el zip nuevo y que ${mac ? 'abra el instalador que lleva dentro' : 'ejecute su INSTALAR.bat'}. El instalador cierra la versión abierta y actualiza la que ya tenía, en su carpeta de siempre (con sus grabaciones).</div>
     </fieldset>
-    <div class="help" style="margin-top:16px"><b>Atajos:</b> Ctrl+Alt+R empezar/parar grabación (desde cualquier programa) · Espacio reproducir/pausa · ← → 5 s · Shift + ← → 15 s · [ ] velocidad · Ctrl K buscar en todas las transcripciones · Ctrl P ir a una reunión · Ctrl F buscar en la transcripción</div>
+    <div class="help" style="margin-top:16px"><b>Atajos:</b> Ctrl+Alt+R empezar/parar grabación (${mac ? `con la ventana de ${esc(APP_NAME)} delante` : 'desde cualquier programa'}) · Espacio reproducir/pausa · ← → 5 s · Shift + ← → 15 s · [ ] velocidad · Ctrl K buscar en todas las transcripciones · Ctrl P ir a una reunión · Ctrl F buscar en la transcripción</div>
     <fieldset class="acerca" style="margin-top:14px"><legend>${I.info}Acerca de</legend>
       <div class="ac-marca"><img src="/logo.svg" alt=""><b>${esc(APP_NAME)}</b><span class="muted">versión ${esc(S.config.version || '')}${ac.licencia ? ` · licencia ${esc(ac.licencia)}` : ''}</span></div>
       <div class="help" style="margin-top:0">

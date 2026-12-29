@@ -10,6 +10,27 @@ nada de ningún proyecto concreto.
 empresa. Entre paréntesis va el número de cada hallazgo, el mismo que citan los commits; el informe de la auditoría no
 está en este repositorio. «Desarrollo y CI» es para quien mantiene el repositorio: no cambia nada en la app instalada.
 
+### Lo que falló al probarla como la primera vez (29/12/2026)
+
+- **Directo en el ordenador:** ya no se pierde la primera frase de muchos trozos ni una frase corta que alguien repite
+  («Lo apunto yo»). Lo que Whisper se inventa en los silencios, repitiendo lo último, sigue sin salir.
+- **Al terminar de transcribir** se ve el texto. Antes la pestaña decía «Transcripción» y debajo estaban las notas
+  vacías.
+- **Asistentes de IA (MCP):** sacar una reunión de una carpeta que no ven pregunta antes y lo dice al terminar, también
+  al cambiar la carpeta de una reunión mientras se graba. «Ya está revisado» dice qué carpetas van a poder leer, y el
+  aviso de que una carpeta oculta ya no está en su sitio sale también en Hoy. Con los asistentes encendidos, Tenca ya
+  no dice que todo se queda en el PC.
+- **Quién habla:** la reunión enlaza a Ajustes si está apagado. «No es esta persona» se llama ahora «Quitar este nombre
+  en toda la reunión», avisa y se puede deshacer.
+- **Mac:** conectar Claude da el comando de Mac y abre Terminal; «Compartir» explica qué enviar a quien usa Mac.
+- **Títulos y búsqueda:** el nombre que le pones a una reunión es su título. Pulsar una frase encontrada abre esa frase,
+  no el resumen.
+- **Configurar Tenca:** la ventana ya no cambia de tamaño al elegir, y cuenta que el audio se guarda 3 días y que, si lo
+  subes tú, se guarda una copia. Cambiar el modelo del resumen pide probar otra vez.
+- **Primera grabación:** el reloj del directo no se queda parado mientras se carga el modelo, y al parar deja de decir
+  «EN VIVO».
+- **Un fallo de Claude Code** ya no enseña trozos de código.
+
 ### Unidades de red, tareas, nombres de voces, asistentes de IA y primera descarga (28/12/2026)
 
 - **Primera vez:** Tenca ya no se pone a descargar 2 GB por su cuenta. La portada pregunta una vez, con el tamaño a la

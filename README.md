@@ -620,7 +620,7 @@ Cómo protege tus reuniones:
   vinculada que lleve a ellas. Siguen excluidas si las renombras o mueves desde Tenca. Si una desaparece de su sitio
   (la renombras en el Explorador o el Finder, la borras, su disco no está conectado), los asistentes no ven ninguna
   reunión nueva hasta que vuelva o hasta que marques la nueva y pulses «Ya está revisado» en Ajustes. Lo que saques
-  tú de una carpeta excluida que sigue en su sitio sí se ve. Los participantes que sugirieron Outlook o Teams
+  tú de una carpeta excluida que sigue en su sitio sí se ve (Tenca te lo pregunta antes de moverlo). Los participantes que sugirieron Outlook o Teams
   y no has confirmado no salen, como en el resumen con IA. Lo que solo escondes de la vista (carpetas ocultas en
   «Ordenar y ocultar», proyectos sin mostrar) sí se lee: si no quieres que lo vea, márcalo en «Carpetas que no ven».
 - **No sale de tus carpetas.** Solo lee dentro de la carpeta de Tenca y de las vinculadas: una reunión se pide por el

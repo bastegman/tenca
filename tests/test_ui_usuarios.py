@@ -288,6 +288,10 @@ class ConfigurarTests(UsuariosBase):
                 self.captura(pg, f"paso1_{modo}_{ancho}")
                 self.assertEqual(aviso in "".join(pg.locator("#modal .wz-aviso:visible").all_inner_texts()), True)
                 self.assertEqual(pg.locator("#modal .wz-aviso:visible").count(), 1 if aviso else 0)
+                if aviso:  # a dónde va la reunión se ve sin bajar, también en una ventana pequeña
+                    self.assertTrue(pg.evaluate("""() => {
+                        const r = s => document.querySelector('#modal ' + s).getBoundingClientRect();
+                        return r('.wz-aviso:not(.no)').top + 30 < r('.wz-foot').top; }"""))
                 medidas.add(pg.evaluate("""() => ['.dialog', "[data-wz='sig']", "input[value='local']",
                     "input[value='agente']", "input[value='api']"].map(s => {
                         const r = document.querySelector('#modal ' + s).getBoundingClientRect();
@@ -298,6 +302,9 @@ class ConfigurarTests(UsuariosBase):
     def test_dice_cuanto_se_guarda_el_audio(self):
         pg = self.pagina(1280, 800)
         self.paso1(pg)
+        pg.click("#modal [data-wz='sig']")
+        pg.click("#modal [data-wz='sig']")
+        self.captura(pg, "paso3")
         self.assertIn("El audio, 3 días: después va a la", pg.inner_text("#modal .wz-audio"))
         self.assertIn("tu archivo no se toca", pg.inner_text("#modal .wz-audio"))
 
