@@ -109,18 +109,17 @@ class Carpetas:
             return p
 
         def moved_mcp(p):
-            if p.casefold() == old.casefold():
-                return new
-            if folder and p.casefold().startswith(old.casefold() + "/"):
-                return new + p[len(old):]
-            return p
+            q, n = p.split("/"), old.count("/") + 1
+            if mcp_tenca.clave_rel("/".join(q[:n])) != mcp_tenca.clave_rel(old) or (len(q) > n and not folder):
+                return p
+            return "/".join([new] + q[n:])
 
         def upd(d):
             d["favorites"] = [dict(f, path=moved(f["path"])) for f in d.get("favorites", [])]
             d["folder_icons"] = {moved(k): v for k, v in d.get("folder_icons", {}).items()}
             d["carpetas_ocultas"] = [moved(x) for x in d.get("carpetas_ocultas") or []]
             # una carpeta excluida para los asistentes (MCP) lo sigue siendo con su nombre nuevo (sin distinguir
-            # mayúsculas, como las compara el servidor MCP)
+            # mayúsculas ni cómo se escriben las tildes, como las compara el servidor MCP)
             d["mcp_excluidas"] = [moved_mcp(x) for x in d.get("mcp_excluidas") or []]
             d["carpetas_orden"] = {moved(k) if k else k: [moved(x) for x in v]
                                    for k, v in (d.get("carpetas_orden") or {}).items()}
@@ -380,13 +379,19 @@ class Carpetas:
     def _sale_a_la_vista(self, src, dest_dir, fuera=False):
         """Mover esa reunion la saca de una carpeta que los asistentes de IA (MCP) no ven a una que si: lo que la
         interfaz pregunta antes ({de, a, activado}); si no, None. Si la excluida es la carpeta de la propia reunion, la
-        exclusion va con ella y sigue oculta, salvo que se saque de ahi (`fuera`)."""
+        exclusion va con ella y sigue oculta, salvo que se saque de ahi (`fuera`). Tambien si falta una excluida
+        (renombrada en el Explorador o el Finder) y la reunion puede ser de ella. El destino cuenta por donde esta de
+        verdad: un enlace dentro de la oculta puede llevar a una que si ven."""
         st = self.settings.get() if getattr(self, "settings", None) is not None else {}
         excl = mcp_tenca.excluidas(st)
-        if not mcp_tenca.oculta(os.path.dirname(src), excl) or mcp_tenca.oculta(dest_dir, excl):
-            return None
         own = None if fuera else own_meeting_dir(src)
-        if own and rel_of(own).casefold() in [x.casefold() for x in excl]:
+        if mcp_tenca.bajo(mcp_tenca.clave_real(dest_dir), mcp_tenca.excluidas_reales(excl)):
+            return None
+        if not mcp_tenca.oculta(os.path.dirname(src), excl):
+            aqui = [_norm_dir(os.path.dirname(src))] + ([_norm_dir(os.path.dirname(own))] if own else [])
+            if _norm_dir(dest_dir) in aqui or not mcp_tenca.sin_revisar(rel_of(src), excl, DATA_DIR):
+                return None  # se renombra en su sitio, o ya se veia
+        if own and mcp_tenca.clave_rel(rel_of(own)) in [mcp_tenca.clave_rel(x) for x in excl]:
             return None
         de, a = [mcp_tenca.carpeta_visible(rel_of(d)) or os.path.basename(ROOT)
                  for d in (os.path.dirname(own or src), dest_dir)]

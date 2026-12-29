@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import types
+import unicodedata
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -511,8 +512,13 @@ class RelojDelDirectoTests(Base):
             with mock.patch.object(self.a.jobs, "snapshot", return_value=jobs):
                 return [(j.get("recording"), j.get("recorded")) for j in self.a.jobs_list({})["jobs"]]
         self.assertEqual(trabajos(), [(True, 82.0), (True, 28.0), (None, None)])
-        viva[0] = False
+        viva[0] = False  # se cortó sola
         self.assertEqual(trabajos(), [(False, 82.0), (True, 28.0), (None, None)])
+        viva[0] = True  # «Parar»: la grabadora desaparece
+        self.a.rec.stop, self.a.rec.timeline = lambda: 84.31, lambda: None
+        self.a.rec_stop({})
+        self.assertIsNone(self.a.rec)
+        self.assertEqual(trabajos(), [(False, 84.3), (True, 28.0), (None, None)])
 
 
 class SaleDeUnaOcultaTests(Base):
@@ -563,6 +569,38 @@ class SaleDeUnaOcultaTests(Base):
                 self.assertNotIn("a_la_vista", r)
         self.a.mcp_ajuste({"excluidas": []})
         self.assertNotIn("confirmar", self.a.move({"path": r["path"], "folder": "Clientes"}))
+
+    def test_la_oculta_renombrada_fuera_de_la_app(self):
+        """RRHH pasa a llamarse Personas en el Finder: hasta que se revise, sacar algo de ahí también pregunta."""
+        vista, _ = self.reunion("Clientes/2026-12-02 10-00-00 - Comité.wav", 2.0)
+        self.assertEqual(self.las_ve(), [vista])
+        os.rename(os.path.join(self.root, "RRHH"), os.path.join(self.root, "Personas"))
+        rel = "Personas/" + os.path.basename(self.rel)
+        for f in (self.a.move, self.a.destino):
+            self.assertEqual(f({"path": rel, "folder": "Clientes"})["confirmar"]["de"], "Personas")
+        r = self.a.move({"path": rel, "folder": "Personas", "name": "2026-12-01 10-00-00 - Otra"})  # en su sitio, no
+        self.assertNotIn("confirmar", r)
+        self.assertNotIn("confirmar", self.a.move({"path": vista, "folder": ""}))  # ya se veía
+        os.rename(os.path.join(self.root, "Personas"), os.path.join(self.root, "RRHH"))
+        self.assertEqual(self.las_ve(), [os.path.basename(vista)])
+
+    def test_un_enlace_dentro_de_la_oculta_que_lleva_a_una_visible(self):
+        try:
+            os.symlink(os.path.join(self.root, "Clientes"), os.path.join(self.root, "RRHH", "Fuera"))
+        except OSError:
+            self.skipTest("sin permiso para crear enlaces")
+        self.assertIn("confirmar", self.a.move({"path": self.rel, "folder": "RRHH/Fuera"}))
+        self.assertEqual(self.las_ve(), [])
+
+    def test_la_exclusion_sigue_al_renombrar_con_tildes_de_otra_forma(self):
+        nfc, nfd = "Dirección", unicodedata.normalize("NFD", "Dirección")
+        for disco, ajuste, nuevo in ((nfd, nfc, "Uno"), (nfc, nfd, "Dos")):
+            with self.subTest(disco=ascii(disco)):
+                rel, _ = self.reunion(f"{disco}/2026-12-05 10-00-00 - Sueldos.wav", 2.0)
+                self.a.mcp_ajuste({"excluidas": [ajuste, ajuste + "/2025"]})
+                self.a.rename_folder({"path": disco, "name": nuevo})
+                self.assertEqual(sorted(self.a.settings.get()["mcp_excluidas"]), [nuevo, nuevo + "/2025"])
+                self.assertIn("confirmar", self.a.move({"path": f"{nuevo}/{os.path.basename(rel)}", "folder": ""}))
 
     def test_la_carpeta_de_la_reunion(self):
         """Con su propia carpeta: si está dentro de una oculta, se pregunta. Si la oculta es la suya, la exclusión va

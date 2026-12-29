@@ -187,14 +187,17 @@ def excluidas(st):
         if isinstance(v, list) else []
 
 
+def clave_rel(p):
+    """Una carpeta interna, para compararla: sin distinguir mayúsculas ni la forma de escribir las tildes."""
+    return unicodedata.normalize("NFC", (p or "").replace("\\", "/").strip("/")).casefold()
+
+
 def excluida(folder, excl):
     """La carpeta (ruta interna, con «/») es una de las excluidas o está dentro de una, sin distinguir mayúsculas: en
     Windows y en Mac «Privada» y «privada» son la misma carpeta. Sin os.path.normcase, que en Windows cambia «/» por
     «\\» y dejaba fuera las subcarpetas."""
-    def clave(p):
-        return unicodedata.normalize("NFC", (p or "").replace("\\", "/").strip("/")).casefold()
-    f = clave(folder)
-    return any(clave(x) and (f == clave(x) or f.startswith(clave(x) + "/")) for x in excl)
+    f = clave_rel(folder)
+    return any(clave_rel(x) and (f == clave_rel(x) or f.startswith(clave_rel(x) + "/")) for x in excl)
 
 
 def cargar_carpetas(st):
@@ -299,6 +302,15 @@ def faltan(numeros, foto):
     cuenta hasta que vuelva y falte otra vez."""
     antes = (foto or {}).get("excluidas") or {}
     return [x for x, n in numeros.items() if (n is None if x not in antes else antes[x] not in (None, n))]
+
+
+def sin_revisar(rel, excl, data_dir=None):
+    """La reunión `rel` no se ve ahora porque falta una carpeta excluida (renombrada o movida fuera de Tenca) y puede
+    ser de ella: no está entre las que ya se veían."""
+    if not excl:
+        return False
+    foto = leer_foto(data_dir)
+    return bool(faltan({x: _numero(x) for x in excl}, foto)) and rel not in ((foto or {}).get("vistas") or {})
 
 
 def dar_por_buenas(excl, data_dir=None):
