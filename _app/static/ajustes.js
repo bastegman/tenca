@@ -4,7 +4,7 @@
    cada proyecto y workstream y si son suyos o heredados. «Calendario y Teams» dice el estado en una frase. */
 // orden de arranque: este fichero se evalúa justo después de recibir.js (la cadena, en main.js)
 import './recibir.js';
-import { $, $$, allAudios, api, APP_NAME, copy, esc, flatFolders, fold, I, LANGS, nfc, openSettings, S, setConfig, toast,
+import { $, $$, allAudios, api, APP_NAME, ask, copy, esc, flatFolders, fold, I, LANGS, nfc, openSettings, S, setConfig, toast,
   txtPlatNodo } from './app.js';
 import { loadVocab, openVocabEditor } from './notas.js';
 import { reunionEstadoHtml, reunionFieldsetHtml } from './reunion.js';

@@ -8,7 +8,7 @@
 import {
   $, $$, aDate, allAudios, aplicarProyectos, api, APP_NAME, ask, audio, clockNow, closeModal, copy, copyRich, DIA,
   enc, errorInterno, esc, estDuration, flatFolders, fmtClock, fmtDur, fmtSize, fold, folderName, fullTitle, go, href,
-  I, isLive, liveJob, loadAudio, longTitle, main, md, MES, nfc, openModal, openNewFolder, openRec, openSettings, pad,
+  I, isLive, jobFor, liveJob, loadAudio, longTitle, main, md, MES, nfc, openModal, openNewFolder, openRec, openSettings, pad,
   pathLabel, pollJobs, provName, refreshTree, refreshView, renderAudioHead, renderLiveHero, renderTree, S, saveEdits,
   setConfig, shortTitle, statusOf, statusPill, toast, toggleRec, verProyectos,
 } from './app.js';
@@ -378,7 +378,8 @@ main.addEventListener('focusout', e => {
 });
 
 /* ---------------------------------------------------------------- pestanas Resumen / Transcripcion / Notas */
-const defaultTab = a => S.tab || (isLive(a) ? 'tx' : a.has_summary ? 'sum' : (a.txt || a.srt) ? 'tx' : 'notes');
+// recién parada la grabación, el texto está de camino: se sigue en Transcripción, no en unas notas vacías
+const defaultTab = a => S.tab || (isLive(a) || liveJob(a) ? 'tx' : a.has_summary ? 'sum' : (a.txt || a.srt) ? 'tx' : 'notes');
 /* resumen y transcripción lado a lado cuando hay ancho: con resumen y texto, en la página de
    una reunión que no está en directo. Notas sigue en su pestaña */
 const DUAL_MQ = matchMedia('(min-width: 1360px)');
@@ -400,9 +401,11 @@ function tabsHtml(a) {
    quedaba «Transcripción» marcada sobre las notas vacías. Escribiendo notas no se quitan de delante: se queda en Notas */
 let tabVista = '';
 const tabClave = a => `${a.path}|${defaultTab(a)}|${dosCol(a)}`;
+const txEspera = a => jobFor(a.path) ? 'El texto aparecerá aquí en cuanto esté.' : 'Aún no hay transcripción.';
 function repintarTabs(a) {
-  const box = $('#aTabs');
+  const box = $('#aTabs'), espera = $('[data-tx-espera]');
   if (!box) return;
+  if (espera) espera.textContent = txEspera(a);
   if (!S.tab && defaultTab(a) !== 'notes' && $('#aNotes')?.contains(document.activeElement)) S.tab = 'notes';
   if (tabClave(a) !== tabVista) return applyTab(a);
   if (!box.contains(document.activeElement)) box.innerHTML = tabsHtml(a);
@@ -1325,6 +1328,6 @@ $('#sideNav').addEventListener('click', e => { const a = e.target.closest('[data
 export {
   applyTab, closePop, closeSlash, CONSENT_TEXT, curAudio, favHtml, fIcon, fillTagList, flushNotes, iconOf,
   importFiles, isFav, loadSummary, loadVocab, onSummaryJobs, openPalette, openVocabEditor, pageTitle, propsHtml, pushRecent,
-  renderMeetChip, renderSideNav, resumenAutor, saveProps, repintarTabs, tblProyTxt, titleOf, titleRowHtml, viewCalendar,
+  renderMeetChip, renderSideNav, resumenAutor, saveProps, repintarTabs, tblProyTxt, titleOf, titleRowHtml, txEspera, viewCalendar,
   viewTable, vocabCaben, vocabFit, vocabOf, vocabOptions, welcomeCard, wsPatch, wsSelect,
 };

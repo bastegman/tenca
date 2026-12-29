@@ -45,19 +45,19 @@ class AlTerminarDeTranscribirTests(UsuariosBase):
 
     @classmethod
     def preparar(cls, root):
-        cls.bases = [reunion(root, "Junta", datetime.now() - timedelta(hours=k + 1), f"Junta {k}", 5) for k in range(3)]
+        cls.bases = [reunion(root, "Junta", datetime.now() - timedelta(hours=k + 1), f"Junta {k}", 5) for k in range(4)]
 
-    def transcribiendo(self, pg, k):
+    def transcribiendo(self, pg, k, **mas):
         """La página de la reunión k, con su transcripción en marcha; termina con acabar()."""
         base = self.bases[k]
         rel = rel_de(self.srv.root, base)
         job = {"id": f"t{k}", "path": rel, "name": "a.wav", "preset": "rapido", "engine": "local", "status": "running",
                "progress": 0.4, "stage": "Transcribiendo", "error": None, "kind": "transcribe", "created": 1,
-               "elapsed": 3}
+               "elapsed": 3, **mas}
         pg.route("**/api/jobs", lambda r: r.fulfill(json={"jobs": [job], "movimientos": []}))
         self.addCleanup(pg.unroute_all, behavior="ignoreErrors")
         self.abrir(pg, rel)
-        pg.wait_for_function("document.querySelector('#aJob').innerText.includes('Transcribiendo')", timeout=15000)
+        pg.wait_for_function("document.querySelector('#aJob')?.innerText.includes('Transcribiendo')", timeout=15000)
 
         def acabar():
             con_texto(base)
@@ -72,6 +72,17 @@ class AlTerminarDeTranscribirTests(UsuariosBase):
         self.assertEqual(pg.evaluate(VISTA), {"marcada": "notes", "tx": False, "notas": True})
         acabar()
         self.captura(pg, "transcrito")
+        self.assertEqual(pg.evaluate(VISTA), {"marcada": "tx", "tx": True, "notas": False})
+        self.sin_errores()
+
+    def test_grabacion_recien_parada_sin_texto_todavia(self):
+        """Primera grabación: al parar aún se carga el modelo. No se salta a las notas vacías."""
+        pg = self.pagina(1280, 800)
+        acabar = self.transcribiendo(pg, 3, live=True, recording=False, recorded=84.0, transcribed=0.0, rev=0)
+        self.assertEqual(pg.evaluate(VISTA), {"marcada": "tx", "tx": True, "notas": False})
+        self.assertIn("El texto aparecerá aquí", pg.inner_text("#aTx"))
+        self.captura(pg, "recien_parada")
+        acabar()
         self.assertEqual(pg.evaluate(VISTA), {"marcada": "tx", "tx": True, "notas": False})
         self.sin_errores()
 

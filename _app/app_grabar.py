@@ -822,7 +822,7 @@ class Grabar:
             if not r or not r.alive():
                 raise ApiError("No hay ninguna grabación en marcha.")
             secs = r.stop()
-            self.rec = None
+            self.rec, self.rec_parada = None, (rel_of(r.path), secs)  # lo grabado, para el reloj del directo
             PILDORA.cerrar()
             # la línea del micro y el informe, antes de soltar la reserva: suelta, la cola puede moverla o renombrarla
             # y lo escrito después se quedaría en la ruta vieja

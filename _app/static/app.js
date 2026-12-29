@@ -2,7 +2,7 @@
 import {
   applyTab, closePop, closeSlash, curAudio, favHtml, fIcon, fillTagList, flushNotes, iconOf, isFav, loadVocab,
   onSummaryJobs, openPalette, openVocabEditor, pageTitle, propsHtml, pushRecent, renderMeetChip, renderSideNav,
-  repintarTabs, tblProyTxt, titleOf, titleRowHtml, viewCalendar, viewTable, vocabCaben, vocabFit, wsSelect,
+  repintarTabs, tblProyTxt, titleOf, titleRowHtml, txEspera, viewCalendar, viewTable, vocabCaben, vocabFit, wsSelect,
 } from './notas.js';
 import {
   bindVocesSettings, loadSpeakers, onVoicesJobs, renderVoicesBar, spkChip, spkLabel, spkPopCerrar, vocesFieldsetHtml,
@@ -1515,7 +1515,7 @@ function renderTxSection() {
     sec.innerHTML = S.viewMode === 'live'
       ? `<div class="card empty tx-empty">${lj ? `<div class="typing"><i></i><i></i><i></i></div>${txEscuchando(lj)}`
         : '<div>La transcripción en directo está parada.</div>'}</div>`
-      : `<div class="card empty tx-empty">${I.text}<div>Aún no hay transcripción.</div></div>`;
+      : `<div class="card empty tx-empty">${I.text}<div data-tx-espera>${a ? txEspera(a) : 'Aún no hay transcripción.'}</div></div>`;
     return;
   }
   const words = sum(tx.segs, s => s.text.split(/\s+/).length);
@@ -2855,7 +2855,7 @@ function openSettings(opts) {
       <label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" id="xVocab"> Incluir mis listas de vocabulario <span class="muted" style="font-weight:400">· suelen llevar nombres de personas y empresas: solo para gente del mismo proyecto</span></label>
       <div class="row" style="margin-top:8px"><button class="btn sm" id="xExport" type="button">Crear instalador para otra persona</button><span id="xRes" class="muted" style="font-size:12.5px"></span></div>
       <div class="help">Crea en el escritorio <b>${esc(APP_NAME)} - instalador.zip</b>${mac ? ', con la app completa para alguien que use Windows' : ' con la app completa y un INSTALAR.bat'}. No lleva tus grabaciones, notas, ajustes ni tu API key: la otra persona conecta su propio proveedor. Compártelo por un enlace de OneDrive o Teams (el correo suele bloquear los .zip con .bat).<br>
-        ${mac ? '<b>Si usa Mac</b>, el zip no le vale: mándale <span class="usr">github.com/bastegman/tenca/releases</span>, donde está la línea para instalarla.<br>' : ''}
+        ${mac ? '<b>Si usa Mac</b>, el zip no le vale: mándale <span class="usr">' + esc((ac.repo || '').replace(/^https?:\/\//, '')) + '/releases</span>, donde está la línea para instalarla.<br>' : ''}
         <b>Para actualizar a alguien que ya ${mac ? 'la tiene en Windows' : 'lo tiene'}</b>: mándale el zip nuevo y que ${mac ? 'abra el instalador que lleva dentro' : 'ejecute su INSTALAR.bat'}. El instalador cierra la versión abierta y actualiza la que ya tenía, en su carpeta de siempre (con sus grabaciones).</div>
     </fieldset>
     <div class="help" style="margin-top:16px"><b>Atajos:</b> Ctrl+Alt+R empezar/parar grabación (${mac ? `con la ventana de ${esc(APP_NAME)} delante` : 'desde cualquier programa'}) · Espacio reproducir/pausa · ← → 5 s · Shift + ← → 15 s · [ ] velocidad · Ctrl K buscar en todas las transcripciones · Ctrl P ir a una reunión · Ctrl F buscar en la transcripción</div>

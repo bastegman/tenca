@@ -494,13 +494,17 @@ class Reuniones:
         """El directo solo mira cuánto se ha grabado entre un trozo y otro. Mientras carga el modelo (la primera vez,
         minutos) su reloj se quedaba quieto y, ya parada la grabación, seguía «EN VIVO» y «Al día». De lo que graba la
         propia app lo sabe la grabadora."""
-        r = getattr(self, "rec", None)
+        r, parada = getattr(self, "rec", None), getattr(self, "rec_parada", None)
         if r and r.path:
-            rel, t = rel_of(r.path), (r.status or {}).get("t") or 0
-            for j in jobs:
-                if j.get("live") and j["path"] == rel and j["status"] == "running":
-                    j["recording"] = j["recording"] and bool(r.alive())
-                    j["recorded"] = max(j["recorded"], round(t, 1))
+            rel, t, viva = rel_of(r.path), (r.status or {}).get("t") or 0, bool(r.alive())
+        elif parada:  # al parar, la grabadora desaparece: se queda lo que grabó
+            (rel, t), viva = parada, False
+        else:
+            return jobs
+        for j in jobs:
+            if j.get("live") and j["path"] == rel and j["status"] == "running":
+                j["recording"] = j["recording"] and viva
+                j["recorded"] = max(j["recorded"], round(t, 1))
         return jobs
 
     def jobs_list(self, q):
