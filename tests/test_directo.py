@@ -784,9 +784,12 @@ class FrasesDelTrozoTests(unittest.TestCase):
 
     def test_una_frase_repetida_por_alguien_se_queda(self):
         for nuevas in (["Lo apunto yo."] + self.NUEVAS, self.NUEVAS + ["Lo apunto yo."],
-                       ["Primera nueva.", "Vamos con el presupuesto.", "Lo apunto yo.", "Segunda nueva."]):
+                       ["Primera nueva.", "Vamos con el presupuesto.", "Lo apunto yo.", "Segunda nueva."],
+                       # dicha despacio, con una pausa dentro
+                       [(0.0, 1.5, "Primera nueva."), (3.0, 7.5, "Lo apunto yo."), (8.0, 9.5, "Segunda nueva.")]):
             with self.subTest(nuevas=nuevas):
-                self.assertEqual(self.directo(self.ANTES, nuevas), self.ANTES + nuevas)
+                quedan = [x if isinstance(x, str) else x[2] for x in nuevas]
+                self.assertEqual(self.directo(self.ANTES, nuevas), self.ANTES + quedan)
 
     def test_el_contexto_leido_de_vuelta_no_entra(self):
         # lo que escribe medium de verdad con ese contexto (29/12/2026): en silencio o con música, en bucle cada 3 s;
@@ -804,9 +807,17 @@ class FrasesDelTrozoTests(unittest.TestCase):
                  ["Primera nueva."]),
                 ("una frase larga, tal cual", [larga, "Lo apunto yo.", "Vale, sigue."],
                  ["Primera nueva.", larga, "Segunda nueva."], ["Primera nueva.", "Segunda nueva."]),
-                ("dos frases en un segmento", self.ANTES, [(0.0, 20.0, "Lo apunto yo. " + eco)], [])):
+                ("dos frases en un segmento", self.ANTES, [(0.0, 20.0, "Lo apunto yo. " + eco)], []),
+                ("todo, frase a frase", self.ANTES, self.ANTES + self.NUEVAS, self.NUEVAS),
+                ("las dos últimas, alternadas", self.ANTES, self.ANTES[1:] * 3 + ["Primera nueva."],
+                 ["Primera nueva."])):
             with self.subTest(nombre):
                 self.assertEqual(self.directo(antes, nuevas), antes + quedan)
+
+    def test_un_contexto_que_no_cupo_no_rompe_el_filtro_del_prompt(self):
+        estilo = engines.STYLE_PROMPT["es"]
+        self.assertEqual(engines._sin_contexto(estilo, "x" * 390 + "."), (estilo, ""))
+        self.assertEqual(engines._sin_contexto(estilo + " Vale.", "Vale."), (estilo + " ", "Vale."))
 
     def test_en_la_nube_igual(self):
         cloud = engines.CloudEngine.__new__(engines.CloudEngine)

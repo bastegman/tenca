@@ -414,9 +414,12 @@ def terminos_del_prompt(prompt, vocab):
 def _sin_contexto(prompt, context):
     """(prompt sin lo ultimo que se dijo, eso ultimo tal como iba en el prompt). build_prompt lo pone al final y puede
     recortarlo por delante."""
-    prompt, ctx = prompt or "", " ".join((context or "").split())
+    prompt = prompt or ""
+    ctx = todo = " ".join((context or "").split())
     while ctx and not prompt.endswith(ctx):
         ctx = ctx[1:]
+    if ctx != todo and len(ctx) < 8:  # no iba: solo coinciden las ultimas letras
+        return prompt, ""
     return (prompt[:-len(ctx)], ctx) if ctx else (prompt, "")
 
 
@@ -432,11 +435,26 @@ def _ecos_del_contexto(textos, segs, ctx, previo):
     """Los indices de los segmentos que son lo ultimo dicho leido de vuelta y no alguien que lo repite. La misma frase
     dicha otra vez («Lo apunto yo») es de verdad y se queda. Medido con medium sobre silencio, ruido, musica y tecleo
     (29/12/2026): el eco sale pegado al trozo anterior, en bucle (la misma frase cada 3 s) o como una sola frase corta
-    que «dura» el bloque entero de 20 s; no_speech_prob no lo distingue. Una frase larga repetida letra por letra se
-    toma por eco: ya esta en el texto."""
-    dichas = {_lisa(f) for f in _frases(ctx)}
+    que «dura» el bloque entero (de 9 a 20 s); no_speech_prob no lo distingue. Una frase larga repetida letra por letra
+    se toma por eco: ya esta en el texto. Y varias seguidas al empezar el trozo, en el mismo orden y hasta la ultima
+    dicha, tambien: nadie repite asi una conversacion."""
+    orden = [_lisa(f) for f in _frases(ctx)]
+    dichas = set(orden)
     lisas = [_lisa(t) for t in textos]
     out = set()
+    i = fin = 0
+    while i < len(textos):
+        juntas = []
+        for j in range(i, len(textos)):
+            juntas += [_lisa(f) for f in _frases(textos[j])]
+            if len(juntas) > len(orden):
+                break
+            if len(juntas) > 1 and sum(map(len, juntas)) > 20 and orden[-len(juntas):] == juntas:
+                fin = j + 1
+        if fin <= i:
+            break
+        out.update(range(i, fin))
+        i = fin
     for i, t in enumerate(textos):
         if len(t) <= 8 or not all(_lisa(f) in dichas for f in _frases(t)):
             continue
@@ -446,7 +464,7 @@ def _ecos_del_contexto(textos, segs, ctx, previo):
         while b + 1 < len(lisas) and lisas[b + 1] == lisas[i]:
             b += 1
         pegada = a == 0 and lisas[i] == _lisa(previo)
-        if pegada or b - a >= 2 or len(t) >= 60 or segs[i][1] - segs[i][0] > 2 + len(t) / 8:
+        if pegada or b - a >= 2 or len(t) >= 60 or segs[i][1] - segs[i][0] > 4 + len(t) / 8:
             out.add(i)
     return out
 
