@@ -422,7 +422,7 @@ El detalle de cada pantalla. `LEEME.txt`, el que va en el zip, cabe en una panta
   el eco de los altavoces) o de tu voz guardada. Si se equivoca, escribe el nombre de quien era o
   pulsa «No soy yo»; si eres tú y no sale, «Soy yo» (tu persona se llama «Yo» hasta que le
   cambies el nombre en Ajustes › Voces). También «Es…» / «Fusionar con…» (dos etiquetas eran la
-  misma persona), «No es esta persona» y «Olvidar persona». «Volver a identificar» conserva lo
+  misma persona), «Quitar este nombre en toda la reunión» (con «Deshacer») y «Olvidar persona». «Volver a identificar» conserva lo
   que ya hayas corregido a mano. Si en Ajustes › Voces tu fila lleva ⚠, puede guardar la voz de
   otra persona: pulsa «Olvidar» en ella y vuelve a marcarte con «Soy yo» y «Recordar».
 - El resumen con IA usa esos nombres (responsables y participantes), «Copiar texto» copia la

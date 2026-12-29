@@ -3,7 +3,7 @@
 // orden de arranque: este fichero se evalúa justo después de notas.js (la cadena, en main.js)
 import { closePop, curAudio, loadSummary } from './notas.js';
 import {
-  $, $$, api, APP_NAME, ask, audio, enc, esc, fold, I, isActive, isLive, jobFor, loadAudio, main, pollJobs,
+  $, $$, api, APP_NAME, ask, audio, enc, esc, fold, I, isActive, isLive, jobFor, loadAudio, main, openSettings, pollJobs,
   renderTxBody, S, toast, txtPlat, whoFor,
 } from './app.js';
 
@@ -64,6 +64,10 @@ function renderVoicesBar(a) {
   } else if (on && (a.txt || a.srt) && !a.recording && !jobFor(a.path)) {
     html = `${last && last.status === 'error' ? `<span class="vz-st err">No se pudieron identificar las voces: ${esc(last.aviso?.frase || last.error || '')}</span>` : '<span class="muted">' + I.voice + 'Quién habla: aún sin identificar</span>'}
       <span class="sp"></span><button class="btn sm" data-act="voz-identify">${I.voice}Identificar voces</button>`;
+  } else if (!on && (a.txt || a.srt) && !a.sin_audio && !a.recording && !jobFor(a.path)) {
+    // apagado en Ajustes: nada en la reunión decía que se puede, y no se encontraba
+    html = `<span class="muted">${I.voice}¿Quién dice cada frase? Se puede separar por voces y ponerles nombre.</span>
+      <span class="sp"></span><button class="btn sm" type="button" data-act="voz-activar">Decir quién habla</button>`;
   }
   // con el bloque abierto y algo escrito en él, no se repinta (los trabajos refrescan la barra cada pocos segundos)
   // si es la misma identificación (mismo `creado`) y sin trabajo de voces, no se repinta con algo escrito; si las voces
@@ -424,7 +428,7 @@ function openSpeakerPop(h, anchor) {
       <button class="btn sm${i.usuario && !i.provisional ? ' on' : ''}" data-sa="me" title="Este hablante soy yo${s.usuario ? '' : ' (se crea tu persona para reconocerte también en reuniones presenciales)'}">${i.usuario && !i.provisional ? '✓ Soy yo' : 'Soy yo'}</button>
       <select id="spMerge" class="sm" title="${merge ? 'Si esta persona y otra ya guardada son la misma' : 'Este hablante es una persona ya guardada'}"><option value="">${merge ? 'Fusionar con…' : 'Es…'}</option>${personasOptsHtml(personas, s.proyecto, { sin: [i.persona], yo: merge ? null : personas.find(p => p.es_usuario && p.id !== i.persona) })}</select>
       ${Object.keys(s.hablantes || {}).length > 1 ? `<select id="spJoin" class="sm" title="La app ha partido esta voz en dos hablantes: se juntan en uno"><option value="">Es el mismo que…</option>${spkJoinOptions(s.hablantes, h, spkLabel).map(o => `<option value="${esc(o.h)}">${esc(o.text)}</option>`).join('')}</select>` : ''}
-      ${i.persona || i.usuario ? `<button class="btn sm" data-sa="notme">${i.usuario ? 'No soy yo' : 'No es esta persona'}</button>` : ''}
+      ${i.persona || i.usuario ? `<button class="btn sm" data-sa="notme">${i.usuario ? 'No soy yo, en toda la reunión' : 'Quitar este nombre en toda la reunión'}</button>` : ''}
       ${other ? '<button class="btn sm ghost danger" data-sa="forget" title="Borra su nombre y sus huellas de este PC">Olvidar persona</button>' : ''}
     </div>
     <div class="sp-estado hidden" role="status" aria-live="polite"></div>`;
@@ -501,7 +505,9 @@ function openSpeakerPop(h, anchor) {
       } else if (act === 'notme') {
         ocupado(b, 'Guardando…');
         await api('/api/voces/reasignar', { path: a.path, h, persona: null, creado: s.creado });
-        await refresh(i.usuario ? 'Ya no sale como «Tú»: vuelve a ser una persona sin nombre en esta reunión' : 'Desasignado: vuelve a ser una persona sin nombre en esta reunión');
+        const nombre = spkLabel(h);
+        await refresh(i.usuario ? 'Ya no sale como «Tú»: vuelve a ser una persona sin nombre en esta reunión' : '');
+        if (!i.usuario) avisoNombreQuitado(a, h, nombre, s.creado);
       } else if (act === 'forget') {
         if (!confirm(txtPlat(`¿Olvidar a «${cur.nombre}»? Se borran su nombre y sus huellas de voz de este PC. Las reuniones pasadas lo mostrarán como «Persona N».`))) return;
         ocupado(b, 'Olvidando…');
@@ -511,6 +517,19 @@ function openSpeakerPop(h, anchor) {
     });
   });
   $('#spName', pop).focus();
+}
+
+/* quitar un nombre cambia todas sus frases en la reunión, no solo la que se pulsó: se dice y se puede deshacer */
+function avisoNombreQuitado(a, h, nombre, creado) {
+  const t = toast(`<b>${esc(nombre)}</b> ya no sale en ninguna frase de esta reunión <button class="btn sm" type="button" data-voz-deshacer>Deshacer</button>`, '', undefined, true);
+  setTimeout(() => t.remove(), 20000);
+  $('[data-voz-deshacer]', t).onclick = async () => {
+    try {
+      await api('/api/voces/reasignar', { path: a.path, h, creado, deshacer: true });
+      if (curAudio()?.path === a.path) { S.spk = null; await loadSpeakers(a); resumenAlDia(a); }
+      toast(`<b>${esc(nombre)}</b> vuelve a salir en sus frases`);
+    } catch (err) { toast(esc(err.message), 'err'); }
+  };
 }
 
 main.addEventListener('click', async e => {
@@ -528,7 +547,8 @@ main.addEventListener('click', async e => {
   if (!act || !main.contains(act)) return;
   const a = curAudio();
   if (!a) return;
-  if (act.dataset.act === 'voz-identify') {
+  if (act.dataset.act === 'voz-activar') openSettings({ sec: 'voces' });
+  else if (act.dataset.act === 'voz-identify') {
     try { await api('/api/voces/identificar', { path: a.path }); toast('🗣 Identificando voces en segundo plano (unos 2 s por minuto de reunión)…'); pollJobs(true); }
     catch (err) { toast(esc(err.message), 'err'); }
   } else if (act.dataset.act === 'voz-export') {

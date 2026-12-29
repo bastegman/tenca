@@ -864,19 +864,52 @@ class Voces:
         return {"personas": v.public()}
 
     def voices_reassign(self, b):
-        """Este hablante es otra persona ya guardada (o nadie: «No es esta persona» / «No soy yo»)."""
+        """Este hablante es otra persona ya guardada (o nadie: «Quitar este nombre en toda la reunión» / «No soy yo»).
+        deshacer: true devuelve el nombre recién quitado, tal como estaba."""
         pid, h = b.get("persona") or None, b.get("h")
         v = self.jobs.voices
+        if b.get("deshacer"):
+            return self._voz_devolver(b, h)
         if pid and not v.find(pid):
             raise ApiError("Esa persona ya no existe.")
         uid = (v.user() or {}).get("id")
         with self._voices_lock():  # si la reunion se esta moviendo de carpeta, espera y lee la de la ruta nueva
             abs_path = safe(alias_of(b.get("path")), "reunion")
             before = (self._speaker_check(abs_path, h, b.get("creado"))["hablantes"][h]).get("persona")
-        abs_path, out = self._speaker_update(abs_path, h, lambda info, d: voices.assign(d, h, pid, uid),
+        antes = {}
+
+        def poner(info, d):
+            antes.update(info=dict(info), tu={k: d[k] for k in ("tu", "tu_dudoso") if k in d})
+            voices.assign(d, h, pid, uid)
+            antes.update(quedo=dict(info), creado=d.get("creado"))
+        abs_path, out = self._speaker_update(abs_path, h, poner,
                                              b.get("creado"), then=lambda p: self.speakers_get({"path": rel_of(p)}))
+        self.__dict__["_voz_quitada"] = (rel_of(abs_path), h, antes) if not pid else None
         # fuera del candado (puede calcular una huella en un subproceso), con la ruta de ahora
         self._not_the_user(alias_of(rel_of(abs_path)), h, before, pid)
+        return out
+
+    def _voz_devolver(self, b, h):
+        """«Deshacer» tras quitar un nombre: vuelve lo que se sabía de ese hablante. Solo lo último que se quitó y si
+        nadie lo ha cambiado después."""
+        quitada = self.__dict__.get("_voz_quitada")
+        ya_no = "Ya no se puede deshacer: vuelve a poner el nombre tú."
+        if not quitada or quitada[1] != h or alias_of(quitada[0]) != alias_of(b.get("path")):
+            raise ApiError(ya_no)
+        antes = quitada[2]
+        pid = antes["info"].get("persona")
+
+        def devolver(info, d):
+            if info != antes["quedo"] or d.get("creado") != antes["creado"] or (pid and not self.jobs.voices.find(pid)):
+                raise ApiError(ya_no)
+            info.clear()
+            info.update(antes["info"])
+            for k in ("tu", "tu_dudoso"):
+                d.pop(k, None)
+            d.update(antes["tu"])
+        _, out = self._speaker_update(safe(alias_of(b.get("path")), "reunion"), h, devolver, b.get("creado"),
+                                      then=lambda p: self.speakers_get({"path": rel_of(p)}))
+        self.__dict__["_voz_quitada"] = None
         return out
 
     def speakers_join(self, b):

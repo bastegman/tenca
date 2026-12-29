@@ -137,6 +137,35 @@ class NombrarAlHablanteTuTests(Reunion):
         self.assertEqual((r["hablantes"]["h2"]["label"], r["hablantes"]["h2"]["usuario"]), ("Persona 2", False))
         self.assertEqual(self.v.find(yo)["nombre"], "Diego")
 
+    def test_deshacer_quitar_un_nombre(self):
+        """«Quitar este nombre en toda la reunión» afecta a todas sus frases: «Deshacer» lo deja tal como estaba."""
+        self.usuario()
+        ana, luis = self.v.create("Ana")["id"], self.v.create("Luis")["id"]
+        self.identificar()
+        pide = {"path": "r.wav", "h": "h1", "persona": None}
+        self.app.voices_reassign({"path": "r.wav", "h": "h1", "persona": ana})
+        antes = self.leer()
+        self.assertEqual(self.app.voices_reassign(pide)["hablantes"]["h1"]["label"], "Persona 1")
+        for otro in ({"h": "h3"}, {"path": "otra.wav"}):
+            with self.assertRaises(server.ApiError):
+                self.app.voices_reassign(dict(pide, deshacer=True, **otro))
+        r = self.app.voices_reassign(dict(pide, deshacer=True))
+        self.assertEqual(r["hablantes"]["h1"]["label"], "Ana")
+        self.assertEqual(self.leer(), antes)
+        with self.assertRaises(server.ApiError):  # solo una vez
+            self.app.voices_reassign(dict(pide, deshacer=True))
+        # si entretanto se le puso otro nombre, o se olvidó a la persona, no se pisa nada
+        self.app.voices_reassign(pide)
+        self.app.voices_person({"path": "r.wav", "h": "h1", "nombre": "Luis"})
+        with self.assertRaises(server.ApiError):
+            self.app.voices_reassign(dict(pide, deshacer=True))
+        self.assertEqual(self.leer()["hablantes"]["h1"]["persona"], luis)
+        self.app.voices_reassign(pide)
+        self.app.voices_forget({"id": luis})
+        with self.assertRaises(server.ApiError):
+            self.app.voices_reassign(dict(pide, deshacer=True))
+        self.assertIsNone(self.leer()["hablantes"]["h1"]["persona"])
+
     def test_fusionar_desde_tu_no_hace_usuario_a_otra_persona(self):
         """«Fusionar con… Ana» en la etiqueta «Tú» fundia la persona del usuario DENTRO de Ana: Ana pasaba a ser
         «usuario» y se quedaba con sus huellas."""

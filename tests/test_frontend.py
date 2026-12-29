@@ -95,8 +95,8 @@ console.log(J(paragraphs(segs)), J(paragraphs(segs, ['h1', 'h1', 'h2', 'h2'])),
         js, app = read("voces.js"), read("app.js")
         self.assertIn("voces.js", orden_de_arranque())  # (main.js: antes, un <script> en index.html)
         self.assertIn("Tengo el consentimiento de esta persona para guardar su huella de voz en este PC", js)
-        for s in ("Soy yo", "Recordar en próximas reuniones", "Fusionar con…", "No es esta persona", "Olvidar persona",
-                  "Identificar voces", "Olvidar todas", "/api/voces/activar", "/api/hablantes"):
+        for s in ("Soy yo", "Recordar en próximas reuniones", "Fusionar con…", "Quitar este nombre en toda la reunión",
+                  "Olvidar persona", "Identificar voces", "Olvidar todas", "/api/voces/activar", "/api/hablantes"):
             self.assertIn(s, js, s)
         for s in ("vocesFieldsetHtml()", "bindVocesSettings(d)", "onVoicesJobs(prev)", "loadSpeakers(a)", 'id="aVoz"'):
             self.assertIn(s, app, s)
