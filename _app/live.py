@@ -382,7 +382,7 @@ def dedupe_overlap(segs, until, eps=0.05):
 def stitch(prev, new, dedupe_until, language):
     """Cose el trozo nuevo con el anterior: dedupe por tiempos (solape) + el filtro de ecos de siempre."""
     new = dedupe_overlap(new, dedupe_until)
-    return engines.clean_segments(prev + new, None, language)[len(prev):]
+    return engines.clean_segments(new, None, language, prev=prev)
 
 
 PHASES = ("prep", "wait", "net", "infer", "paint")  # por trozo: preparacion, espera por cupo, red, inferencia, pintado
@@ -839,7 +839,9 @@ def run(job, path, opts, write, log):
         lang = res["language"]
         st["oido"] = [(str(x[0]), x[1], voice) for x in (res.get("oido") or []) if x and x[0]]
         out = [(a + offset, b + offset, t) for a, b, t in res["segments"]]
-        return engines.clean_segments(prev + out, res.get("prompt"), lang, vocab=vocab)[len(prev):]
+        # prev, aparte: con ella delante de las nuevas y quitando despues una, si el filtro ya la habia quitado (iba en
+        # el contexto) se perdia la primera frase nueva del trozo
+        return engines.clean_segments(out, res.get("prompt"), lang, vocab=vocab, context=context, prev=prev)
 
     st["caught_up"] = False
     paused_logged = False

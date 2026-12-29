@@ -411,19 +411,67 @@ def terminos_del_prompt(prompt, vocab):
     return ", ".join([t for t in lista if dentro(t)] + nombres), ", ".join(nombres)
 
 
-def clean_segments(segs, prompt=None, language=None, vocab=None):
+def _sin_contexto(prompt, context):
+    """(prompt sin lo ultimo que se dijo, eso ultimo tal como iba en el prompt). build_prompt lo pone al final y puede
+    recortarlo por delante."""
+    prompt, ctx = prompt or "", " ".join((context or "").split())
+    while ctx and not prompt.endswith(ctx):
+        ctx = ctx[1:]
+    return (prompt[:-len(ctx)], ctx) if ctx else (prompt, "")
+
+
+def _frases(text):
+    return [s.strip() for s in re.split(r"(?<=[.?!])\s+", text or "") if s.strip()]
+
+
+def _lisa(frase):
+    return frase.strip(" .,;:…!?¡¿").lower()
+
+
+def _ecos_del_contexto(textos, segs, ctx, previo):
+    """Los indices de los segmentos que son lo ultimo dicho leido de vuelta y no alguien que lo repite. La misma frase
+    dicha otra vez («Lo apunto yo») es de verdad y se queda. Medido con medium sobre silencio, ruido, musica y tecleo
+    (29/12/2026): el eco sale pegado al trozo anterior, en bucle (la misma frase cada 3 s) o como una sola frase corta
+    que «dura» el bloque entero de 20 s; no_speech_prob no lo distingue. Una frase larga repetida letra por letra se
+    toma por eco: ya esta en el texto."""
+    dichas = {_lisa(f) for f in _frases(ctx)}
+    lisas = [_lisa(t) for t in textos]
+    out = set()
+    for i, t in enumerate(textos):
+        if len(t) <= 8 or not all(_lisa(f) in dichas for f in _frases(t)):
+            continue
+        a = b = i
+        while a and lisas[a - 1] == lisas[i]:
+            a -= 1
+        while b + 1 < len(lisas) and lisas[b + 1] == lisas[i]:
+            b += 1
+        pegada = a == 0 and lisas[i] == _lisa(previo)
+        if pegada or b - a >= 2 or len(t) >= 60 or segs[i][1] - segs[i][0] > 2 + len(t) / 8:
+            out.add(i)
+    return out
+
+
+def clean_segments(segs, prompt=None, language=None, vocab=None, context=None, prev=()):
     """Quita lo que no es voz: frases de subtitulos, el prompt leido de vuelta, texto en otro alfabeto y repeticiones.
     vocab: el vocabulario con los nombres de la reunion que se paso al motor (con_nombres); con el, tambien las
-    lecturas deformadas de esos terminos y nombres, y esos nombres puestos como etiqueta de hablante (eco_prompt)."""
-    echo = {s.strip().lower() for s in re.split(r"(?<=[.?!])\s+", prompt or "") if len(s.strip()) > 8}
+    lecturas deformadas de esos terminos y nombres, y esos nombres puestos como etiqueta de hablante (eco_prompt).
+    En directo, context: lo ultimo que se dijo, si iba en el prompt (_ecos_del_contexto); prev: los segmentos del trozo
+    anterior, para no repetir su ultima frase. Solo se devuelven los de segs."""
+    prompt, ctx = _sin_contexto(prompt, context)
+    echo = {s.lower() for s in _frases(prompt) if len(s) > 8}
     terms = {t.lower() for t in split_terms(prompt)} if (prompt or "").count(",") >= 4 else set()
     lista, nombres = terminos_del_prompt(prompt, vocab) if vocab else ("", "")
+    textos = [(t or "").strip() for _, _, t in segs]
+    if nombres:
+        textos = [eco_prompt.sin_etiqueta(t, nombres).strip() for t in textos]
+    previo = (prev[-1][2] or "").strip() if prev else ""
+    leidos = _ecos_del_contexto(textos, segs, ctx, previo) if ctx else ()
     out = []
-    for start, end, text in segs:
-        text = (text or "").strip()
-        if nombres:
-            text = eco_prompt.sin_etiqueta(text, nombres).strip()
+    for i, (start, end, _) in enumerate(segs):
+        text = textos[i]
         low = text.lower()
+        if i in leidos:
+            continue
         if not text or (len(text) < 100 and HALLUCINATION.search(text)) or low in echo or eco_prompt.es_credito(text):
             continue
         if lista and eco_prompt.es_eco(text, lista):
@@ -432,7 +480,7 @@ def clean_segments(segs, prompt=None, language=None, vocab=None):
             continue
         if (language in LATIN or language is None) and CJK.search(text):
             continue
-        if out and len(text) < 60 and low == out[-1][2].lower():  # "I'm sorry" x7
+        if len(text) < 60 and low == (out[-1][2] if out else previo).lower():  # "I'm sorry" x7
             continue
         out.append((float(start), float(end), text))
     return out
@@ -2197,9 +2245,9 @@ class CloudEngine:
                 os.remove(f)
             except OSError:
                 pass
-        # con el contexto en el filtro de ecos: si Whisper repite la frase anterior, se quita
+        # con el contexto en el filtro de ecos: si Whisper lee de vuelta lo ultimo dicho, se quita
         full = self.prompt_for(language, prompt, context, about)[1]
-        return clean_segments(parse_verbose(res, 0.0, secs), full, vocab=prompt), res.get("language")
+        return clean_segments(parse_verbose(res, 0.0, secs), full, vocab=prompt, context=context), res.get("language")
 
     def test(self, cfg):
         """Manda 1 s de silencio con CADA clave (la principal y las adicionales de este proveedor) para comprobar que

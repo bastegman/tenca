@@ -730,6 +730,105 @@ class RunDirectoTests(unittest.TestCase):
         self.assertEqual(job.directo["translation_n"], len(job.translation))
 
 
+class GuionWorker(FakeWorker):
+    """Whisper de mentira que dice lo del guion: una lista de frases (o de (inicio, fin, frase)) por ventana. Devuelve
+    el prompt de verdad, con el contexto, como worker.py."""
+
+    def __init__(self, rec, guion):
+        super().__init__(rec)
+        self.guion = guion
+
+    def request(self, req, audio=None, **kw):
+        super().request(req, audio, **kw)
+        k = len(self.calls) - 1
+        frases = self.guion[k] if k < len(self.guion) else []
+        prompt = engines.build_prompt(engines.style_for("es"), req.get("prompt"), context=req.get("context"),
+                                      about=req.get("about"))[0]
+        return {"language": "es", "prompt": prompt,
+                "segments": [f if isinstance(f, tuple) else (2.0 * i, 2.0 * i + 1.8, f) for i, f in enumerate(frases)]}
+
+
+class FrasesDelTrozoTests(unittest.TestCase):
+    """Directo en local: cada trozo lleva en el prompt lo último que se dijo. Lo nuevo se queda entero y el contexto
+    leído de vuelta (lo que Whisper escribe sin voz) no entra."""
+    ANTES = ["Vamos con el presupuesto.", "Lo apunto yo.", "El proveedor entrega el lunes."]
+    NUEVAS = ["Primera nueva.", "Segunda nueva.", "Tercera nueva."]
+
+    def directo(self, *guion):
+        """Las frases que quedan de una grabación de 23 s por trozo, con ese guion."""
+        tmp = tempfile.mkdtemp(prefix="notas-run-")
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        path = os.path.join(tmp, "reunion.wav")
+        rec = FakeRecorder(path, synth([(23.0 * k + 0.2, 23.0 * k + 22.0) for k in range(len(guion))],
+                                       23.0 * len(guion)))
+        worker = GuionWorker(rec, guion)
+        opts = {"preset": "medium", "language": "es", "prompt": None, "threads": 1, "worker": worker, "cloud": None,
+                "cloud_cfg": {}, "tmp_dir": tmp, "resume": [], "summarizer": None}
+        with mock.patch.object(live, "time", types.SimpleNamespace(time=rec.time, sleep=rec.sleep)), \
+                mock.patch.object(live, "speech", energy_vad):
+            rec.sleep(0.6)
+            segs, _ = live.run(DirectoJob(preset="medium"), path, opts, lambda s: None, lambda m: None)
+        self.assertEqual(len(worker.calls), len(guion))
+        return [t for _, _, t in segs]
+
+    def test_no_se_pierde_la_primera_frase_del_trozo(self):
+        for ultima in ("El proveedor entrega el lunes.", "Muy bien. El proveedor entrega el lunes.", "Vale.",
+                       "y el proveedor entrega el lunes"):
+            with self.subTest(ultima=ultima):
+                antes = self.ANTES[:2] + [ultima]
+                self.assertEqual(self.directo(antes, self.NUEVAS), antes + self.NUEVAS)
+
+    def test_ni_a_lo_largo_de_varios_trozos(self):
+        guion = [[f"Trozo {k}, frase {i}." for i in range(3)] for k in range(5)]
+        self.assertEqual(self.directo(*guion), [f for g in guion for f in g])
+
+    def test_una_frase_repetida_por_alguien_se_queda(self):
+        for nuevas in (["Lo apunto yo."] + self.NUEVAS, self.NUEVAS + ["Lo apunto yo."],
+                       ["Primera nueva.", "Vamos con el presupuesto.", "Lo apunto yo.", "Segunda nueva."]):
+            with self.subTest(nuevas=nuevas):
+                self.assertEqual(self.directo(self.ANTES, nuevas), self.ANTES + nuevas)
+
+    def test_el_contexto_leido_de_vuelta_no_entra(self):
+        # lo que escribe medium de verdad con ese contexto (29/12/2026): en silencio o con música, en bucle cada 3 s;
+        # con ruido o tecleo, una sola vez, y el segmento ocupa el bloque entero
+        eco, larga = self.ANTES[-1], "Y entonces nos queda cerrar lo del proveedor que entrega el lunes a primera hora."
+        bucle = [(3.0 * i, 3.0 * i + 3, eco) for i in range(9)]
+        for nombre, antes, nuevas, quedan in (
+                ("en bucle", self.ANTES, bucle, []),
+                ("una vez, el bloque entero", self.ANTES, [(0.0, 20.0, eco)], []),
+                ("pegado al trozo anterior", self.ANTES, [eco] + self.NUEVAS, self.NUEVAS),
+                ("sin el punto final", self.ANTES, [eco[:-1]] + self.NUEVAS, self.NUEVAS),
+                ("en bucle, tras lo nuevo", self.ANTES, [(0.0, 1.5, "Primera nueva.")]
+                 + [(2.0 + a, 2.0 + b, t) for a, b, t in bucle[:6]], ["Primera nueva."]),
+                ("una vez, tras lo nuevo", self.ANTES, [(0.0, 1.5, "Primera nueva."), (1.5, 20.0, eco)],
+                 ["Primera nueva."]),
+                ("una frase larga, tal cual", [larga, "Lo apunto yo.", "Vale, sigue."],
+                 ["Primera nueva.", larga, "Segunda nueva."], ["Primera nueva.", "Segunda nueva."]),
+                ("dos frases en un segmento", self.ANTES, [(0.0, 20.0, "Lo apunto yo. " + eco)], [])):
+            with self.subTest(nombre):
+                self.assertEqual(self.directo(antes, nuevas), antes + quedan)
+
+    def test_en_la_nube_igual(self):
+        cloud = engines.CloudEngine.__new__(engines.CloudEngine)
+        antes = " ".join(self.ANTES)
+
+        def oir(*frases):
+            res = {"language": "spanish", "segments": [{"start": a, "end": b, "text": t} for a, b, t in frases]}
+            with mock.patch.object(engines, "write_wav16"), \
+                    mock.patch.object(engines.CloudEngine, "_post", return_value=res):
+                out, _ = cloud.transcribe_array({}, np.zeros(SR), "es", None, tempfile.gettempdir(), "x",
+                                                lambda s: None, lambda: False, context=antes)
+            return [t for _, _, t in live.stitch([(0, 1, self.ANTES[-1])], out, None, "es")]
+        self.assertEqual(oir((0, 1.2, "Lo apunto yo."), (2, 3, "Primera nueva.")), ["Lo apunto yo.", "Primera nueva."])
+        self.assertEqual(oir((0, 1.8, self.ANTES[-1]), (2, 3, "Primera nueva.")), ["Primera nueva."])
+        self.assertEqual(oir((0, 9.0, "Lo apunto yo.")), [])
+
+    def test_stitch_no_pierde_la_primera_si_la_anterior_ya_no_pasaria_el_filtro(self):
+        # cambio de idioma: la última del trozo anterior estaba en otro alfabeto
+        self.assertEqual(live.stitch([(0, 1, "日本語です")], [(2, 3, "Primera nueva.")], None, "es"),
+                         [(2, 3, "Primera nueva.")])
+
+
 class PublicStateTests(unittest.TestCase):
     def test_job_public_lleva_el_estado_del_directo(self):
         job = server.Job("a.wav", "a.wav", "nube", None)
