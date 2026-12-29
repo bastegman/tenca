@@ -302,7 +302,8 @@ class InterfazEnNavegadorTests(unittest.TestCase):
         self.assertIn("se envía a Anthropic", pg.inner_text(".dialog.wz"))
         pg.click("[data-wz='sig']")
         pg.wait_for_selector(".dialog.wz h2:has-text('Conecta Claude Code')", timeout=5000)
-        self.assertIn("irm https://claude.ai/install.ps1 | iex", pg.inner_text(".dialog.wz"))
+        self.assertIn("curl -fsSL https://claude.ai/install.sh | bash" if sys.platform == "darwin"
+                      else "irm https://claude.ai/install.ps1 | iex", pg.inner_text(".dialog.wz"))
         pg.click("[data-wz='atras']")
         pg.check("input[name='wzModo'][value='local']")
         pg.click("[data-wz='sig']")

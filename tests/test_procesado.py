@@ -540,7 +540,7 @@ class InterfazProcesadoTests(unittest.TestCase):
         self.assertIn("escribe <code>claude</code>", wz)
         self.assertIn("Pro, Max, Ultra, Team, Enterprise o de Console", wz)
         self.assertIn("Login successful", wz)  # el inicio de sesión en el navegador (claude-empresa)
-        self.assertIn('data-wz="powershell">Abrir PowerShell', wz)
+        self.assertIn("""data-wz="powershell">${esMac() ? 'Abrir Terminal' : 'Abrir PowerShell'}""", wz)
         self.assertIn("localStorage.setItem('procElegido', '1')", wz)
         # en Ajustes, con la opción de Claude: el modelo y «Resumir solo al terminar», que se guardan al cambiarlos
         self.assertIn('id="agModelo"', app)
