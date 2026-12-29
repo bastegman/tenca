@@ -8,7 +8,7 @@
 import './aprender.js';
 import {
   $, $$, api, APP_NAME, ask, esc, fmtClock, go, I, liveJob, main, nfc, nodeName, pathLabel, pollJobs, pollRec,
-  refreshTree, refreshView, rootName, S, setConfig, toast,
+  preguntarVisible, refreshTree, refreshView, rootName, S, setConfig, toast, YA_VISIBLE,
 } from './app.js';
 import { curAudio, saveProps } from './notas.js';
 import { perfilSavedText } from './perfil.js';
@@ -512,7 +512,11 @@ function openDestino(btn, path) {
 async function destinoElegir(path, body) {
   closeDestino();
   try {
-    const r = await api('/api/reunion/destino', { path, ...body });
+    let r = await api('/api/reunion/destino', { path, ...body });
+    if (r.confirmar) {
+      if (!await preguntarVisible(r.confirmar)) return;
+      r = await api('/api/reunion/destino', { path, ...body, visible: true });
+    }
     if (r.pendiente) S.movs.pendientes[path] = r.pendiente; else delete S.movs.pendientes[path];
     if (r.movida || r.path !== path) await destinoSeguir(path, r.path);  // movida ya (el aviso llega con /api/jobs)
     else if (r.pendiente) toast(`Se moverá a <b>${esc(r.pendiente.display)}</b> cuando termine todo`);
@@ -555,7 +559,7 @@ function onMovimientos(m) {
     const nuevo = h.at >= S.movsDesde - 5;  // de antes de abrir esta ventana: se sigue, sin aviso
     if (h.error) { if (nuevo) toast(esc(h.error), 'err'); continue; }
     destinoSeguir(h.de, h.a);
-    if (nuevo) toast(`${I.check} Movida a <b>${esc(h.display)}</b> · <u>Abrir carpeta</u>`, '',
+    if (nuevo) toast(`${I.check} Movida a <b>${esc(h.display)}</b>${h.a_la_vista ? YA_VISIBLE : ''} · <u>Abrir carpeta</u>`, '',
       () => api('/api/reveal', { path: h.carpeta }).catch(err => toast(esc(err.message), 'err')));
   }
   if (cambio) refreshView();

@@ -18,8 +18,10 @@ from unittest import mock
 
 from support import TempTree, bare_jobs, server, srt_text, wav_bytes, FakeJob  # noqa: F401
 
+import app_carpetas  # noqa: E402
 import conservar  # noqa: E402
 import engines  # noqa: E402
+import mcp_tenca  # noqa: E402
 import plan as grabar_plan  # noqa: E402
 
 WINDOWS = sys.platform == "win32"
@@ -491,6 +493,108 @@ class ReunionExcluidaMovidaTests(Base):
         self.assertTrue(self.a.mcp_ajuste(None)["faltan"])
         self.a.move({"path": rel, "folder": ""})
         self.assertEqual([f["path"] for f in self.a.mcp_ajuste(None)["faltan"]], ["2026-12-02 Dirección"])
+
+
+class SaleDeUnaOcultaTests(Base):
+    """Sacar una reunión de una carpeta oculta a los asistentes de IA (MCP) la deja a su vista: el servidor no la mueve
+    sin que se confirme, venga de donde venga la petición (arrastrar, «Mover», «Cambiar» en pleno directo)."""
+
+    def setUp(self):
+        super().setUp()
+        for d in ("RRHH/2025", "Clientes"):
+            os.makedirs(os.path.join(self.root, d))
+        self.rel, self.p = self.reunion("RRHH/2026-12-01 10-00-00 - Entrevista.wav", 2.0)
+        self.a.mcp_ajuste({"activado": True, "excluidas": ["RRHH"]})
+
+    def las_ve(self):
+        """Lo que ve de verdad un asistente: las reuniones de la biblioteca del MCP."""
+        with mock.patch.object(mcp_tenca, "datos_dir", return_value=self.data_dir):
+            return sorted(r["id"] for r in mcp_tenca.Biblioteca().reuniones(self.a.settings.get()))
+
+    def test_pregunta_antes_y_solo_se_mueve_con_el_si(self):
+        for f, b in ((self.a.move, {"path": self.rel, "folder": "Clientes"}),
+                     (self.a.move, {"path": self.rel, "folder": ""}),
+                     (self.a.move, {"path": self.rel, "folder": "Clientes", "visible": "false"}),
+                     (self.a.destino, {"path": self.rel, "folder": "Clientes"}),
+                     (self.a.destino, {"path": self.rel, "folder_abs": os.path.join(self.root, "Clientes")})):
+            with self.subTest(b=b):
+                r = f(b)
+                self.assertEqual(r["path"], self.rel)
+                self.assertEqual((r["confirmar"]["de"], r["confirmar"]["activado"]), ("RRHH", True))
+                self.assertTrue(os.path.isfile(self.p))
+                self.assertEqual(self.las_ve(), [])
+        self.assertEqual(r["confirmar"]["a"], "Clientes")
+        r = self.a.move({"path": self.rel, "folder": "Clientes", "visible": True})
+        self.assertTrue(r["a_la_vista"])
+        self.assertEqual(self.las_ve(), [r["path"]])
+
+    def test_no_pregunta_si_sigue_igual(self):
+        otra, _ = self.reunion("Clientes/2026-12-02 10-00-00 - Comité.wav", 2.0)
+        r = {}
+        for rel, b in ((self.rel, {"folder": "RRHH", "name": "2026-12-01 10-00-00 - Otra"}),  # renombrar
+                       (None, {"folder": "RRHH/2025"}),  # a otra oculta
+                       (otra, {"folder": ""}),  # nunca estuvo oculta
+                       (None, {"folder": "rrhh"} if os.path.isdir(os.path.join(self.root, "rrhh"))
+                        else {"folder": "RRHH"})):  # de visible a oculta
+            rel = rel or r["path"]
+            with self.subTest(b=b, rel=rel):
+                r = self.a.move(dict(b, path=rel))
+                self.assertNotIn("confirmar", r)
+                self.assertNotIn("a_la_vista", r)
+        self.a.mcp_ajuste({"excluidas": []})
+        self.assertNotIn("confirmar", self.a.move({"path": r["path"], "folder": "Clientes"}))
+
+    def test_la_carpeta_de_la_reunion(self):
+        """Con su propia carpeta: si está dentro de una oculta, se pregunta. Si la oculta es la suya, la exclusión va
+        con ella, menos al sacarla de ahí."""
+        d = "RRHH/2026-12-03 Despido"
+        rel, _ = self.reunion(f"{d}/2026-12-03 10-00-00 - Despido.wav", 2.0)
+        server.carpetas_reunion().add(d)
+        self.assertEqual(self.a.move({"path": rel, "folder": "Clientes"})["confirmar"]["de"], "RRHH")
+        self.assertNotIn("confirmar", self.a.move({"path": rel, "folder": "RRHH/2025"}))
+        d = "2026-12-04 Sueldos"
+        rel, _ = self.reunion(f"{d}/2026-12-04 10-00-00 - Sueldos.wav", 2.0)
+        server.carpetas_reunion().add(d)
+        self.a.mcp_ajuste({"excluidas": ["RRHH", d]})
+        rel = self.a.move({"path": rel, "folder": "Clientes"})["path"]
+        self.assertEqual((rel.split("/")[0], self.las_ve()), ("Clientes", []))
+        self.write("Clientes/2026-12-04 Sueldos/tabla.txt", "algo más")
+        r = self.a.move({"path": rel, "folder": "Clientes"})
+        self.assertIn("confirmar", r)
+
+    def test_por_un_enlace_a_la_oculta(self):
+        try:
+            os.symlink(os.path.join(self.root, "RRHH"), os.path.join(self.root, "Atajo"))
+        except OSError:
+            self.skipTest("sin permiso para crear enlaces")
+        self.assertIn("confirmar", self.a.move({"path": "Atajo/" + os.path.basename(self.rel), "folder": "Clientes"}))
+
+    def test_pendiente_se_pregunta_al_apuntarlo_y_si_se_oculta_despues_no_se_mueve(self):
+        with mock.patch.object(self.a, "_ocupada", return_value="Se está transcribiendo"):
+            self.assertIn("confirmar", self.a.move({"path": self.rel, "folder": "Clientes"}))
+            self.assertIn("confirmar", self.a.destino({"path": self.rel, "folder": "Clientes"}))
+            self.assertEqual(self.a.movimientos_publicos()["pendientes"], {})
+            otra, p = self.reunion("Clientes/2026-12-02 10-00-00 - Comité.wav", 2.0)
+            self.assertTrue(self.a.destino({"path": otra, "folder": ""})["pendiente"])  # nada que preguntar
+            self.assertTrue(self.a.destino({"path": self.rel, "folder": "Clientes/", "visible": True})["pendiente"])
+        self.a.mcp_ajuste({"excluidas": ["RRHH", "Clientes"]})  # a mitad, se oculta la carpeta de la otra
+        with mock.patch.object(app_carpetas, "notify"):
+            self.assertEqual(self.a._aplicar_movimientos(), 1)  # RRHH -> Clientes: ahora de oculta a oculta
+            self.assertTrue(os.path.isfile(p))
+        hechos = {h["de"]: h for h in self.a.movimientos_publicos()["hechos"]}
+        self.assertIn("oculta a los asistentes", hechos[otra]["error"])
+        self.assertIsNone(hechos[self.rel]["error"])
+        self.assertFalse(hechos[self.rel]["a_la_vista"])
+        self.assertEqual(self.las_ve(), [])
+
+    def test_pendiente_con_el_si_se_mueve_y_se_dice(self):
+        with mock.patch.object(self.a, "_ocupada", return_value="Se está transcribiendo"):
+            self.a.move({"path": self.rel, "folder": "Clientes", "visible": True})
+        with mock.patch.object(app_carpetas, "notify"):
+            self.assertEqual(self.a._aplicar_movimientos(), 1)
+        h = self.a.movimientos_publicos()["hechos"][-1]
+        self.assertTrue(h["a_la_vista"])
+        self.assertEqual(self.las_ve(), [h["a"]])
 
 
 class Revision1ConservarTests(Base):

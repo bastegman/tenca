@@ -377,7 +377,25 @@ class Carpetas:
             return "Se está grabando esta reunión"
         return self.jobs.busy_for(rel)
 
+    def _sale_a_la_vista(self, src, dest_dir, fuera=False):
+        """Mover esa reunion la saca de una carpeta que los asistentes de IA (MCP) no ven a una que si: lo que la
+        interfaz pregunta antes ({de, a, activado}); si no, None. Si la excluida es la carpeta de la propia reunion, la
+        exclusion va con ella y sigue oculta, salvo que se saque de ahi (`fuera`)."""
+        st = self.settings.get() if getattr(self, "settings", None) is not None else {}
+        excl = mcp_tenca.excluidas(st)
+        if not mcp_tenca.oculta(os.path.dirname(src), excl) or mcp_tenca.oculta(dest_dir, excl):
+            return None
+        own = None if fuera else own_meeting_dir(src)
+        if own and rel_of(own).casefold() in [x.casefold() for x in excl]:
+            return None
+        de, a = [mcp_tenca.carpeta_visible(rel_of(d)) or os.path.basename(ROOT)
+                 for d in (os.path.dirname(own or src), dest_dir)]
+        return {"de": de, "a": a, "activado": mcp_tenca.activado(st)}
+
     def move(self, b):
+        """POST /api/move {path, folder, name?, visible?}. Una reunion que sale de una carpeta oculta a los asistentes
+        de IA hacia una que ven no se mueve a la primera: devuelve {path, confirmar} y la interfaz pregunta y lo repite
+        con visible: true."""
         src = safe(b.get("path"), "reunion")
         dest_dir = safe(b.get("folder", ""), "dir")
         if in_app_dir(dest_dir):
@@ -389,16 +407,19 @@ class Carpetas:
             if why and new_stem != stem:
                 raise ApiError(f"{why}: podrás renombrarla cuando termine.")
             if why:  # se mueve sola al terminar (como «Cambiar» en la cabecera del directo)
-                return self._destino_pendiente(rel_of(src), rel_of(dest_dir))
+                return self._destino_pendiente(rel_of(src), rel_of(dest_dir), b.get("visible") is True)
         own = own_meeting_dir(src) if ext.lower() in AUDIO_EXT else None
         # a la carpeta que contiene la suya, sin renombrarla: sacarla de su carpeta (se ve como carpeta porque tiene
         # algo mas dentro; lo demas se queda alli)
         fuera = bool(own) and new_stem == stem and _norm_dir(dest_dir) == _norm_dir(os.path.dirname(own))
         with self._move_lock():
+            sale = self._sale_a_la_vista(src, dest_dir, fuera) if ext.lower() in AUDIO_EXT else None
+            if sale and b.get("visible") is not True:
+                return {"path": rel_of(src), "confirmar": sale}
             new = self._move_now(src, dest_dir, new_stem, fuera=fuera)
         if ext.lower() in AUDIO_EXT:
             self._movs().pop(rel_of(src))  # movida a mano: lo que estuviera pendiente ya no vale
-        return {"path": new}
+        return dict({"path": new}, **({"a_la_vista": True} if sale else {}))
 
     def _move_now(self, src, dest_dir, new_stem=None, target=None, fuera=False):
         """Mueve (o renombra) una reunion con todo lo suyo a `dest_dir` y devuelve la ruta interna nueva del audio.
@@ -586,10 +607,11 @@ class Carpetas:
                 "intentos": e.get("intentos", 0), "por": e.get("por") or "carpeta"}
 
     def destino(self, b):
-        """POST /api/reunion/destino {path, folder | folder_abs | null}: la carpeta principal a la que mover esta
-        reunion. Si se esta grabando o procesando, se apunta y se mueve sola en cuanto no quede nada en marcha (directo,
+        """POST /api/reunion/destino {path, folder | folder_abs | null, visible?}: la carpeta principal a la que mover
+        esta reunion. Si se graba o procesa, se apunta y se mueve sola cuando no quede nada en marcha (directo,
         repaso, voces y resumen); si no, ahora. folder null (o la carpeta donde ya esta) = Deshacer. folder_abs: una
-        carpeta del PC (el selector de Windows); si esta fuera de la app, se vincula como «Conectar carpeta»."""
+        carpeta del PC (el selector de Windows); si esta fuera de la app, se vincula como «Conectar carpeta».
+        Responde {path, confirmar} si asi dejaria de estar oculta a los asistentes de IA (ver move)."""
         folder = b.get("folder")
         if b.get("folder_abs"):
             p = os.path.normpath(os.path.expandvars(str(b["folder_abs"]).strip().strip('"')))
@@ -604,13 +626,13 @@ class Carpetas:
                 if self._movs().pop(rel) is not None:
                     log(f"📁 {rel}: ya no se mueve (deshecho)")
                 return {"path": rel, "pendiente": None}
-            return self._destino_pendiente(rel, str(folder).replace("\\", "/").strip("/"))
+            return self._destino_pendiente(rel, str(folder).replace("\\", "/").strip("/"), b.get("visible") is True)
 
-    def _destino_pendiente(self, rel, folder_rel):
+    def _destino_pendiente(self, rel, folder_rel, visible=False):
         with self._move_lock():
-            return self._destino_pendiente_locked(rel, folder_rel)
+            return self._destino_pendiente_locked(rel, folder_rel, visible)
 
-    def _destino_pendiente_locked(self, rel, folder_rel):
+    def _destino_pendiente_locked(self, rel, folder_rel, visible=False):
         src = safe(alias_of(rel), "reunion")
         rel = rel_of(src)
         dest = safe(folder_rel, "dir")
@@ -625,12 +647,15 @@ class Carpetas:
             return {"path": rel, "pendiente": None}
         if own and _inside(dest, own):
             raise ApiError("No se puede mover una reunión dentro de su propia carpeta.")
+        sale = self._sale_a_la_vista(src, dest)
+        if sale and not visible:
+            return {"path": rel, "confirmar": sale}
         if not self._ocupada(rel):  # ya no se escribe en ella: se mueve ahora
             self._movs().pop(rel)
             new = self._move_now(src, dest)
-            self._nota_movida(rel, new)
+            self._nota_movida(rel, new, a_la_vista=bool(sale))
             return {"path": new, "pendiente": None, "movida": True}
-        e = {"to": rel_of(dest), "at": time.time()}
+        e = {"to": rel_of(dest), "at": time.time(), "visible": bool(sale)}
         self._movs().set(rel, e)
         log(f"📁 {rel}: se moverá a {e['to']} al terminar")
         return {"path": rel, "pendiente": self._pendiente_publico(rel, e)}
@@ -703,7 +728,7 @@ class Carpetas:
                     self._rename_refs(old_dir, target, folder=True)
                     self.settings.update(lambda d: settings_moved(d, old_dir, target, folder=True))
                 self._moved_refs(rel, e["nuevo"])
-                self._nota_movida(rel, e["nuevo"])
+                self._nota_movida(rel, e["nuevo"], a_la_vista=bool(e.get("visible")))
                 return 1
         if src is None:
             movs.pop(rel)
@@ -717,6 +742,15 @@ class Carpetas:
             movs.pop(rel)
             msg = f"La carpeta {display_rel(e['to'])} ya no existe: la reunión se queda donde estaba."
             log(f"   movimiento pendiente de {rel}: la carpeta {e['to']} ya no existe, se queda donde está")
+            self._nota_movida(rel, None, msg)
+            notify("No se ha movido la reunión", msg)
+            return 0
+        sale = self._sale_a_la_vista(src, dest)
+        if sale and not e.get("visible"):  # su carpeta se oculto despues de apuntarlo: no se ha preguntado
+            movs.pop(rel)
+            msg = (f"No se ha movido la reunión a {sale['a']}: está en una carpeta oculta a los asistentes de IA y ahí "
+                   "la verían. Si quieres, muévela tú.")
+            log(f"   movimiento pendiente de {rel}: dejaría de estar oculta a los asistentes, se queda donde está")
             self._nota_movida(rel, None, msg)
             notify("No se ha movido la reunión", msg)
             return 0
@@ -751,16 +785,16 @@ class Carpetas:
                 notify("No se ha podido mover la reunión", f"{err.msg} Se sigue intentando.")
             return 0
         movs.pop(rel)
-        self._nota_movida(rel, new)
+        self._nota_movida(rel, new, a_la_vista=bool(sale))
         notify("Reunión movida", "→ " + display_rel(rel_of(os.path.dirname(safe(new)))))
         return 1
 
-    def _nota_movida(self, old, new, error=None):
+    def _nota_movida(self, old, new, error=None, a_la_vista=False):
         """Lo que la interfaz avisa al terminar (y con lo que la pagina de la reunion pasa a su ruta nueva)."""
         notas = self.__dict__.setdefault("_movidas", [])
         carpeta = rel_of(os.path.dirname(safe(new))) if new else None
         notas.append({"de": old, "a": new, "carpeta": carpeta, "display": display_rel(carpeta) if new else None,
-                      "error": error, "at": time.time()})
+                      "error": error, "a_la_vista": a_la_vista, "at": time.time()})
         del notas[:-20]
 
     def movimientos_publicos(self):

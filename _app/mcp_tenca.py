@@ -250,6 +250,12 @@ def excluidas_reales(excl):
     return out
 
 
+def oculta(p, excl):
+    """La carpeta `p` (del disco) no la ven los asistentes: es una excluida o está dentro de una, también a través de un
+    enlace o de otra carpeta vinculada."""
+    return bool(excl) and (excluida(rutas.rel_of(p), excl) or bajo(clave_real(p), excluidas_reales(excl)))
+
+
 def leer_foto(data_dir=None):
     """Lo que había la última vez que todas las excluidas estaban en su sitio, con el número que el disco da a cada
     carpeta: {"vistas": {id de reunión que se podía ver: el de su carpeta}, "excluidas": {ruta: el suyo, o None si no

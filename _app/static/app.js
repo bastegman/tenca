@@ -974,20 +974,32 @@ document.addEventListener('drop', e => {
   moveItem(path, t.dataset.drop);
 });
 
+/* la reunión sale de una carpeta oculta a los asistentes de IA (Ajustes › Avanzado) hacia una que ven: el servidor no la
+   mueve sin preguntar (app_carpetas._sale_a_la_vista). c: {de, a, activado} */
+const preguntarVisible = c => ask('Dejará de estar oculta a la IA',
+  `Está en <b>${esc(c.de)}</b>, una carpeta que los asistentes de IA no ven. Si la mueves a <b>${esc(c.a)}</b>, `
+  + `${c.activado ? 'podrán' : 'cuando conectes uno, podrá'} leerla entera: lo que se dijo, el resumen y tus notas.`, 'Mover de todas formas');
+const YA_VISIBLE = '. Ya no está oculta a los asistentes de IA';
 async function moveItem(path, folder, name) {
   const item = S.audios.get(path) || S.docs.get(path);
   const home = item?.parent?.por_reunion ? item.parent.parent?.path : item?.parent?.path;  // su carpeta: ya es ella
   if (!name && item && item.parent && (item.parent.path === folder || home === folder)) return;
   const wasPlaying = S.playing === path, t = audio.currentTime, playingNow = !audio.paused;
   if (wasPlaying) { audio.pause(); audio.removeAttribute('src'); audio.load(); }  // suelta el archivo para poder moverlo
+  const sigueSonando = () => { if (wasPlaying) { const a = S.audios.get(path); S.playing = null; if (a) loadAudio(a, t, playingNow); } };
   try {
-    const r = await api('/api/move', { path, folder, name: name || undefined });
+    const body = { path, folder, name: name || undefined };
+    let r = await api('/api/move', body);
+    if (r.confirmar) {
+      if (!await preguntarVisible(r.confirmar)) return sigueSonando();
+      r = await api('/api/move', { ...body, visible: true });
+    }
     if (r.pendiente) {  // se está grabando o procesando: se mueve sola al terminar (directo.js)
-      if (wasPlaying) { const a = S.audios.get(path); S.playing = null; if (a) loadAudio(a, t, playingNow); }
+      sigueSonando();
       toast(`Se moverá a <b>${esc(r.pendiente.display)}</b> cuando termine todo`);
       return pollJobs(true);
     }
-    toast(name ? 'Renombrado' : `Movido a <b>${esc(folderName(folder))}</b>`);
+    toast(name ? 'Renombrado' : `Movido a <b>${esc(folderName(folder))}</b>${r.a_la_vista ? YA_VISIBLE : ''}`);
     await refreshTree(true);
     if (wasPlaying) { const a = S.audios.get(r.path); S.playing = null; if (a) loadAudio(a, t, playingNow); }
     const rp = Object.keys(localStorage).find(k => k === 'pos:' + path);
@@ -995,7 +1007,7 @@ async function moveItem(path, folder, name) {
     if (S.route.path === path) go(S.route.kind, r.path, null, true);
   } catch (err) {
     toast(err, 'err');
-    if (wasPlaying) { const a = S.audios.get(path); S.playing = null; if (a) loadAudio(a, t, playingNow); }
+    sigueSonando();
   }
 }
 
@@ -3591,8 +3603,9 @@ export {
   folderName, folderOpts, foldMap, franja, fullTitle, go, hlTerms, href, I, isActive, isLive, jobFor, LANGS,
   langSelect, lastJobFor, lastTxJobFor, linkFolder, liveAudios, liveBanner, liveFit, liveJob, loadAudio,
   loadTranscript, longTitle, main, md, MES, nfc, nodeName, onWindowClosing, openModal, openNewFolder, openRec,
-  openSettings, pad, pathLabel, pollJobs, pollRec, provName, provOrden, recDialog, recDialogPoner, refreshTree,
+  openSettings, pad, pathLabel, pollJobs, pollRec, preguntarVisible, provName, provOrden, recDialog, recDialogPoner, refreshTree,
   refreshView, remaining, renderAudioHead, renderJobsPanel, renderLiveHero, renderTree, renderTxBody, renderView,
   rootName, route, S, saveEdits, setConfig, shortTitle, statusOf, statusPill, stopRec, submitTx, sum, termsOf, toast,
   toggleRec, transcriptText, txtPlat, txtPlatNodo, updateLiveHero, verProyectos, whoFor,
+  YA_VISIBLE,
 };
