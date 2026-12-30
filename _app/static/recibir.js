@@ -45,8 +45,10 @@ function subirMenu(btn, opts = {}) {
     if (b.dataset.sbm === 'pc') elegirAudios(opts);
     else abrirSubir(null, { movil: true, carpeta: opts.carpeta || null });
   });
-  setTimeout(() => document.addEventListener('mousedown', fuera, true), 0);
   S.sbMenu = { m, btn, fuera };
+  // solo si sigue abierto: cerrado antes de llegar aquí, este oyente ya no se quitaba y cerraba los menús siguientes al
+  // pulsar en ellos, sin elegir nada, hasta recargar
+  setTimeout(() => { if (S.sbMenu?.m === m) document.addEventListener('mousedown', fuera, true); }, 0);
 }
 function cerrarSubirMenu() {
   const x = S.sbMenu;

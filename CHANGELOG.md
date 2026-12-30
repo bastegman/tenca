@@ -30,6 +30,8 @@ está en este repositorio. «Desarrollo y CI» es para quien mantiene el reposit
 - **Primera grabación:** el reloj del directo no se queda parado mientras se carga el modelo, y al parar deja de decir
   «EN VIVO».
 - **Un fallo de Claude Code** ya no enseña trozos de código.
+- **Subir audio:** si el menú se abría y se cerraba muy deprisa, «Desde este PC» y «Desde el móvil» dejaban de responder
+  al ratón hasta volver a abrir Tenca.
 
 ### Unidades de red, tareas, nombres de voces, asistentes de IA y primera descarga (28/12/2026)
 

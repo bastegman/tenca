@@ -783,6 +783,25 @@ class SubirEnLaInterfazTests(unittest.TestCase):
         fc.value.set_files(list(archivos))
         pg.wait_for_selector("#modal:not(.hidden) .dialog.sb [data-fila='carpeta'] .gr-v code", timeout=10000)
 
+    def test_abrir_y_cerrar_enseguida_no_estropea_el_menu(self):
+        """Cerrado antes de que se registre su «clic fuera», el menú dejaba un oyente que cerraba los siguientes."""
+        pg = self.pagina()
+        pg.evaluate("""() => {
+          document.querySelector('#btnSubir').click();
+          document.querySelector(".sb-menu [data-sbm='pc']").dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); }""")
+        self.assertEqual(pg.locator(".sb-menu").count(), 0)
+        pg.wait_for_timeout(100)  # lo que hubiera pendiente ya ha corrido
+        with pg.expect_file_chooser(timeout=5000):
+            self.pulsar(pg, "#btnSubir")
+        # y el clic fuera lo sigue cerrando
+        pg.click("#btnSubir")
+        pg.wait_for_selector(".sb-menu", timeout=5000)
+        pg.wait_for_timeout(100)
+        pg.mouse.click(700, 700)
+        pg.wait_for_selector(".sb-menu", state="detached", timeout=5000)
+        self.sin_errores()
+
     def test_boton_selector_tarjeta_y_cola(self):
         pg = self.pagina()
         b = pg.locator("#btnSubir")
